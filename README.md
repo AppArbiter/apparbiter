@@ -4,14 +4,17 @@ Windows-утилита, которая не даёт одновременно р
 
 Реакция на конфликт — по WMI-событию старта процесса (< 5 мс): новый процесс из противоположной группы убивается через `taskkill /F /T`, пользователю показывается предупреждение, событие пишется в лог и статистику. Параллельно монитор синхронизирует связанные службы Windows (`ServiceController`), а трей показывает состояние и даёт меню управления.
 
-**Текущая версия:** 1.2
+**Текущая версия:** 1.3
 **Платформа:** Windows 10/11, PowerShell 5.1 (несовместимо с PS7 из-за `System.Management`)
-**Состав:** `AppArbiter.ps1`, `Install-AppArbiter.ps1`, `TrayIcon.ps1`, `Install-Tray.ps1`, `README.md`
+**Состав:** `AppArbiter.ps1`, `Install-AppArbiter.ps1`, `TrayIcon.ps1`, `Install-Tray.ps1`, `README.md`, `USER_INSTRUCTIONS.md`, `CHANGELOG.md`
 
 ## Документация
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — архитектура, ключевые решения, известные ограничения, бэклог, regression checklist.
+- [CHANGELOG.md](CHANGELOG.md) — история версий.
+- [USER_INSTRUCTIONS.md](USER_INSTRUCTIONS.md) — инструкция пользователю.
+- [AGENTS.md](AGENTS.md) — правила работы с репозиторием.
 
-## Статус репозитория
+## Проверка
 
-Код v1.2 переносится из предыдущего окружения разработки; исходные `.ps1` ещё не добавлены в репозиторий.
+`pwsh tools/check-ps.ps1` — синтаксис всех `*.ps1` и PSScriptAnalyzer с профилем Windows PowerShell 5.1. Запускается на Linux, Windows для проверки не нужен.

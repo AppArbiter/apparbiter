@@ -1,4 +1,4 @@
-﻿# AppArbiter 1.1
+﻿# AppArbiter 1.3
 
 Монитор, который не даёт одновременно работать программам из двух групп. Плюс автоматическое управление связанными службами Windows, иконка в трее и статистика срабатываний.
 
@@ -9,6 +9,11 @@
 - `Happ.exe` → `HappService`
 - `ngateclient.exe` → `ngatetunservice`
 - `FlClashX.exe` → `FlClashHelperService`
+
+## Что нового в 1.3
+
+- Ошибки самого трея (не удалось прочитать `config.json`, не удалось очистить статистику) пишутся в `C:\ProgramData\AppArbiter\tray.log`; при неудачной очистке статистики показывается сообщение.
+- Ошибки `config.json` у монитора пишутся в `monitor.log` при старте.
 
 ## Что нового в 1.1
 
@@ -61,7 +66,7 @@ Windows 10/11, PowerShell 5.1, права администратора для у
 
 Меню (ПКМ):
 
-- Заголовок **AppArbiter 1.1** (полужирный) и текущий статус
+- Заголовок **AppArbiter 1.3** (полужирный) и текущий статус
 - Показать лог / Открыть папку / Очистить лог
 - **Очистить статистику**
 - **Настройки** (подменю: grace period и «Открыть config.json»)
@@ -165,8 +170,8 @@ Start-ScheduledTask -TaskName 'AppArbiterMonitor'
 Версия хранится в константе `$AppVersion` в двух файлах: `AppArbiter.ps1` и `TrayIcon.ps1`. Меняйте её одновременно в обоих, чтобы в трее и в логе отображалось одно и то же.
 
 Версия видна:
-- в трее — в первой строке меню (**AppArbiter 1.1**);
-- в логе — в строке запуска: `AppArbiter v1.1 started. config: StartupGraceSec=10`.
+- в трее — в первой строке меню (**AppArbiter 1.3**);
+- в логе — в строке запуска: `AppArbiter v1.3 started. config: StartupGraceSec=10`.
 
 ## Полезные команды
 
@@ -233,7 +238,7 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force -ErrorAction SilentlyCont
 - Если `status query failed: Access denied` — монитор запущен без прав администратора. Проверьте: `(Get-ScheduledTask -TaskName 'AppArbiterMonitor').Principal.RunLevel` должен быть `Highest`.
 
 **Статистика пустая, хотя конфликты были.**
-- Убедитесь, что версия монитора — 1.1 (в логе есть `AppArbiter v1.1 started`).
+- Убедитесь, что версия монитора — 1.3 (в логе есть `AppArbiter v1.3 started`).
 - Проверьте `C:\ProgramData\AppArbiter\stats.log`. Если файл есть и в нём строки — трей их прочитает при следующем открытии окна «Статистика».
 - Если файла нет — конфликты возникли до обновления, либо у монитора нет прав на запись в папку.
 
