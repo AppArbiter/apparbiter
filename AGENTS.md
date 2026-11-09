@@ -1,0 +1,39 @@
+# AGENTS.md — правила работы с репозиторием AppArbiter
+
+## Что это за проект
+
+Windows-утилита на PowerShell 5.1 + inline C# (`Add-Type`). Исходники — четыре `.ps1` в корне:
+`AppArbiter.ps1` (монитор), `Install-AppArbiter.ps1`, `TrayIcon.ps1`, `Install-Tray.ps1`.
+Архитектура, решения и ограничения — `docs/ARCHITECTURE.md` (единственный источник истины по поведению).
+
+## Жёсткие ограничения
+
+- **PowerShell 5.1, не 7.** Скрипты используют `System.Management` (WMI-события) и WinForms; в PS7 не работают. Не «модернизировать» под PS7 и не заменять WMI на `Register-ObjectEvent` без явного решения.
+- **Только Windows.** Проверка и запуск — на Windows 10/11 x64 с PowerShell 5.1. В Linux-ВМ разработки PowerShell нет: код пишется здесь, тестируется пользователем на хосте.
+- **Кодировка `.ps1` — UTF-8 with BOM.** Без BOM PowerShell 5.1 читает файл как ANSI и ломает кириллицу. После любой правки проверять BOM.
+- **Логи — UTF-8 BOM**, формат строк фиксирован в `docs/ARCHITECTURE.md` §7; трей парсит их регулярками. Менять формат — только синхронно в мониторе и трее.
+- **Мутексы** `Global\AppArbiterMonitor_v1` / `Global\AppArbiterTray_v1` — общий контракт монитора и трея. Переименование только парой.
+- **Службы не дублировать в `$Group1/$Group2`** — ими управляет только `ServiceManager` через `ServiceController`.
+
+## Что где менять
+
+| Файл | Ответственность | Не трогать без нужды |
+|---|---|---|
+| `AppArbiter.ps1` | ProcessGuard, ServiceManager, Logger, config | формат логов, имена мутексов |
+| `TrayIcon.ps1` | NotifyIcon, меню, статистика, balloon | парсинг `stats.log` / `monitor.log` |
+| `Install-AppArbiter.ps1` | папка ProgramData, ACL, задача Планировщика | имя задачи и параметры запуска |
+| `Install-Tray.ps1` | ярлык в Startup | — |
+
+## Проверка перед отдачей
+
+1. Синтаксис: `powershell -NoProfile -Command "[void][System.Management.Automation.Language.Parser]::ParseFile('...',[ref]$null,[ref]$errs); $errs"` (на Windows).
+2. BOM: первые три байта файла — `EF BB BF`.
+3. Regression checklist — `docs/ARCHITECTURE.md` §11; результат прикладывать в формате «пункт → факт/вывод из `monitor.log`».
+4. Любая правка поведения сопровождается обновлением `docs/ARCHITECTURE.md`.
+
+## Стиль
+
+- Минимальный дифф: не переписывать работающие блоки ради стиля.
+- Все внешние вызовы (`taskkill`, `ServiceController`, файловые операции) — с логированием результата.
+- Не глотать исключения молча: в лог хотя бы одна строка.
+- Русский текст в UI/логах — как в текущей версии; комментарии в коде — по-русски.

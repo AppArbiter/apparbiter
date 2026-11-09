@@ -1,0 +1,13 @@
+# OS / editor
+Thumbs.db
+desktop.ini
+.DS_Store
+*.swp
+
+# Логи и данные (генерируются в C:\ProgramData\AppArbiter, в репозиторий не попадают)
+*.log
+monitor-*.log
+stats.log
+
+# Рабочие копии агентов
+.worktrees/

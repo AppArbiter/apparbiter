@@ -1,0 +1,500 @@
+# AppArbiter — техническое описание для передачи в разработку
+
+**Версия:** 1.2
+**Платформа:** Windows 10/11
+**Стек:** PowerShell 5.1 + C# (inline через `Add-Type`)
+
+---
+
+## 1. Назначение
+
+Утилита для Windows, которая не даёт одновременно работать программам из двух взаимоисключающих групп. Решает проблему: пользователь забывает отключить личный VPN и пытается подключиться к корпоративному контуру — в результате конфликт туннелей и блокировка.
+
+**Группа 1** (рабочий контур): IVA Connect, CryptoPro NGate (`ngateclient`), Onyx
+**Группа 2** (личный VPN): Happ (`Happ`, `xray`), FlClash (`FlClashX`, `FlClashCore`)
+
+Дополнительно:
+- Управляет связанными службами Windows через `ServiceController` (запуск/остановка синхронно с приложением).
+- Показывает иконку состояния в трее с меню управления.
+- Ведёт статистику срабатываний (сегодня / 7 / 30 дней / всего).
+- Пишет подробный лог в UTF-8 BOM с ротацией.
+
+---
+
+## 2. Состав проекта
+
+```
+C:\Tools\AppArbiter\
+├── AppArbiter.ps1           ← основной монитор (запускается задачей Планировщика)
+├── Install-AppArbiter.ps1   ← установщик задачи (от админа)
+├── TrayIcon.ps1             ← иконка в трее + меню
+├── Install-Tray.ps1         ← автозапуск трея через ярлык в Startup
+└── README.md                ← пользовательская документация
+```
+
+**Данные:**
+```
+C:\ProgramData\AppArbiter\
+├── monitor.log       ← лог (UTF-8 BOM, ротация при 1 MB → monitor-<stamp>.log)
+├── stats.log         ← статистика срабатываний (append-only)
+└── config.json       ← настройки (StartupGraceSec)
+```
+
+**Задача Планировщика:** `AppArbiterMonitor`
+**Мутекс монитора:** `Global\AppArbiterMonitor_v1` (используется треем для определения статуса)
+**Мутекс трея:** `Global\AppArbiterTray_v1`
+
+---
+
+## 3. Архитектура `AppArbiter.ps1`
+
+### 3.1. Общая схема
+
+```
+┌─────────────────────────────────────────────┐
+│  PowerShell main loop (Start-Sleep 60s)     │
+├─────────────────────────────────────────────┤
+│  ProcessGuard (C#, WMI-событийный)          │
+│   ← Win32_ProcessStartTrace                 │
+│   → проверка конфликта групп                │
+│   → taskkill /F /T                          │
+│   → MessageBox + лог + статистика           │
+├─────────────────────────────────────────────┤
+│  ServiceManager (C#, polling 1s)            │
+│   → наблюдение Happ/ngateclient/FlClashX    │
+│   → ServiceController.Start() / .Stop()     │
+│   → обработка отсутствующих служб           │
+├─────────────────────────────────────────────┤
+│  Logger (C#, thread-safe)                   │
+│   → monitor.log (UTF-8 BOM)                 │
+│   → stats.log (append-only)                 │
+└─────────────────────────────────────────────┘
+```
+
+### 3.2. `ProcessGuard` — проверка конфликтов
+
+- Подписка на `Win32_ProcessStartTrace` через `ManagementEventWatcher` по всем именам из `$Group1` и `$Group2`.
+- **Обработчик срабатывает в потоке WMI** (не в основном цикле PowerShell) — реакция < 5 мс.
+- При старте процесса:
+  - определяет его группу;
+  - ищет запущенные процессы в противоположной группе;
+  - если найдены — убивает новичка через `taskkill /F /T /PID` (дерево процессов);
+  - пишет в `monitor.log` и `stats.log`;
+  - показывает `MessageBox` в отдельном STA-потоке с дебаунсом **2 секунды**.
+- **Стартовая проверка** (`CheckInitialState`): если на момент запуска монитора работают обе группы, убивается самый молодой процесс.
+
+### 3.3. `ServiceManager` — синхронизация служб
+
+**Таблица `$ServiceRules`** — независимые пары «приложение → служба»:
+```powershell
+@{ App = 'Happ';        Service = 'HappService' }
+@{ App = 'ngateclient'; Service = 'ngatetunservice' }
+@{ App = 'FlClashX';    Service = 'FlClashHelperService' }
+```
+
+**Polling-цикл (1 сек):**
+- Каждое правило проверяет свой `App` через `Process.GetProcessesByName`.
+- **Переход «запустилось»** (`WasRunning=false → true`) → через `AppStartSettle` (1 сек) проверяет состояние службы и при необходимости вызывает `ServiceController.Start()`.
+- **Переход «остановилось»** (`WasRunning=true → false`) → через `StopDelay` (2 сек) при необходимости вызывает `ServiceController.Stop()` с `WaitForStatus`.
+- Внутри одной группы (`$Group2`) приложения независимы: `Happ` тянет только `HappService`, `FlClashX` — только `FlClashHelperService`.
+- **Grace period** (`StartupGraceSec` из config.json, default 10): первые N секунд после старта монитора службы не трогаются (только наблюдение) — защита от сброса Wi-Fi при рестарте.
+- **Отсутствующие службы** (v1.2): если `ServiceController.Status` бросает `InvalidOperationException` «not found / не найдена», правило помечается `ServiceMissing`, пишется одна строка в лог, дальнейшие проверки пропускаются. Раз в **5 минут** — перепроверка, если служба появилась — правило реактивируется.
+
+### 3.4. `Logger`
+
+- Пишет в `monitor.log` в формате:
+  ```
+  YYYY-MM-DD HH:mm:ss.fff  [arb]  <message>
+  ```
+- Пишет в `stats.log` в формате:
+  ```
+  YYYY-MM-DD HH:mm:ss.fff  <victim>  <conflict>
+  ```
+- Потокобезопасен (`lock`).
+- При первом создании `monitor.log` пишет BOM (UTF-8), чтобы PowerShell корректно читал.
+- Ротация `monitor.log` при >1 MB: `monitor-<yyyyMMdd-HHmmss>.log`.
+
+### 3.5. Конфигурация
+
+`C:\ProgramData\AppArbiter\config.json`:
+```json
+{
+  "StartupGraceSec": 10
+}
+```
+- Читается монитором при старте.
+- Редактируется из трея (**ПКМ → Настройки → Grace period**).
+- Установщик выдаёт группе `Users` право `Modify` на папку, чтобы трей (без админ-прав) мог писать.
+
+---
+
+## 4. Архитектура `TrayIcon.ps1`
+
+### 4.1. Иконка и состояния
+
+`NotifyIcon` в системном трее с цветными иконками-кружками, генерируемыми в памяти:
+
+| Цвет | Условие |
+|---|---|
+| 🟢 Зелёный | Монитор работает (мутекс `Global\AppArbiterMonitor_v1` открывается) |
+| 🔴 Красный | Монитор остановлен, задача зарегистрирована |
+| 🟠 Оранжевый | Задача `AppArbiterMonitor` не найдена |
+
+**Определение статуса монитора** — попытка `[System.Threading.Mutex]::OpenExisting($MonitorMutex)`. Это работает, когда трей запущен без админ-прав, а монитор — с `RunLevel Highest` (`CommandLine` такого процесса Windows не отдаёт непривилегированному вызывающему).
+
+### 4.2. Структура меню (ПКМ)
+
+```
+AppArbiter 1.2                     [заголовок, bold, disabled]
+Статус: работает                    [disabled]
+─────────────────────────────────
+Показать лог
+Открыть папку лога
+Очистить лог
+Очистить статистику
+─────────────────────────────────
+Настройки ▸
+   Grace period после старта, сек:
+   0 / 3 / 4 / 5 / 6 / 7 / 8 / 9 / 10 / 11 / 12 / 15 / 20 / 30   [radio-check]
+   ─────────
+   Открыть config.json
+─────────────────────────────────
+Перезапустить монитор               [UAC]
+Остановить монитор                  [UAC]
+Запустить монитор                   [UAC]
+─────────────────────────────────
+Статистика
+Статус приложений
+─────────────────────────────────
+Выход
+```
+
+**Технические детали:**
+- Заголовок с версией — `ToolStripMenuItem` с `Enabled=false` и полужирным шрифтом.
+- Подменю «Настройки» — динамическое, заполняется в `add_DropDownOpening`. Чтобы стрелка-треугольник отображалась сразу (не только при наведении), в него изначально добавлен placeholder-элемент `'_'`.
+- Пункт «Открыть config.json» — кликабельный, открывает `notepad.exe` с файлом.
+- UAC-операции (`start` / `stop` / `restart`) — через `Start-Process powershell -Verb RunAs`.
+- Клик по иконке — открывает лог. Также работает `add_DoubleClick`.
+
+### 4.3. Окно «Статистика»
+
+Читает `stats.log`, парсит строки, агрегирует:
+- **Сегодня**, **За 7 дней**, **За 30 дней**, **Всего** — выравнивание по правому краю через `'{0,-14}{1,8}' -f $label, $value`.
+- **Top victim** — самое часто закрываемое приложение.
+
+Выводится в `MessageBox` через многострочный текст.
+
+### 4.4. Balloon-уведомления
+
+Трей читает `monitor.log` раз в 2 секунды (через `Get-LogTail`). Новые строки с `conflict:` показываются как `BalloonTip` (дедупликация через `HashSet`, лимит 500 записей).
+
+---
+
+## 5. Установка и обновление
+
+### 5.1. Установка с нуля
+
+```powershell
+# 1. Скопировать все файлы в C:\Tools\AppArbiter\ (UTF-8 with BOM для .ps1)
+
+# 2. От админа — установить задачу
+powershell -ExecutionPolicy Bypass -File C:\Tools\AppArbiter\Install-AppArbiter.ps1
+
+# 3. Без админа — установить трей
+powershell -ExecutionPolicy Bypass -File C:\Tools\AppArbiter\Install-Tray.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File C:\Tools\AppArbiter\TrayIcon.ps1
+```
+
+### 5.2. Что делает `Install-AppArbiter.ps1`
+
+1. Создаёт `C:\ProgramData\AppArbiter\`.
+2. Выдаёт группе `Users` право `Modify` на папку (для config.json и stats.log).
+3. Останавливает прежнюю задачу `AppArbiterMonitor`.
+4. Убивает прежние процессы `powershell.exe` с `*AppArbiter.ps1*` в `CommandLine`.
+5. Копирует `AppArbiter.ps1` в `C:\ProgramData\AppArbiter\`.
+6. Регистрирует задачу `AppArbiterMonitor`:
+   - `-Execute 'powershell.exe'`
+   - `-Argument '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "..."`
+   - `-AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"`
+   - `-LogonType Interactive -RunLevel Highest`
+   - `-ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval 1 min`
+7. Запускает задачу.
+
+### 5.3. Что делает `Install-Tray.ps1`
+
+Создаёт ярлык `AppArbiter Tray.lnk` в `[Environment]::GetFolderPath('Startup')`:
+- Target: `powershell.exe`
+- Arguments: `-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "<TrayIcon.ps1>"`
+- WindowStyle: Minimized
+
+### 5.4. Обновление
+
+```powershell
+# от админа — обновить монитор и задачу
+powershell -ExecutionPolicy Bypass -File C:\Tools\AppArbiter\Install-AppArbiter.ps1
+
+# перезапустить трей (без админа)
+Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
+    Where-Object { $_.CommandLine -like '*TrayIcon.ps1*' } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File C:\Tools\AppArbiter\TrayIcon.ps1
+```
+
+### 5.5. Удаление
+
+```powershell
+# трей
+Remove-Item (Join-Path ([Environment]::GetFolderPath('Startup')) 'AppArbiter Tray.lnk') -Force
+Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
+    Where-Object { $_.CommandLine -like '*TrayIcon.ps1*' } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+
+# монитор (от админа)
+Stop-ScheduledTask     -TaskName 'AppArbiterMonitor' -ErrorAction SilentlyContinue
+Unregister-ScheduledTask -TaskName 'AppArbiterMonitor' -Confirm:$false
+Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
+    Where-Object { $_.CommandLine -like '*AppArbiter.ps1*' } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+
+# файлы
+Remove-Item C:\ProgramData\AppArbiter -Recurse -Force
+Remove-Item C:\Tools\AppArbiter        -Recurse -Force
+```
+
+---
+
+## 6. Конфигурация
+
+### 6.1. Группы и службы (в `AppArbiter.ps1`)
+
+```powershell
+$Group1 = @('IVA Connect', 'ngateclient', 'Onyx')
+$Group2 = @('Happ', 'xray', 'FlClashX', 'FlClashCore')
+
+$ServiceRules = @(
+    @{ App = 'Happ';        Service = 'HappService' },
+    @{ App = 'ngateclient'; Service = 'ngatetunservice' },
+    @{ App = 'FlClashX';    Service = 'FlClashHelperService' }
+)
+```
+
+**Правила:**
+- В группах — **имена процессов без `.exe`** (то, что показывает `Get-Process`).
+- Службы **не должны** дублироваться в `$Group1/$Group2` — они управляются только через `ServiceManager`.
+- Внутри одной группы программы могут работать параллельно. Ограничение — только между группами.
+
+### 6.2. `config.json`
+
+| Ключ | Тип | Диапазон | Default | Описание |
+|---|---|---|---|---|
+| `StartupGraceSec` | int | 0–600 | 10 | Пауза после старта монитора, в течение которой службы не трогаются |
+
+Редактируется через трей (ПКМ → Настройки → Grace period) или вручную (ПКМ → Настройки → Открыть config.json).
+
+---
+
+## 7. Логи
+
+### 7.1. `monitor.log`
+
+Формат: `YYYY-MM-DD HH:mm:ss.fff  [arb]  <message>`
+
+**Ключевые сообщения:**
+
+| Сообщение | Смысл |
+|---|---|
+| `AppArbiter vX.Y started. config: StartupGraceSec=N` | Старт монитора, версия и настройка |
+| `guard started. G1=[...]  G2=[...]` | ProcessGuard запущен, группы |
+| `guard WQL: SELECT * FROM ...` | WMI-запрос подписки |
+| `initial: app='X' running=Bool, service state left as-is (grace period)` | Стартовое состояние |
+| `rule disabled: service 'X' is not installed (App->Service)` | Служба не установлена, правило отключено |
+| `service manager started (grace=Ns, stopDelay=Ns, settle=Ns). Rules: ...` | ServiceManager запущен |
+| `startup grace period ended, entering normal operation` | Grace-период завершился |
+| `app 'X' detected as started` | Приложение запустилось |
+| `app 'X' detected as stopped` | Приложение остановилось |
+| `service 'X' start requested (app running)` | Служба запущена |
+| `service 'X' stop requested (app closed)` | Служба остановлена |
+| `service 'X' became available — rule re-enabled` | Отсутствующая служба появилась |
+| `service 'X' disappeared — rule disabled` | Служба исчезла во время работы |
+| `conflict: victim='X.exe' (pid=N), conflict-with='Y'` | Сработала блокировка |
+| `taskkill exit=0 (0=success)` | Убийство успешно |
+| `pid N terminated` | Процесс убит |
+| `warning shown: ...` | Пользователю показано сообщение |
+
+### 7.2. `stats.log`
+
+Формат: `YYYY-MM-DD HH:mm:ss.fff  <victim>  <conflict>`
+
+Пример:
+```
+2026-10-15 12:34:56.789  Happ  ngateclient
+```
+
+Используется треем для окна «Статистика». Не ротируется — при 100 конфликтах в день ~40 КБ в год.
+
+---
+
+## 8. Известные ограничения и точки внимания
+
+### 8.1. Убийство процессов
+- `taskkill /F /T` требует **прав администратора** (`RunLevel Highest` в задаче). Если монитор запущен без них — в лог попадёт `taskkill exit=5` (Access denied).
+- Для процессов под **другой учёткой** (например, служба от `SYSTEM`) `taskkill` из пользовательской сессии не сработает. Решение: управление такими службами через `ServiceController` (уже реализовано), либо запуск монитора как службы от `SYSTEM`.
+
+### 8.2. Управление службами
+- `ServiceController.Stop()` требует прав администратора для большинства служб.
+- Служба может не остановиться за 15 секунд (`WaitForStatus`) — в лог попадёт `stop failed` или таймаут, но монитор не падает.
+- Если служба живёт под `SYSTEM`, а монитор — под пользователем, `Stop()` может бросить `InvalidOperationException` (Access denied). В лог попадёт `service 'X' status query failed: Access denied` — спам раз в секунду (не отфильтровано в v1.2).
+
+### 8.3. WMI и мутексы
+- `ProcessGuard` работает только при живом WMI (сервис `Winmgmt`). Если WMI остановлен — события не приходят.
+- Трей определяет статус монитора по мутексу. Если в будущем мутекс переименуется — нужно синхронно править оба файла.
+
+### 8.4. Grace period
+- Полностью отключает управление службами на N секунд после старта монитора. В это время «осиротевшие» службы не гасятся и «потерянные» не запускаются.
+- Увеличение до 20–30 секунд целесообразно на слабых машинах, где Wi-Fi при рестарте монитора мигает.
+
+### 8.5. Статистика
+- Считается по `stats.log`. Если файл удалён — статистика обнуляется.
+- Парсинг: строки без совпадения с `^\d{4}-\d{2}-\d{2}` игнорируются.
+
+### 8.6. Меню трея
+- Стрелка у «Настройки» видна сразу только благодаря placeholder-элементу. Если его убрать — стрелка вернётся к поведению «показывать при наведении».
+- Диалог «Статистика» — `MessageBox` с моноширинным текстом, выравнивание через `'{0,-14}{1,8}' -f ...`.
+
+---
+
+## 9. Что можно улучшить (бэклог)
+
+### 9.1. Универсальная конфигурация через JSON
+Текущая структура `$Group1`, `$Group2`, `$ServiceRules` жёстко задана в скрипте. Планируемое расширение:
+
+```json
+{
+  "version": "2.0",
+  "activeProfile": "Work",
+  "profiles": {
+    "Work": {
+      "description": "Основной рабочий профиль",
+      "mode": "Standard",
+      "groups": [
+        {
+          "name": "Work Contour",
+          "processes": [
+            { "name": "ngateclient", "displayName": "CryptoPro NGate" },
+            { "name": "Onyx", "displayName": "Onyx" }
+          ]
+        },
+        {
+          "name": "Personal VPN",
+          "processes": [
+            { "name": "Happ", "displayName": "Happ" },
+            { "name": "FlClashX", "displayName": "FlClash" }
+          ],
+          "services": [
+            { "app": "Happ", "service": "HappService" },
+            { "app": "FlClashX", "service": "FlClashHelperService" }
+          ]
+        }
+      ]
+    }
+  }
+}
+```
+
+- **Массив `groups`** (N групп вместо 2) → `ProcessGuard` сравнивает каждую с каждой.
+- **`services` вложены в группу** (а не отдельная таблица).
+- **Профили** — папка `C:\ProgramData\AppArbiter\profiles\*.json`, переключение из трея.
+
+### 9.2. GUI-редактор конфигурации
+Три варианта:
+1. **JSON Schema + Schemata** (рекомендуется): описываем схему, автогенерируем WinForms-форму, получаем валидацию «из коробки».
+2. **`PropertyGrid`**: быстро, но плохо для вложенных списков и связей.
+3. **Ручной WinForms/WPF**: полный контроль UX, максимальные трудозатраты.
+
+### 9.3. Режим «Router VPN Guard»
+Проверка включённого VPN **на уровне роутера**, а не только процессов. Логика: при старте приложений из Группы 1 — проверка внешнего IP через `getmyip.pro` (или аналогичный API). Если страна ≠ RU — блокировка с предупреждением.
+
+- **Техника приостановки:** `NtSuspendProcess` через P/Invoke сразу после `Win32_ProcessStartTrace`, затем проверка IP, затем `NtResumeProcess` (если можно) или `taskkill` (если нельзя).
+- **Окно уязвимости:** 5–10 мс между созданием процесса и приостановкой. Приемлемо для обычных VPN-клиентов.
+- **Альтернатива:** `CREATE_SUSPENDED` на уровне драйвера/хука — сложно, оверинжиниринг для этой задачи.
+
+### 9.4. Оптимизация ресурсов
+- **RAM:** 60–90 МБ (PowerShell + .NET). Можно скомпилировать в standalone `.exe` на C#/.NET 6 → 15–25 МБ.
+- **CPU:** ~0% в покое (событийный ProcessGuard + polling 1 Гц в ServiceManager).
+
+---
+
+## 10. Ключевые решения и обоснования
+
+| Решение | Почему |
+|---|---|
+| **WMI-события для ProcessGuard** | Мгновенная реакция (< 5 мс) на старт конфликтующего процесса, до того как он успеет установить сеть |
+| **Polling для ServiceManager** | `Win32_ProcessStopTrace` не всегда срабатывает для быстро завершающихся процессов; polling раз в секунду — надёжнее |
+| **`ServiceController` вместо `taskkill` для служб** | Прямое убийство процесса службы оставляет SCM в неконсистентном состоянии → NGate/Happ падают с ошибкой при следующем запуске |
+| **Мутекс для трея** | `CommandLine` процесса с `RunLevel Highest` Windows не отдаёт непривилегированному вызывающему |
+| **Grace period** | Остановка службы в момент рестарта монитора задевает виртуальный адаптер → сброс Wi-Fi на 2–5 секунд |
+| **Placeholder в «Настройки»** | WinForms не показывает стрелку подменю для пустого `DropDownItems` |
+| **Дебаунс MessageBox (2 сек)** | Защита от шквала окон при спаме попыток запуска |
+| **UTF-8 BOM для логов** | PowerShell 5.1 читает файлы без BOM как ANSI → кракозябры в русском тексте `taskkill` |
+
+---
+
+## 11. Тестовые сценарии (regression checklist)
+
+### 11.1. Базовая логика
+- [ ] Запустить NGate → запустить Happ → Happ убивается, показывается предупреждение, в `stats.log` +1 строка.
+- [ ] Обратный сценарий: Happ → NGate убивается.
+- [ ] NGate + Onyx + IVA Connect параллельно (все из Группы 1) — работают.
+- [ ] Быстрый спам: NGate → Happ → NGate → Happ — ни одного залипшего процесса, окно показывается не чаще раза в 2 секунды.
+
+### 11.2. Управление службами
+- [ ] Запустить NGate → `ngatetunservice` поднимается (если не поднят сам).
+- [ ] Закрыть NGate → через 2 сек `ngatetunservice` останавливается.
+- [ ] Закрыть и быстро перезапустить NGate (в течение 2 сек) → служба не трогается.
+- [ ] Запустить Happ → затрагивается только `HappService`, не `FlClashHelperService`.
+- [ ] Установить FlClash → правило `FlClashX -> FlClashHelperService` само реактивируется (≤5 мин).
+
+### 11.3. Отсутствующие службы
+- [ ] Удалить `FlClashHelperService` → в логе одна строка `rule disabled: ...`, спама нет.
+- [ ] Установить обратно → через ≤5 мин `became available — rule re-enabled`.
+
+### 11.4. Трей
+- [ ] Иконка зелёная при работающем мониторе, красная при остановленном, оранжевая при отсутствии задачи.
+- [ ] Стрелка у «Настройки» видна сразу.
+- [ ] «Открыть config.json» открывает файл в Блокноте.
+- [ ] Окно «Статистика» — числа выровнены по правому краю.
+- [ ] UAC-операции (start/stop/restart) работают.
+
+### 11.5. Grace period
+- [ ] Рестарт монитора с grace=10 → Wi-Fi не мигает.
+- [ ] Рестарт с grace=0 → Wi-Fi может мигать (ожидаемо).
+- [ ] Смена значения в трее → запрос на перезапуск.
+
+### 11.6. Логи
+- [ ] `monitor.log` читается без `-Encoding`, русский текст (если попадёт) — не кракозябры.
+- [ ] Ротация при >1 MB.
+
+---
+
+## 12. Контакты и передача
+
+**Текущий статус:** стабильная версия 1.2, эксплуатируется.
+**Что передаётся:**
+- 4 скрипта `.ps1` + README.md.
+- Этот документ — карта архитектуры, решений и бэклога.
+- Все известные ограничения — раздел 8.
+- План развития — раздел 9.
+
+**Точки для дальнейшей разработки:**
+1. Универсальная JSON-конфигурация (9.1) + GUI-редактор (9.2) — основа для масштабирования.
+2. Режим «Router VPN Guard» (9.3) — новая функциональность.
+3. Компиляция в `.exe` (9.4) — оптимизация ресурсов, если понадобится на терминальных серверах.
+
+**Референсные окружения для тестирования:**
+- Windows 10/11 x64
+- PowerShell 5.1 (не 7, скрипт несовместим с PS7 из-за `System.Management`)
+- Установленные: CryptoPro NGate, Happ, IVA Connect, Onyx, FlClash (опционально)
+
+---
+
+*Документ подготовлен 2026-11-09. Исходные 4 файла `.ps1` и README.md прилагаются отдельно.*
