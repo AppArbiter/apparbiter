@@ -26,10 +26,11 @@ Windows-утилита на PowerShell 5.1 + inline C# (`Add-Type`). Исход�
 
 ## Проверка перед отдачей
 
-1. Синтаксис: `powershell -NoProfile -Command "[void][System.Management.Automation.Language.Parser]::ParseFile('...',[ref]$null,[ref]$errs); $errs"` (на Windows).
-2. BOM: первые три байта файла — `EF BB BF`.
-3. Regression checklist — `docs/ARCHITECTURE.md` §11; результат прикладывать в формате «пункт → факт/вывод из `monitor.log`».
-4. Любая правка поведения сопровождается обновлением `docs/ARCHITECTURE.md`.
+1. Основная проверка — в VM, Windows не нужен: `pwsh tools/check-ps.ps1`. Парсит все `*.ps1` и гоняет PSScriptAnalyzer с `PSScriptAnalyzerSettings.psd1` (профиль совместимости Windows PowerShell 5.1). Код возврата 0 — чисто, 1 — есть находки, отдавать нельзя. pwsh 7 стоит локально (`~/.local/bin/pwsh`), проверяемый код при этом остаётся 5.1.
+2. Синтаксис на Windows (финальная проверка на хосте): `powershell -NoProfile -Command "[void][System.Management.Automation.Language.Parser]::ParseFile('...',[ref]$null,[ref]$errs); $errs"`.
+3. BOM: первые три байта файла — `EF BB BF`.
+4. Regression checklist — `docs/ARCHITECTURE.md` §11; результат прикладывать в формате «пункт → факт/вывод из `monitor.log`».
+5. Любая правка поведения сопровождается обновлением `docs/ARCHITECTURE.md`.
 
 ## Стиль
 
