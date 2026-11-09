@@ -37,6 +37,7 @@ C:\Tools\AppArbiter\
 C:\ProgramData\AppArbiter\
 ├── monitor.log       ← лог (UTF-8 BOM, ротация при 1 MB → monitor-<stamp>.log)
 ├── stats.log         ← статистика срабатываний (append-only)
+├── tray.log          ← ошибки трея (UTF-8 BOM, не ротируется)
 └── config.json       ← настройки (StartupGraceSec)
 ```
 
@@ -188,6 +189,10 @@ AppArbiter 1.2                     [заголовок, bold, disabled]
 
 Трей читает `monitor.log` раз в 2 секунды (через `Get-LogTail`). Новые строки с `conflict:` показываются как `BalloonTip` (дедупликация через `HashSet`, лимит 500 записей).
 
+### 4.5. Лог трея
+
+`tray.log` — ошибки самого трея: не удалось прочитать `config.json` (трей молча откатывается на `StartupGraceSec=10`), не удалось очистить статистику (плюс MessageBox пользователю). Формат строки: `YYYY-MM-DD HH:mm:ss.fff  [tray]  <message>`; пишется через `Write-TrayLog` (`Add-Content -Encoding UTF8`, BOM создаётся 5.1 автоматически). Ошибка записи лога не пробрасывается, чтобы сбой логирования не ронял трей.
+
 ---
 
 ## 5. Установка и обновление
@@ -331,6 +336,18 @@ $ServiceRules = @(
 ```
 
 Используется треем для окна «Статистика». Не ротируется — при 100 конфликтах в день ~40 КБ в год.
+
+### 7.3. `tray.log`
+
+Формат: `YYYY-MM-DD HH:mm:ss.fff  [tray]  <message>`
+
+Пишет только трей, только ошибки (см. §4.5). Пример:
+
+```
+2026-11-09 12:00:00.123  [tray]  config: не удалось прочитать C:\ProgramData\AppArbiter\config.json, использую StartupGraceSec=10 (Invalid JSON)
+```
+
+Не ротируется; при штатной работе файла может не быть вовсе.
 
 ---
 

@@ -1,0 +1,397 @@
+﻿#Requires -Version 5.0
+$ErrorActionPreference = 'SilentlyContinue'
+
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+
+$AppVersion      = '1.2'
+$AppName         = 'AppArbiter'
+$AppTitle        = "$AppName $AppVersion"
+$MonitorTaskName = 'AppArbiterMonitor'
+$LogFile         = Join-Path $env:ProgramData 'AppArbiter\monitor.log'
+$StatsFile       = Join-Path $env:ProgramData 'AppArbiter\stats.log'
+$LogDir          = Split-Path $LogFile -Parent
+$ConfigPath      = Join-Path $LogDir 'config.json'
+$TrayLogFile     = Join-Path $LogDir 'tray.log'
+$CheckIntervalMs = 2000
+$MonitorMutex    = 'Global\AppArbiterMonitor_v1'
+
+$mutex = New-Object System.Threading.Mutex($false, 'Global\AppArbiterTray_v1')
+if (-not $mutex.WaitOne(0)) { exit }
+
+function New-CircleIcon([System.Drawing.Color]$color) {
+    $bmp = New-Object System.Drawing.Bitmap 16,16
+    $g   = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+    $g.Clear([System.Drawing.Color]::Transparent)
+    $brush = New-Object System.Drawing.SolidBrush $color
+    $g.FillEllipse($brush, 1, 1, 14, 14)
+    $g.Dispose(); $brush.Dispose()
+    return [System.Drawing.Icon]::FromHandle($bmp.GetHicon())
+}
+
+$iconRunning = New-CircleIcon ([System.Drawing.Color]::FromArgb(60, 180, 75))
+$iconStopped = New-CircleIcon ([System.Drawing.Color]::FromArgb(200, 60, 60))
+$iconMissing = New-CircleIcon ([System.Drawing.Color]::FromArgb(210, 160, 40))
+
+# ---------- config ----------
+function Write-TrayLog([string]$Message) {
+    $line = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss.fff') + '  [tray]  ' + $Message
+    Add-Content -Path $TrayLogFile -Value $line -Encoding UTF8 -ErrorAction SilentlyContinue
+}
+
+function Get-Config {
+    $cfg = [pscustomobject]@{ StartupGraceSec = 10 }
+    if (Test-Path $ConfigPath) {
+        try {
+            $j = Get-Content $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($j.PSObject.Properties.Match('StartupGraceSec').Count -gt 0) {
+                $v = [int]$j.StartupGraceSec
+                if ($v -ge 0 -and $v -le 600) { $cfg.StartupGraceSec = $v }
+            }
+        } catch {
+            Write-TrayLog "config: не удалось прочитать $ConfigPath, использую StartupGraceSec=10 ($($_.Exception.Message))"
+        }
+    }
+    return $cfg
+}
+
+function Set-ConfigGrace([int]$sec) {
+    try {
+        if (-not (Test-Path $LogDir)) { New-Item -Path $LogDir -ItemType Directory -Force | Out-Null }
+        $cfg = Get-Config
+        $cfg.StartupGraceSec = $sec
+        $cfg | ConvertTo-Json | Set-Content -Path $ConfigPath -Encoding UTF8
+    } catch {
+        [System.Windows.Forms.MessageBox]::Show(
+            "Не удалось сохранить настройку: $($_.Exception.Message)",
+            $AppTitle, 'OK', 'Error') | Out-Null
+        return
+    }
+
+    $r = [System.Windows.Forms.MessageBox]::Show(
+        "Настройка сохранена (grace period = $sec сек).`r`n`r`n" +
+        "Изменение применится после перезапуска монитора. Перезапустить сейчас?",
+        $AppTitle, 'YesNo', 'Question')
+
+    if ($r -eq [System.Windows.Forms.DialogResult]::Yes) {
+        Invoke-Elevated 'restart'
+    }
+}
+
+# ---------- statistics ----------
+function Get-Statistics {
+    $empty = [pscustomobject]@{
+        Today = 0; Week = 0; Month = 0; Total = 0
+        TopVictim = ''; TopVictimCount = 0
+    }
+    if (-not (Test-Path $StatsFile)) { return $empty }
+
+    $today      = (Get-Date).Date
+    $weekStart  = $today.AddDays(-6)
+    $monthStart = $today.AddDays(-29)
+
+    $todayC = 0; $weekC = 0; $monthC = 0; $totalC = 0
+    $victims = @{}
+
+    try {
+        foreach ($line in (Get-Content $StatsFile -Encoding UTF8)) {
+            if ($line -match '^(\d{4}-\d{2}-\d{2})') {
+                $d = [datetime]::ParseExact($matches[1], 'yyyy-MM-dd', $null)
+                $totalC++
+                if ($d -ge $monthStart) { $monthC++ }
+                if ($d -ge $weekStart)  { $weekC++  }
+                if ($d -eq $today)      { $todayC++ }
+
+                $parts = $line -split '\s{2,}'
+                if ($parts.Count -ge 2) {
+                    $v = $parts[1]
+                    if ($victims.ContainsKey($v)) { $victims[$v]++ } else { $victims[$v] = 1 }
+                }
+            }
+        }
+    } catch { return $empty }
+
+    $topName = ''; $topCount = 0
+    foreach ($k in $victims.Keys) {
+        if ($victims[$k] -gt $topCount) { $topName = $k; $topCount = $victims[$k] }
+    }
+
+    return [pscustomobject]@{
+        Today = $todayC; Week = $weekC; Month = $monthC; Total = $totalC
+        TopVictim = $topName; TopVictimCount = $topCount
+    }
+}
+
+function Show-Statistics {
+    $s = Get-Statistics
+
+    $rows = @(
+        @{ Label = 'Сегодня:';     Value = $s.Today },
+        @{ Label = 'За 7 дней:';   Value = $s.Week  },
+        @{ Label = 'За 30 дней:';  Value = $s.Month },
+        @{ Label = 'Всего:';       Value = $s.Total }
+    )
+
+    $lines = @()
+    $lines += 'Срабатываний (закрытий конфликтующего процесса):'
+    $lines += ''
+    foreach ($r in $rows) {
+        $lines += ('  {0,-14}{1,8}' -f $r.Label, $r.Value)
+    }
+    $lines += ''
+    if ($s.TopVictim) {
+        $lines += ("Чаще всего закрывалось: {0}  ({1} раз)" -f $s.TopVictim, $s.TopVictimCount)
+        $lines += ''
+    }
+    $lines += "Файл: $StatsFile"
+
+    $text = $lines -join "`r`n"
+
+    [System.Windows.Forms.MessageBox]::Show($text, "$AppTitle — Статистика",
+        'OK', 'Information') | Out-Null
+}
+
+function Clear-Statistics {
+    $r = [System.Windows.Forms.MessageBox]::Show(
+        "Очистить всю статистику?`r`n`r`nФайл: $StatsFile",
+        $AppTitle, 'YesNo', 'Question')
+    if ($r -eq [System.Windows.Forms.DialogResult]::Yes) {
+        try {
+            if (Test-Path $StatsFile) { Remove-Item $StatsFile -Force }
+        } catch {
+            Write-TrayLog "статистика: не удалось удалить $StatsFile ($($_.Exception.Message))"
+            [System.Windows.Forms.MessageBox]::Show(
+                "Не удалось очистить статистику:`r`n$($_.Exception.Message)",
+                $AppTitle, 'OK', 'Error') | Out-Null
+        }
+    }
+}
+
+# ---------- monitor state ----------
+function Test-MonitorRunning {
+    try {
+        $m = [System.Threading.Mutex]::OpenExisting($MonitorMutex)
+        $m.Dispose()
+        return $true
+    } catch { return $false }
+}
+
+function Get-MonitorTaskState {
+    try { return (Get-ScheduledTask -TaskName $MonitorTaskName -ErrorAction Stop).State }
+    catch { return 'NotInstalled' }
+}
+
+function Get-LogTail([int]$maxLines = 100) {
+    if (-not (Test-Path $LogFile)) { return @() }
+    try {
+        $fs = [System.IO.File]::Open($LogFile, 'Open', 'Read', 'ReadWrite')
+        try {
+            $sr = New-Object System.IO.StreamReader($fs, [System.Text.Encoding]::UTF8)
+            $content = $sr.ReadToEnd()
+            $sr.Close()
+        } finally { $fs.Close() }
+        return @(($content -split "`r?`n") | Where-Object { $_ } | Select-Object -Last $maxLines)
+    } catch { return @() }
+}
+
+function Invoke-Elevated([string]$action) {
+    $cmd = switch ($action) {
+        'start'   { "Start-ScheduledTask -TaskName '$MonitorTaskName'" }
+        'stop'    {
+            "Stop-ScheduledTask -TaskName '$MonitorTaskName' -ErrorAction SilentlyContinue; " +
+            "Get-CimInstance Win32_Process -Filter `"Name='powershell.exe'`" | " +
+            "Where-Object { `$_.CommandLine -like '*AppArbiter.ps1*' } | " +
+            "ForEach-Object { Stop-Process -Id `$_.ProcessId -Force -ErrorAction SilentlyContinue }"
+        }
+        'restart' {
+            "Stop-ScheduledTask -TaskName '$MonitorTaskName' -ErrorAction SilentlyContinue; " +
+            "Get-CimInstance Win32_Process -Filter `"Name='powershell.exe'`" | " +
+            "Where-Object { `$_.CommandLine -like '*AppArbiter.ps1*' } | " +
+            "ForEach-Object { Stop-Process -Id `$_.ProcessId -Force -ErrorAction SilentlyContinue }; " +
+            "Start-Sleep 5; Start-ScheduledTask -TaskName '$MonitorTaskName'"
+        }
+    }
+    Start-Process powershell -Verb RunAs -WindowStyle Hidden `
+        -ArgumentList "-NoProfile -ExecutionPolicy Bypass -Command `"$cmd`""
+}
+
+# ---------- tray menu ----------
+$notify = New-Object System.Windows.Forms.NotifyIcon
+$notify.Visible = $true
+$notify.Text = $AppTitle
+
+$menu = New-Object System.Windows.Forms.ContextMenuStrip
+
+# Заголовок с названием и версией
+$itemTitle = New-Object System.Windows.Forms.ToolStripMenuItem
+$itemTitle.Text = $AppTitle
+$itemTitle.Font = New-Object System.Drawing.Font('Segoe UI', 9.75, [System.Drawing.FontStyle]::Bold)
+$itemTitle.Enabled = $false
+$menu.Items.Add($itemTitle) | Out-Null
+
+$itemStatus = New-Object System.Windows.Forms.ToolStripMenuItem
+$itemStatus.Enabled = $false
+$menu.Items.Add($itemStatus) | Out-Null
+
+$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator)) | Out-Null
+
+$itemShowLog = New-Object System.Windows.Forms.ToolStripMenuItem 'Показать лог'
+$itemShowLog.add_Click({
+    if (Test-Path $LogFile) { Start-Process notepad.exe $LogFile }
+    else { [System.Windows.Forms.MessageBox]::Show('Лог пока пуст.', $AppTitle) | Out-Null }
+})
+$menu.Items.Add($itemShowLog) | Out-Null
+
+$itemOpenFolder = New-Object System.Windows.Forms.ToolStripMenuItem 'Открыть папку лога'
+$itemOpenFolder.add_Click({
+    if (Test-Path $LogDir) { Start-Process explorer.exe $LogDir }
+})
+$menu.Items.Add($itemOpenFolder) | Out-Null
+
+$itemClearLog = New-Object System.Windows.Forms.ToolStripMenuItem 'Очистить лог'
+$itemClearLog.add_Click({
+    if (Test-Path $LogFile) { Clear-Content -Path $LogFile -ErrorAction SilentlyContinue }
+})
+$menu.Items.Add($itemClearLog) | Out-Null
+
+$itemClearStats = New-Object System.Windows.Forms.ToolStripMenuItem 'Очистить статистику'
+$itemClearStats.add_Click({ Clear-Statistics })
+$menu.Items.Add($itemClearStats) | Out-Null
+
+$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator)) | Out-Null
+
+# --- настройки ---
+$menuSettings = New-Object System.Windows.Forms.ToolStripMenuItem 'Настройки'
+# Placeholder — чтобы стрелка подменю рисовалась сразу, до первого открытия
+$menuSettings.DropDownItems.Add('_') | Out-Null
+$menuSettings.add_DropDownOpening({
+    $menuSettings.DropDownItems.Clear()
+
+    $cfg = Get-Config
+
+    $header = New-Object System.Windows.Forms.ToolStripMenuItem 'Grace period после старта, сек:'
+    $header.Enabled = $false
+    $menuSettings.DropDownItems.Add($header) | Out-Null
+
+    foreach ($v in @(0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 20, 30)) {
+        $it = New-Object System.Windows.Forms.ToolStripMenuItem ("$v")
+        $it.Checked = ($cfg.StartupGraceSec -eq $v)
+        $it.Tag = $v
+        $it.add_Click({
+            $val = [int]$this.Tag
+            Set-ConfigGrace $val
+        })
+        $menuSettings.DropDownItems.Add($it) | Out-Null
+    }
+
+    $menuSettings.DropDownItems.Add((New-Object System.Windows.Forms.ToolStripSeparator)) | Out-Null
+
+    $itemOpenConfig = New-Object System.Windows.Forms.ToolStripMenuItem 'Открыть config.json'
+    $itemOpenConfig.add_Click({
+        if (Test-Path $ConfigPath) { Start-Process notepad.exe $ConfigPath }
+        else { [System.Windows.Forms.MessageBox]::Show('Файл config.json не найден.', $AppTitle) | Out-Null }
+    })
+    $menuSettings.DropDownItems.Add($itemOpenConfig) | Out-Null
+})
+$menu.Items.Add($menuSettings) | Out-Null
+
+$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator)) | Out-Null
+
+$itemRestart = New-Object System.Windows.Forms.ToolStripMenuItem 'Перезапустить монитор'
+$itemRestart.add_Click({ Invoke-Elevated 'restart' })
+$menu.Items.Add($itemRestart) | Out-Null
+
+$itemStop = New-Object System.Windows.Forms.ToolStripMenuItem 'Остановить монитор'
+$itemStop.add_Click({ Invoke-Elevated 'stop' })
+$menu.Items.Add($itemStop) | Out-Null
+
+$itemStart = New-Object System.Windows.Forms.ToolStripMenuItem 'Запустить монитор'
+$itemStart.add_Click({ Invoke-Elevated 'start' })
+$menu.Items.Add($itemStart) | Out-Null
+
+$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator)) | Out-Null
+
+$itemStats = New-Object System.Windows.Forms.ToolStripMenuItem 'Статистика'
+$itemStats.add_Click({ Show-Statistics })
+$menu.Items.Add($itemStats) | Out-Null
+
+$itemApps = New-Object System.Windows.Forms.ToolStripMenuItem 'Статус приложений'
+$itemApps.add_Click({
+    $names = @(
+        'IVA Connect','ngateclient','Onyx',
+        'Happ','xray','happd',
+        'FlClashX','FlClashCore','FlClashHelperService',
+        'ngateclienttunservice'
+    )
+    $running = Get-Process -Name $names -ErrorAction SilentlyContinue |
+        Select-Object ProcessName, Id | Sort-Object ProcessName
+    if ($running) {
+        $text = ($running | ForEach-Object { "$($_.ProcessName)  (PID $($_.Id))" }) -join "`r`n"
+    } else {
+        $text = 'Ничего из отслеживаемых приложений не запущено.'
+    }
+    [System.Windows.Forms.MessageBox]::Show($text, "$AppTitle — Статус") | Out-Null
+})
+$menu.Items.Add($itemApps) | Out-Null
+
+$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator)) | Out-Null
+
+$itemExit = New-Object System.Windows.Forms.ToolStripMenuItem 'Выход'
+$itemExit.add_Click({
+    $notify.Visible = $false
+    $notify.Dispose()
+    [System.Windows.Forms.Application]::Exit()
+})
+$menu.Items.Add($itemExit) | Out-Null
+
+$notify.ContextMenuStrip = $menu
+$notify.add_DoubleClick({
+    if (Test-Path $LogFile) { Start-Process notepad.exe $LogFile }
+})
+
+$script:seenConflicts = New-Object 'System.Collections.Generic.HashSet[string]'
+
+function Update-State {
+    $taskState = Get-MonitorTaskState
+    $running   = Test-MonitorRunning
+
+    if ($running) {
+        $notify.Icon = $iconRunning
+        $notify.Text = "${AppTitle}: работает"
+        $itemStatus.Text = 'Статус: работает'
+    } elseif ($taskState -eq 'NotInstalled') {
+        $notify.Icon = $iconMissing
+        $notify.Text = "${AppTitle}: задача не найдена"
+        $itemStatus.Text = 'Задача не зарегистрирована'
+    } else {
+        $notify.Icon = $iconStopped
+        $notify.Text = "${AppTitle}: остановлен"
+        $itemStatus.Text = 'Статус: остановлен'
+    }
+
+    $itemStart.Enabled   = -not $running -and $taskState -ne 'NotInstalled'
+    $itemStop.Enabled    = $running
+    $itemRestart.Enabled = $taskState -ne 'NotInstalled'
+
+    foreach ($line in (Get-LogTail 100)) {
+        if ($line -match 'conflict:\s+victim=''([^'']+)''\s+\(pid=(\d+)\)') {
+            if (-not $script:seenConflicts.Contains($line)) {
+                $script:seenConflicts.Add($line) | Out-Null
+                if ($script:seenConflicts.Count -gt 500) { $script:seenConflicts.Clear() }
+                $notify.BalloonTipIcon  = [System.Windows.Forms.ToolTipIcon]::Warning
+                $notify.BalloonTipTitle = "${AppTitle}: конфликт"
+                $notify.BalloonTipText  = $line
+                $notify.ShowBalloonTip(5000)
+            }
+        }
+    }
+}
+
+$timer = New-Object System.Windows.Forms.Timer
+$timer.Interval = $CheckIntervalMs
+$timer.add_Tick({ Update-State })
+$timer.Start()
+
+Update-State
+[System.Windows.Forms.Application]::Run()
