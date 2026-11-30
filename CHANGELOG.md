@@ -3,6 +3,12 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [Не выпущено]
+
+### Добавлено
+
+- OpenSpec (spec-driven workflow): `openspec/specs/` — нормативные спецификации поведения (process-conflict-guard, service-sync, logging-and-stats, tray-ui, install-and-startup), засеяны из `docs/ARCHITECTURE.md` v1.3; `openspec/changes/` — дельты изменений; навыки Hermes в `.hermes/skills/` / `.agents/skills/`. Поведение меняется через propose → apply → archive.
+
 ## [1.3] — 2026-11-09
 
 ### Добавлено

@@ -4,14 +4,16 @@
 
 Windows-утилита на PowerShell 5.1 + inline C# (`Add-Type`). Исходники — четыре `.ps1` в корне:
 `AppArbiter.ps1` (монитор), `Install-AppArbiter.ps1`, `TrayIcon.ps1`, `Install-Tray.ps1`.
-Архитектура, решения и ограничения — `docs/ARCHITECTURE.md` (единственный источник истины по поведению).
+
+- **Нормативное поведение** — `openspec/specs/` (OpenSpec, spec-anchored): источник истины по тому, что система делает.
+- **Архитектура, решения, ограничения, бэклог и regression checklist** — `docs/ARCHITECTURE.md`.
 
 ## Жёсткие ограничения
 
 - **PowerShell 5.1, не 7.** Скрипты используют `System.Management` (WMI-события) и WinForms; в PS7 не работают. Не «модернизировать» под PS7 и не заменять WMI на `Register-ObjectEvent` без явного решения.
 - **Только Windows.** Проверка и запуск — на Windows 10/11 x64 с PowerShell 5.1. В Linux-ВМ разработки PowerShell нет: код пишется здесь, тестируется пользователем на хосте.
 - **Кодировка `.ps1` — UTF-8 with BOM.** Без BOM PowerShell 5.1 читает файл как ANSI и ломает кириллицу. После любой правки проверять BOM.
-- **Логи — UTF-8 BOM**, формат строк фиксирован в `docs/ARCHITECTURE.md` §7; трей парсит их регулярками. Менять формат — только синхронно в мониторе и трее.
+- **Логи — UTF-8 BOM**, формат строк фиксирован в `docs/ARCHITECTURE.md` §7 и `openspec/specs/logging-and-stats/`; трей парсит их регулярками. Менять формат — только синхронно в мониторе и трее.
 - **Мутексы** `Global\AppArbiterMonitor_v1` / `Global\AppArbiterTray_v1` — общий контракт монитора и трея. Переименование только парой.
 - **Службы не дублировать в `$Group1/$Group2`** — ими управляет только `ServiceManager` через `ServiceController`.
 
@@ -24,20 +26,32 @@ Windows-утилита на PowerShell 5.1 + inline C# (`Add-Type`). Исход�
 | `Install-AppArbiter.ps1` | папка ProgramData, ACL, задача Планировщика | имя задачи и параметры запуска |
 | `Install-Tray.ps1` | ярлык в Startup | — |
 
+## Спецификации (OpenSpec)
+
+Проект работает через OpenSpec. Навыки лежат в `.hermes/skills/` (симлинки на `.agents/skills/`), репозиторий доверен (`hermes skills trust`). Вызов навыков: `/openspec-propose`, `/openspec-apply-change`, `/openspec-archive-change`, `/openspec-explore`, `/openspec-sync-specs`, `/openspec-update-change`.
+
+- `openspec/specs/<capability>/spec.md` — текущее поведение (SHALL + сценарии WHEN/THEN). Правится только через sync/archive изменения, не вручную «по ходу».
+- `openspec/changes/<id>/` — одно изменение: `proposal.md`, `specs/` (дельты ADDED/MODIFIED/REMOVED/RENAMED), `design.md`, `tasks.md`.
+- Любое изменение поведения начинается с `/openspec-propose "<что и зачем>"` (или `openspec new change <id>`), затем ревью дельты, затем `/openspec-apply-change`, затем `/openspec-archive-change` (сливает дельту в `openspec/specs/`).
+- Дельта и `tasks.md` коммитятся до старта реализации, чтобы их видели все воркеры и worktree.
+- `docs/ARCHITECTURE.md` обновляется для архитектурных решений, ограничений и regression checklist (§11); нормативные сценарии поведения живут в `openspec/specs/`.
+- Структурные заголовки и SHALL/MUST — на английском; текст — на русском (см. `openspec/config.yaml`).
+
 ## Проверка перед отдачей
 
 1. Основная проверка — в VM, Windows не нужен: `pwsh tools/check-ps.ps1`. Парсит все `*.ps1` и гоняет PSScriptAnalyzer с `PSScriptAnalyzerSettings.psd1` (профиль совместимости Windows PowerShell 5.1). Код возврата 0 — чисто, 1 — есть находки, отдавать нельзя. pwsh 7 стоит локально (`~/.local/bin/pwsh`), проверяемый код при этом остаётся 5.1.
 2. Синтаксис на Windows (финальная проверка на хосте): `powershell -NoProfile -Command "[void][System.Management.Automation.Language.Parser]::ParseFile('...',[ref]$null,[ref]$errs); $errs"`.
 3. BOM: первые три байта файла — `EF BB BF`.
 4. Regression checklist — `docs/ARCHITECTURE.md` §11; результат прикладывать в формате «пункт → факт/вывод из `monitor.log`».
-5. Любая правка поведения сопровождается обновлением `docs/ARCHITECTURE.md`.
+5. Любая правка поведения проходит через OpenSpec: дельта в `openspec/changes/<id>/specs/`, после реализации — archive/sync в `openspec/specs/`. Архитектурные решения и regression checklist обновляются в `docs/ARCHITECTURE.md`.
+6. `openspec validate` — зелёный по затронутым спекам/изменениям.
 
 ## Версии и история
 
 - Каждое изменение поведения — запись в `CHANGELOG.md` + повышение версии. Формат — Keep a Changelog, секции «Добавлено / Изменено / Исправлено / Удалено»; до выпуска изменения копятся в `## [Не выпущено]`.
 - Версия живёт в `$AppVersion` в `AppArbiter.ps1` и `TrayIcon.ps1` и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md` — менять синхронно (grep по номеру, а не только заголовок: макеты меню и примеры в устранении неполадок тоже содержат версию).
 - SemVer: 1.x — обратно совместимые изменения; ломающее изменение контракта (имя мутекса, формат лога, ключ config) — 2.0.
-- Коммит, меняющий поведение, содержит bump версии и запись в CHANGELOG в том же коммите. `git commit` и `git push` — отдельными вызовами.
+- Коммит, меняющий поведение, содержит bump версии, запись в CHANGELOG и archive/sync OpenSpec в том же коммите. `git commit` и `git push` — отдельными вызовами.
 
 ## Стиль
 

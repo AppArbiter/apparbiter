@@ -1,0 +1,80 @@
+# tray-ui Specification
+
+## Purpose
+
+Иконка в системном трее, меню управления, окно статистики и balloon-уведомления; определение статуса монитора по мутексу без прав администратора.
+
+## Requirements
+
+### Requirement: Icon states
+
+The system SHALL показывать цветную иконку: зелёную, если открывается мутекс монитора `Global\AppArbiterMonitor_v1` (монитор работает); красную, если монитор остановлен, но задача зарегистрирована; оранжевую, если задача `AppArbiterMonitor` не найдена. Статус SHALL определяться через `Mutex.OpenExisting`, а не через `CommandLine`.
+
+#### Scenario: Monitor running
+
+- **WHEN** мутекс монитора открывается
+- **THEN** иконка зелёная
+
+#### Scenario: Task missing
+
+- **WHEN** задача Планировщика отсутствует
+- **THEN** иконка оранжевая
+
+### Requirement: Context menu
+
+The system SHALL предоставлять меню ПКМ: заголовок с версией (bold, disabled), строка статуса, действия с логом (показать / открыть папку / очистить лог / очистить статистику), динамическое подменю «Настройки» (grace period radio 0/3/4/5/6/7/8/9/10/11/12/15/20/30 + «Открыть config.json»), UAC-операции монитора (перезапустить / остановить / запустить), «Статистика», «Статус приложений», «Выход». Подменю «Настройки» SHALL содержать placeholder-элемент, чтобы стрелка была видна сразу.
+
+#### Scenario: Settings arrow
+
+- **WHEN** меню открыто
+- **THEN** стрелка подменю «Настройки» видна без наведения
+
+#### Scenario: Open config
+
+- **WHEN** нажат «Открыть config.json»
+- **THEN** `notepad.exe` открывает файл
+
+### Requirement: UAC operations
+
+The system SHALL выполнять start/stop/restart через `Start-Process powershell -Verb RunAs`.
+
+#### Scenario: Restart monitor
+
+- **WHEN** нажат «Перезапустить монитор»
+- **THEN** монитор перезапускается через elevated powershell (UAC)
+
+### Requirement: Statistics window
+
+The system SHALL показывать `MessageBox` с выровненными по правому краю счётчиками (сегодня / 7 / 30 / всего) и top victim, формат `'{0,-14}{1,8}'`.
+
+#### Scenario: Statistics
+
+- **WHEN** нажата «Статистика»
+- **THEN** числа выровнены по правому краю
+
+### Requirement: Balloon notifications
+
+The system SHALL читать `monitor.log` раз в 2 секунды (`Get-LogTail`) и показывать новые строки `conflict:` как `BalloonTip` с дедупликацией через `HashSet` (лимит 500 записей).
+
+#### Scenario: Conflict balloon
+
+- **WHEN** появляется новая строка `conflict:`
+- **THEN** balloon показывается один раз
+
+### Requirement: Grace period editing
+
+The system SHALL позволять менять `StartupGraceSec` из подменю «Настройки» и записывать `config.json`; трей без админ-прав может писать, так как группе `Users` выдано `Modify` на папку. Смена значения SHALL запрашивать перезапуск монитора.
+
+#### Scenario: Change grace
+
+- **WHEN** пользователь выбирает новое значение grace
+- **THEN** `config.json` обновляется и запрашивается перезапуск
+
+### Requirement: Tray single instance
+
+The system SHALL удерживать мутекс `Global\AppArbiterTray_v1` для единственного экземпляра трея.
+
+#### Scenario: Second tray
+
+- **WHEN** стартует второй экземпляр трея
+- **THEN** он завершается (мутекс уже удерживается)

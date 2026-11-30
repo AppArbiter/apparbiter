@@ -14,6 +14,7 @@ Windows-утилита, которая не даёт одновременно р
 - [CHANGELOG.md](CHANGELOG.md) — история версий.
 - [USER_INSTRUCTIONS.md](USER_INSTRUCTIONS.md) — инструкция пользователю.
 - [AGENTS.md](AGENTS.md) — правила работы с репозиторием.
+- `openspec/specs/` — нормативные спецификации поведения (OpenSpec); изменения проходят через `openspec/changes/`.
 
 ## Проверка
 
