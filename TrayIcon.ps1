@@ -145,7 +145,8 @@ function Get-ActiveProcessNames {
     $raw = Get-RawConfig
     $active = $null
     if ($raw.PSObject.Properties.Match('activeClients').Count -gt 0 -and $raw.activeClients) { $active = @($raw.activeClients) }
-    if (-not $active) { $active = @('ngate', 'iva', 'onyx', 'citrix', 'happ', 'flclash') }
+    # дефолт: рабочая группа + личный VPN раздельно (группы определяются каталогом)
+    if (-not $active) { $active = @(@('ngate', 'iva', 'onyx', 'citrix') + @('happ', 'flclash')) }
     if ($catalog) {
         foreach ($c in $catalog) {
             if ($active -contains $c.id) { foreach ($m in $c.match) { if ($m.name) { $names += $m.name } } }

@@ -18,7 +18,12 @@ $CatalogPath = Join-Path $PSScriptRoot 'clients.catalog.json'
 $MaxLogBytes = 1MB
 
 # ---------- разрешение конфигурации (каталог + config.json) ----------
-$DefaultActive = @('ngate', 'iva', 'onyx', 'citrix', 'happ', 'flclash')
+# Дефолтный набор отслеживаемых клиентов задан ДВУМЯ списками по группам.
+# Это список «кого мониторить» (activeClients), а не принадлежность к группе:
+# группа каждого клиента берётся из его defaultGroup в clients.catalog.json.
+$DefaultWorkActive     = @('ngate', 'iva', 'onyx', 'citrix')  # рабочая группа
+$DefaultPersonalActive = @('happ', 'flclash')                # личный VPN (Happ, FlClash, …)
+$DefaultActive = @($DefaultWorkActive + $DefaultPersonalActive)
 
 function Resolve-AppConfig {
     $result = @{
