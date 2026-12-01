@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.0
 $ErrorActionPreference = 'SilentlyContinue'
 
-$AppVersion = '1.5'
+$AppVersion = '1.6'
 
 # Один экземпляр монитора (имя совпадает с проверкой в TrayIcon.ps1)
 $mutex = New-Object System.Threading.Mutex($false, 'Global\AppArbiterMonitor_v1')
@@ -22,7 +22,7 @@ $MaxLogBytes = 1MB
 # Это список «кого мониторить» (activeClients), а не принадлежность к группе:
 # группа каждого клиента берётся из его defaultGroup в clients.catalog.json.
 $DefaultWorkActive     = @('ngate', 'iva', 'onyx', 'citrix')  # рабочая группа
-$DefaultPersonalActive = @('happ', 'flclash')                # личный VPN (Happ, FlClash, …)
+$DefaultPersonalActive = @('happ', 'flclash', 'v2rayn')       # личный VPN (Happ, FlClash, v2rayN)
 $DefaultActive = @($DefaultWorkActive + $DefaultPersonalActive)
 
 function Resolve-AppConfig {

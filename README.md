@@ -1,10 +1,10 @@
 # AppArbiter
 
-Windows-утилита, которая не даёт одновременно работать программам из двух взаимоисключающих групп: рабочий контур (IVA Connect, CryptoPro NGate, Onyx, Citrix) и личный VPN (Happ, FlClash). Набор отслеживаемых клиентов конфигурируется (`config.json` + каталог `clients.catalog.json`, 39 клиентов).
+Windows-утилита, которая не даёт одновременно работать программам из двух взаимоисключающих групп: рабочий контур (IVA Connect, CryptoPro NGate, Onyx, Citrix) и личный VPN (Happ, FlClash, v2rayN). Набор отслеживаемых клиентов конфигурируется (`config.json` + каталог `clients.catalog.json`, 39 клиентов).
 
 Реакция на конфликт — по WMI-событию старта процесса (< 5 мс): новый процесс из противоположной группы убивается через `taskkill /F /T`, пользователю показывается предупреждение, событие пишется в лог и статистику. Параллельно монитор синхронизирует связанные службы Windows (`ServiceController`), а трей показывает состояние и даёт меню управления.
 
-**Текущая версия:** 1.5
+**Текущая версия:** 1.6
 **Платформа:** Windows 10/11, PowerShell 5.1 (несовместимо с PS7 из-за `System.Management`)
 **Состав:** `AppArbiter.ps1`, `AppArbiterSetup.ps1`, `Install-AppArbiter.ps1`, `TrayIcon.ps1`, `Install-Tray.ps1`, `clients.catalog.json`, `README.md`, `USER_INSTRUCTIONS.md`, `CHANGELOG.md`
 

@@ -1,9 +1,9 @@
-﻿# AppArbiter 1.5
+﻿# AppArbiter 1.6
 
 Монитор, который не даёт одновременно работать программам из двух групп. Плюс автоматическое управление связанными службами Windows, иконка в трее и статистика срабатываний.
 
 **Группа 1 (рабочие):** IVA Connect, CryptoPro NGate (`ngateclient`), Onyx, Citrix (`Citrix.DesktopViewer.App`, `Citrix.EngineUI.App`)
-**Группа 2 (личные):** Happ (`Happ`, `xray`), FlClash (`FlClashX`, `FlClashCore`)
+**Группа 2 (личные):** Happ (`Happ`, `xray`), FlClash (`FlClashX`, `FlClashCore`), v2rayN (`v2rayN` + ядра)
 
 Набор клиентов и их распределение по группам задаются в `config.json` (каталог — `clients.catalog.json`). По умолчанию — набор выше.
 
@@ -13,6 +13,11 @@
 - `Happ.exe` → `HappService`
 - `ngateclient.exe` → `ngatetunservice`
 - `FlClashX.exe` → `FlClashHelperService`
+
+## Что нового в 1.6
+
+- v2rayN добавлен в дефолтный набор личного VPN (отмечен по умолчанию при установке).
+- Из короткого руководства убрано упоминание тихого режима.
 
 ## Что нового в 1.5
 
@@ -85,7 +90,7 @@ Windows 10/11, PowerShell 5.1, права администратора для у
 
 Меню (ПКМ):
 
-- Заголовок **AppArbiter 1.5** (полужирный) и текущий статус
+- Заголовок **AppArbiter 1.6** (полужирный) и текущий статус
 - Показать лог / Открыть папку / Очистить лог
 - **Очистить статистику**
 - **Настройки** (подменю: grace period и «Открыть config.json»)

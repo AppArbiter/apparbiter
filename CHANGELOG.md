@@ -3,6 +3,16 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.6] — 2026-12-01
+
+### Изменено
+- **v2rayN добавлен в дефолтный набор личного VPN** (`$DefaultPersonalActive`): преднажатые флажки шага 1 установщика, тихий `-Clients default`, fallback монитора и трея. Дефолтный personal = `happ`, `flclash`, `v2rayn`.
+- `docs/QUICKSTART.md`: убрано упоминание тихого режима.
+
+### Проверено
+- `tools/check-ps.ps1` — синтаксис + PSScriptAnalyzer (PS 5.1), 0 находок; `openspec validate`.
+- Windows-regression (дефолтный набор с v2rayN) — прогон на хосте пользователя.
+
 ## [1.5] — 2026-12-01
 
 ### Добавлено

@@ -13,7 +13,7 @@ The system SHALL определять две взаимоисключающие 
 #### Scenario: Default group membership
 
 - **WHEN** конфиг не задаёт группы явно
-- **THEN** work-группа = `IVA Connect`, `ngateclient`, `Onyx`, `Citrix.DesktopViewer.App`, `Citrix.EngineUI.App`; personal-группа = `Happ`, `FlClash` и их ядра
+- **THEN** work-группа = `IVA Connect`, `ngateclient`, `Onyx`, `Citrix.DesktopViewer.App`, `Citrix.EngineUI.App`; personal-группа = `Happ`, `FlClash`, `v2rayN` и их ядра
 
 #### Scenario: Same-group parallel
 

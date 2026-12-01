@@ -16,7 +16,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion = '1.5'
+$AppVersion = '1.6'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -26,7 +26,7 @@ $CatalogSrc = Join-Path $InstallDir 'clients.catalog.json'
 # Это список «кого мониторить» (activeClients), а не принадлежность к группе:
 # группа каждого клиента берётся из его defaultGroup в clients.catalog.json.
 $DefaultWorkActive     = @('ngate', 'iva', 'onyx', 'citrix')  # рабочая группа
-$DefaultPersonalActive = @('happ', 'flclash')                # личный VPN (Happ, FlClash, …)
+$DefaultPersonalActive = @('happ', 'flclash', 'v2rayn')       # личный VPN (Happ, FlClash, v2rayN)
 $DefaultActive = @($DefaultWorkActive + $DefaultPersonalActive)
 $RuntimeFiles  = @('AppArbiter.ps1', 'TrayIcon.ps1', 'clients.catalog.json')
 

@@ -4,7 +4,7 @@ $ErrorActionPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
-$AppVersion      = '1.5'
+$AppVersion      = '1.6'
 $AppName         = 'AppArbiter'
 $AppTitle        = "$AppName $AppVersion"
 $MonitorTaskName = 'AppArbiterMonitor'
@@ -146,7 +146,7 @@ function Get-ActiveProcessNames {
     $active = $null
     if ($raw.PSObject.Properties.Match('activeClients').Count -gt 0 -and $raw.activeClients) { $active = @($raw.activeClients) }
     # дефолт: рабочая группа + личный VPN раздельно (группы определяются каталогом)
-    if (-not $active) { $active = @(@('ngate', 'iva', 'onyx', 'citrix') + @('happ', 'flclash')) }
+    if (-not $active) { $active = @(@('ngate', 'iva', 'onyx', 'citrix') + @('happ', 'flclash', 'v2rayn')) }
     if ($catalog) {
         foreach ($c in $catalog) {
             if ($active -contains $c.id) { foreach ($m in $c.match) { if ($m.name) { $names += $m.name } } }
