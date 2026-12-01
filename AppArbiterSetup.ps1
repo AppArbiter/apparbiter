@@ -944,7 +944,7 @@ function Invoke-Install {
     if (-not $wantGuard -and $Clients -ne '') {
         Show-Warn 'Параметр -Clients проигнорирован: выбран состав «только проверка страны».'
     }
-    if ($wantLauncher -and $Launchers -eq '') {
+    if (-not $interactive -and $wantLauncher -and $Launchers -eq '') {
         Show-Warn 'Ярлыки не выбраны (-Launchers не задан) — будут настроены позже повторным запуском.'
     }
     if ($wantGuard) { Assert-Admin 'Install' }
