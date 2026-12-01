@@ -1,6 +1,6 @@
 # AppArbiter — техническое описание для передачи в разработку
 
-**Версия:** 1.7
+**Версия:** 1.8
 **Платформа:** Windows 10/11
 **Стек:** PowerShell 5.1 + C# (inline через `Add-Type`)
 
@@ -32,6 +32,7 @@ C:\Tools\AppArbiter\
 ├── TrayIcon.ps1             ← иконка в трее + меню
 ├── Install-Tray.ps1         ← обёртка: автозапуск трея через ярлык в Startup
 ├── AppArbiterSetup.ps1      ← единый установщик (Install/Uninstall/Update/Status/Configure)
+├── Start-WorkApp.ps1        ← лаунчер рабочего ПО с проверкой гео-IP (вызывается ярлыком, §12)
 ├── clients.catalog.json     ← read-only каталог клиентов (процессы/ядра/службы)
 ├── docs/QUICKSTART.md       ← короткое руководство
 └── README.md                ← пользовательская документация
@@ -45,7 +46,10 @@ C:\ProgramData\AppArbiter\
 ├── tray.log          ← ошибки трея (UTF-8 BOM, не ротируется)
 ├── config.json       ← настройки: активные клиенты, группы, grace, learnedRules
 ├── learned-rules.txt ← кэш обученных правил для монитора (action/clientId/group/name/path/parent)
-└── pending-decision.json ← вопрос по неоднозначному ядру (монитор пишет, трей отвечает)
+├── pending-decision.json ← вопрос по неоднозначному ядру (монитор пишет, трей отвечает)
+├── launcher.log      ← результат запусков через ярлыки-лаунчеры (UTF-8 BOM, §7.4)
+├── launchers.json    ← программы для ярлыков-лаунчеров (id/label/exePath)
+└── launchers\Start-WorkApp.ps1 ← лаунчер (копия из папки установщика)
 ```
 
 **Задача Планировщика:** `AppArbiterMonitor`
@@ -224,7 +228,7 @@ AppArbiter 1.3                     [заголовок, bold, disabled]
 
 ### 5.0. Единый установщик `AppArbiterSetup.ps1`
 
-Рекомендуемая точка входа (от администратора): `.\AppArbiterSetup.ps1` — меню Install/Update/Configure/Status/Uninstall. Тихо: `.\AppArbiterSetup.ps1 -Action Install -Clients default -Silent`. Install ведёт выбор клиентов в два шага (VPN-клиенты, затем рабочая группа) и пишет `config.json`. `Install-AppArbiter.ps1`/`Install-Tray.ps1` — обёртки над Setup. Коротко: `docs/QUICKSTART.md`.
+Рекомендуемая точка входа (от администратора): `.\AppArbiterSetup.ps1` — меню Install/Update/Configure/Status/Uninstall. Тихо: `.\AppArbiterSetup.ps1 -Action Install -Clients default -Silent`. Install ведёт выбор в три шага (VPN-клиенты, рабочая группа, необязательные ярлыки-лаунчеры) и пишет `config.json`; шаг 3 по умолчанию пуст. `Install-AppArbiter.ps1`/`Install-Tray.ps1` — обёртки над Setup. Коротко: `docs/QUICKSTART.md`.
 
 ### 5.1. Установка с нуля
 
@@ -375,6 +379,27 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force
 
 Не ротируется; при штатной работе файла может не быть вовсе.
 
+### 7.4. `launcher.log`
+
+Формат: `[launcher] YYYY-MM-DD HH:mm:ss app=<id> verdict=<...> services=<...> action=<...> [ipv4=unavailable] [reason="..."]`
+
+Пишет только `Start-WorkApp.ps1` (UTF-8 BOM, append). Файл отдельный намеренно:
+`monitor.log` парсит трей регулярками, и строки лаунчера вытесняли бы `conflict:`
+из окна «Лог».
+
+- `verdict`: `ru` | `nonru` | `mixed` | `noanswer` | `error` | `noexe`
+- `services`: `cf:RU|ipapi:RU|ipinfo:RU`; нет ответа — `none`
+- `action`: `launch` | `override` | `cancel` | `manual` | `noexe` | `error`
+- `ipv4=unavailable`: не найден `curl.exe`, форс IPv4 не гарантирован
+- `reason="..."`: текст ошибки, переводы строк убраны, кавычки заменены на `'`
+
+Пример:
+```
+[launcher] 2026-12-01 12:00:00 app=ngate verdict=ru services=cf:RU|ipapi:RU|ipinfo:RU action=launch
+```
+
+Не ротируется: по строке на запуск, объём ничтожен.
+
 ---
 
 ## 8. Известные ограничения и точки внимания
@@ -454,7 +479,7 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force
 2. **`PropertyGrid`**: быстро, но плохо для вложенных списков и связей.
 3. **Ручной WinForms/WPF**: полный контроль UX, максимальные трудозатраты.
 
-### 9.3. Режим «Router VPN Guard»
+### 9.3. Режим «Router VPN Guard» — частично закрыт в 1.8 (ярлыки-лаунчеры, §12)
 Проверка включённого VPN **на уровне роутера**, а не только процессов. Логика: при старте приложений из Группы 1 — проверка внешнего IP через `getmyip.pro` (или аналогичный API). Если страна ≠ RU — блокировка с предупреждением.
 
 - **Техника приостановки:** `NtSuspendProcess` через P/Invoke сразу после `Win32_ProcessStartTrace`, затем проверка IP, затем `NtResumeProcess` (если можно) или `taskkill` (если нельзя).
@@ -533,20 +558,101 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force
 - [ ] Процесс умер к моменту ответа → правило всё равно сохраняется.
 
 ### 11.9. Единый установщик (1.5)
-- [ ] `AppArbiterSetup.ps1` без параметров → меню; Install от админа, выбор в два шага.
+- [ ] `AppArbiterSetup.ps1` без параметров → меню; Install от админа, выбор клиентов (шаги 1–2).
 - [ ] Шаг 2 по умолчанию все рабочие; «ничего» → установка проходит, пустой набор.
 - [ ] `-Action Install -Clients default -Silent` → без вопросов, дефолтный набор в config.json.
 - [ ] Uninstall → задача/ярлык/процессы удалены; опция сохраняет конфиг/логи.
 - [ ] Update → файлы обновлены, config.json сохранён, монитор перезапущен.
 - [ ] Status → задача, процессы, службы активных клиентов.
 
+### 11.10. Ярлыки-лаунчеры (1.8)
+- [ ] Шаг 3 по умолчанию пуст; «Пропустить» → установка проходит, `launchers.json` не создаётся.
+- [ ] Выбраны NGate + IVA, место «рабочий стол» → два ярлыка с пометкой «(проверка VPN)», иконка целевого exe, прежние ярлыки не тронуты.
+- [ ] Папки программы нет / exe не найден → сообщение, программа пропущена, установка завершена успешно.
+- [ ] `-Launchers all -LauncherLocations desktop,startmenu -Silent` → ярлыки в обоих местах, без вопросов.
+- [ ] `-Launchers bogus` → ошибка со списком допустимых id, ненулевой выход.
+- [ ] Ярлык при выключенном VPN на роутере → окно «Регион RU» 3 с → программа запустилась; в `launcher.log` `verdict=ru action=launch`.
+- [ ] Ярлык при включённом VPN (нероссийский выход) → блок; «Нет» → `action=cancel`, программа не запущена; «Да» → `action=override`.
+- [ ] Сервисы недоступны (отключить сеть) → вопрос о ручной проверке; в логе `services=cf:none|ipapi:none|ipinfo:none`.
+- [ ] Разные страны (подменить ответ одного сервиса) → `verdict=mixed`, вопрос о ручной проверке.
+- [ ] `monitor.log` и `stats.log` после работы лаунчера не изменились; окно трея «Лог» не вытеснено.
+- [ ] Uninstall → ярлыки лаунчеров и папка `launchers\` удалены; при сохранении данных `launcher.log` остаётся.
+
 ---
 
-## 12. Контакты и передача
+## 12. Ярлыки-лаунчеры `Start-WorkApp.ps1` (1.8)
 
-**Текущий статус:** версия 1.7 (восстановление WMI-подписки после сна/гибернации); 1.6 — v2rayN в дефолтном наборе личного VPN; 1.5 — единый установщик, выбор клиентов при установке, QUICKSTART; 1.4 — конфигурируемые клиенты и обучение неоднозначных ядер.
+### 12.1. Зачем
+
+VPN на роутере невидим для монитора: на ПК нет ни процесса, ни адаптера, ни маршрута,
+а `process-conflict-guard` работает по WMI-событию старта процесса. Опрос роутера или
+фоновая сетевая проба в мониторе несовместимы с требованием реакции < 5 мс. Поэтому
+проверка вынесена **до** запуска — в отдельный скрипт, который вызывает ярлык.
+
+### 12.2. Границы защиты
+
+Защищает только от запуска рабочего ПО при **уже включённом** VPN на роутере.
+Не защищает: включение VPN во время работы; запуск в обход ярлыка (старый ярлык,
+прямой exe, автозапуск); VPN с российским выходом; split-routing на роутере.
+Существующие ярлыки пользователя не изменяются и не удаляются.
+
+### 12.3. Сервисы и транспорт
+
+| name | URL | Формат | Поле |
+|---|---|---|---|
+| `cf` | `https://cloudflare.com/cdn-cgi/trace` | текст key=value | `loc=`, `ip=` |
+| `ipapi` | `https://api.ipapi.is/` | JSON | `country` (полное имя), `ip` |
+| `ipinfo` | `https://ipinfo.io/country` | plain-text | ISO-код |
+
+Транспорт: `curl.exe -4 -s --max-time 2` (штатный в Windows 10 1803+/11). Форс IPv4
+обязателен: без `-4` Cloudflare ответил по IPv6 (`2a00:1370:…`, `loc=RU`), и IPv4-туннель
+был бы пропущен. При отсутствии `curl.exe` — fallback `Invoke-RestMethod -TimeoutSec 2`
+и пометка `ipv4=unavailable` в логе (ослабление проверки не скрывается).
+
+Опрос последовательный. Из 13 замеренных кандидатов 5 из RU не отвечали
+(`ip-api.com`, `ifconfig.co`, `ipwho.is`, `freeipapi.com`, `api.country.is`),
+ещё два отдавали 429 (`ipapi.co`, `ipwhois.app`) — см. `docs/plans/2026-12-01-geo-launcher-design.md`.
+
+Нормализация: двухбуквенный код → upper; `Russia` / `Russian Federation` → `RU`;
+нераспознанное значение **не** считается RU.
+
+### 12.4. Матрица вердиктов
+
+| Условие | verdict | Действие | action |
+|---|---|---|---|
+| все ответившие = RU | `ru` | окно 3 с → запуск | `launch` |
+| все ответившие ≠ RU | `nonru` | блок + «Всё равно запустить» | `cancel` / `override` |
+| есть и RU, и не-RU | `mixed` | вопрос о ручной проверке VPN | `cancel` / `manual` |
+| никто не ответил | `noanswer` | вопрос о ручной проверке VPN | `cancel` / `manual` |
+| конфиг/exe не найден | `error` / `noexe` | сообщение, выхода нет | `error` / `noexe` |
+
+Диалоги — `WScript.Shell.Popup` с флагом `4096` (vbSystemModal): процесс скрытый,
+без этого флаг окно уходит назад. WinForms не используется. Автозакрытие окна
+успеха (возврат `-1`) запуск не отменяет. Кнопки Yes/No переименовать нельзя,
+поэтому смысл кнопок передаётся текстом вопроса.
+
+### 12.5. Файлы и ярлыки
+
+- `launchers.json` в папке данных: `{ version, apps: [{ id, label, exePath }] }`; `config.json` монитора не затрагивается.
+- `launchers\Start-WorkApp.ps1` — копия из папки установщика (`Copy-LauncherRuntime`, также при Update).
+- Ярлык: `TargetPath = powershell.exe`, `Arguments = -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "<...>\launchers\Start-WorkApp.ps1" -App <id>`, `IconLocation = <exePath>,0`, `WindowStyle = 7`.
+- Места: рабочий стол (по умолчанию) и `%AppData%\...\Programs\AppArbiter` (меню Пуск). Панель задач не предлагается: verb `taskbarpin` удалён KB3093266, закрепление возможно только из `explorer.exe`.
+- exe ищется рекурсивно по имени процесса из каталога (`ngateclient`, `IVA Connect`, `Onyx`) внутри заданной папки; не найден — предупреждение и пропуск. Citrix исключён.
+
+### 12.6. Задержки (замер)
+
+Из Linux-ВМ напрямую (форс IPv4, без прокси): `cf` 676 мс, `ipapi` 642 мс, `ipinfo` 579 мс,
+суммарно ≈ 1.9 с. Ранее из RU напрямую: 0.10 / 0.16 / 0.29 с. Разброс объясняется
+каналом ВМ; на хосте пользователя ожидается ближе к нижней границе. Таймаут 2 с
+на сервис ограничивает худший случай ≈ 6 с.
+
+---
+
+## 13. Контакты и передача
+
+**Текущий статус:** версия 1.8 (опциональные ярлыки-лаунчеры с проверкой страны выходного IP против VPN на роутере); 1.7 — восстановление WMI-подписки после сна/гибернации; 1.6 — v2rayN в дефолтном наборе личного VPN; 1.5 — единый установщик, выбор клиентов при установке, QUICKSTART; 1.4 — конфигурируемые клиенты и обучение неоднозначных ядер.
 **Что передаётся:**
-- 4 скрипта `.ps1` + README.md, USER_INSTRUCTIONS.md, CHANGELOG.md, AGENTS.md.
+- 5 скриптов `.ps1` + README.md, USER_INSTRUCTIONS.md, CHANGELOG.md, AGENTS.md.
 - Этот документ — карта архитектуры, решений и бэклога.
 - Все известные ограничения — раздел 8.
 - План развития — раздел 9.

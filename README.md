@@ -4,9 +4,11 @@ Windows-утилита, которая не даёт одновременно р
 
 Реакция на конфликт — по WMI-событию старта процесса (< 5 мс): новый процесс из противоположной группы убивается через `taskkill /F /T`, пользователю показывается предупреждение, событие пишется в лог и статистику. Параллельно монитор синхронизирует связанные службы Windows (`ServiceController`), а трей показывает состояние и даёт меню управления.
 
-**Текущая версия:** 1.7
+С 1.8 есть опциональные **ярлыки-лаунчеры** (`Start-WorkApp.ps1`): перед запуском рабочего ПО спрашивают три внешних сервиса о стране выходного IP и запускают программу только при RU. Это костыль против VPN на роутере, который монитор не видит; границы защиты — в [USER_INSTRUCTIONS.md](USER_INSTRUCTIONS.md).
+
+**Текущая версия:** 1.8
 **Платформа:** Windows 10/11, PowerShell 5.1 (несовместимо с PS7 из-за `System.Management`)
-**Состав:** `AppArbiter.ps1`, `AppArbiterSetup.ps1`, `Install-AppArbiter.ps1`, `TrayIcon.ps1`, `Install-Tray.ps1`, `clients.catalog.json`, `README.md`, `USER_INSTRUCTIONS.md`, `CHANGELOG.md`
+**Состав:** `AppArbiter.ps1`, `AppArbiterSetup.ps1`, `Start-WorkApp.ps1`, `Install-AppArbiter.ps1`, `TrayIcon.ps1`, `Install-Tray.ps1`, `clients.catalog.json`, `README.md`, `USER_INSTRUCTIONS.md`, `CHANGELOG.md`
 
 **Быстрый старт:** `AppArbiterSetup.ps1` (меню: Install/Update/Configure/Status/Uninstall) — см. [docs/QUICKSTART.md](docs/QUICKSTART.md).
 

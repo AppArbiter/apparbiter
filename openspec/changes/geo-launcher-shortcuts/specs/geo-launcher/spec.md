@@ -79,7 +79,7 @@ The system SHALL показывать фактические значения в
 #### Scenario: Manual check question
 
 - **WHEN** вердикт `mixed` или `noanswer`
-- **THEN** текст содержит требование вручную убедиться, что VPN на роутере выключен, и кнопки «Проверил — запускай» / «Отмена»
+- **THEN** текст содержит требование вручную убедиться, что VPN на роутере выключен, и вопрос «Проверил, VPN выключен — запустить <программа>?» с кнопками Да/Нет (`WScript.Shell.Popup` не позволяет переименовать кнопки, поэтому смысл кнопок передаётся текстом)
 
 #### Scenario: Override is logged
 
@@ -153,7 +153,7 @@ The system SHALL писать результат каждого запуска �
 - **WHEN** лаунчер завершил работу
 - **THEN** строка имеет формат:
   ```
-  [launcher] yyyy-MM-dd HH:mm:ss app=<id> verdict=<ru|nonru|mixed|noanswer> services=<cf:RU|ipapi:RU|ipinfo:RU> action=<launch|override|cancel|manual|noexe|error>
+  [launcher] yyyy-MM-dd HH:mm:ss app=<id> verdict=<ru|nonru|mixed|noanswer|error|noexe> services=<cf:RU|ipapi:RU|ipinfo:RU> action=<launch|override|cancel|manual|noexe|error>
   ```
 
 #### Scenario: Monitor log untouched
