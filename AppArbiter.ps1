@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.0
 $ErrorActionPreference = 'SilentlyContinue'
 
-$AppVersion = '1.6'
+$AppVersion = '1.7'
 
 # Один экземпляр монитора (имя совпадает с проверкой в TrayIcon.ps1)
 $mutex = New-Object System.Threading.Mutex($false, 'Global\AppArbiterMonitor_v1')
@@ -183,6 +183,8 @@ public static class ProcessGuard
     private static string _pendingPath;
     private static string _learnedPath;
     private static ManagementEventWatcher _watcher;
+    private static readonly object _watcherLock = new object();
+    private static bool _powerHooked;
     private static readonly object _logLock = new object();
     private static readonly object _fileLock = new object();
     private static HashSet<int> _reportInProgress = new HashSet<int>();
@@ -281,23 +283,83 @@ public static class ProcessGuard
             }
         }
 
-        var all = new HashSet<string>(_workNames, StringComparer.OrdinalIgnoreCase);
-        foreach (var n in _personalNames) all.Add(n);
-        if (all.Count == 0) { Log("guard: нет активных клиентов, WMI-подписка не создана"); return; }
+        HookPowerEvents();
+        RestartWatcher("start");
+        CheckInitialState();
+    }
 
-        var parts = new List<string>();
-        foreach (var n in all) parts.Add("ProcessName='" + n.Replace("'", "''") + ".exe'");
-        string wql = "SELECT * FROM Win32_ProcessStartTrace WHERE " + string.Join(" OR ", parts);
+    // Пересоздание WMI-подписки из текущих активных имён.
+    // Нужно после сна/гибернации и при неожиданной остановке подписки:
+    // ManagementEventWatcher переживает suspend, но события больше не доставляются.
+    public static void RestartWatcher(string reason)
+    {
+        lock (_watcherLock)
+        {
+            var all = new HashSet<string>(_workNames ?? new HashSet<string>(), StringComparer.OrdinalIgnoreCase);
+            if (_personalNames != null) foreach (var n in _personalNames) all.Add(n);
+
+            bool hadWatcher = (_watcher != null);
+            if (_watcher != null)
+            {
+                try { _watcher.Stop(); } catch { }
+                try { _watcher.EventArrived -= OnProcessStart; } catch { }
+                try { _watcher.Stopped -= OnWatcherStopped; } catch { }
+                try { _watcher.Dispose(); } catch { }
+                _watcher = null;
+            }
+
+            if (all.Count == 0) { Log("guard: нет активных клиентов, WMI-подписка не создана"); return; }
+
+            var parts = new List<string>();
+            foreach (var n in all) parts.Add("ProcessName='" + n.Replace("'", "''") + ".exe'");
+            string wql = "SELECT * FROM Win32_ProcessStartTrace WHERE " + string.Join(" OR ", parts);
+            try
+            {
+                var w = new ManagementEventWatcher(new WqlEventQuery(wql));
+                w.EventArrived += OnProcessStart;
+                w.Stopped += OnWatcherStopped;
+                w.Start();
+                _watcher = w;
+                // Штатный цикл watchdog не логируем: иначе строка раз в минуту
+                // вытесняет конфликты из 100-строчного окна, которое читает трей.
+                if (reason != "watchdog" || !hadWatcher)
+                    Log("WMI subscription active (" + all.Count + " process names; reason=" + reason + ")");
+            }
+            catch (Exception ex) { Log("ERROR: WMI subscription failed (" + reason + "): " + ex.Message); }
+        }
+    }
+
+    // Подписка умерла (например, перезапущен WMI-сервис) — пересоздаём.
+    private static void OnWatcherStopped(object sender, StoppedEventArgs e)
+    {
+        Log("WMI subscription stopped unexpectedly: " + (e != null ? Convert.ToString(e.Status) : "unknown"));
+        try { RestartWatcher("stopped-event"); }
+        catch (Exception ex) { Log("ERROR: watcher restart failed: " + ex.Message); }
+    }
+
+    // Выход из сна: подписка не переживает suspend, восстанавливаем её и закрываем окно конфликта.
+    private static void HookPowerEvents()
+    {
+        if (_powerHooked) return;
         try
         {
-            _watcher = new ManagementEventWatcher(new WqlEventQuery(wql));
-            _watcher.EventArrived += OnProcessStart;
-            _watcher.Start();
-            Log("WMI subscription active (" + all.Count + " process names)");
+            Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
+            _powerHooked = true;
+            Log("power-mode hook installed (resume recovery)");
         }
-        catch (Exception ex) { Log("ERROR: WMI subscription failed: " + ex.Message); }
+        catch (Exception ex) { Log("ERROR: power-mode hook failed: " + ex.Message); }
+    }
 
-        CheckInitialState();
+    private static void OnPowerModeChanged(object sender, Microsoft.Win32.PowerModeChangedEventArgs e)
+    {
+        try
+        {
+            if (e.Mode != Microsoft.Win32.PowerModes.Resume) return;
+            Log("power: resume detected, rebuilding WMI subscription");
+            RestartWatcher("resume");
+            CheckInitialState();
+        }
+        catch (Exception ex) { Log("ERROR in resume handler: " + ex.Message); }
     }
 
     // Признаки процесса из Win32_Process (только при совпадении имени).
@@ -719,7 +781,14 @@ foreach ($m in $cfg.Logs) { [ProcessGuard]::Log($m) }
 [ProcessGuard]::Log("AppArbiter $AppVersion started (event-driven; active: $($cfg.ActiveLabels -join ', '); services: $($cfg.ServiceNames -join ', '))")
 
 try {
-    while ($true) { Start-Sleep -Seconds 60 }
+    # Watchdog — основная страховка от «отваливания» WMI-подписки после сна/гибернации:
+    # подписка может умереть молча, без события Stopped, а SystemEvents.PowerModeChanged
+    # требует message pump, которого в консольном хосте нет. Переподписка раз в 60 с
+    # ограничивает окно неработающего мониторинга одной минутой.
+    while ($true) {
+        Start-Sleep -Seconds 60
+        [ProcessGuard]::RestartWatcher('watchdog')
+    }
 } finally {
     [ServiceManager]::Stop()
     $mutex.ReleaseMutex()
