@@ -10,4 +10,4 @@
 - [ ] 2.2 Windows-regression: сон/гибернация → конфликт после resume пресекается; трей/логи — на хосте пользователя.
 
 ## 3. Дистрибутив
-- [ ] 3.1 Пересобрать `apparbiter-dist` в новой раскладке (QUICKSTART в корне, USER_INSTRUCTIONS в docs/).
+- [x] 3.1 Пересобрать `apparbiter-dist` в новой раскладке (QUICKSTART в корне, USER_INSTRUCTIONS в docs/).
