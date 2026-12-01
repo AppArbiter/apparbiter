@@ -6,8 +6,11 @@
     Пример тихой установки: AppArbiterSetup.ps1 -Action Install -Clients default -Silent
     Пример с ярлыками-лаунчерами: AppArbiterSetup.ps1 -Action Install -Clients default -Silent -Launchers all -LauncherLocations desktop,startmenu
 
-    Шаг 3 (необязательный, по умолчанию пусто) — ярлыки с проверкой страны выходного IP
-    перед запуском рабочего ПО. Защищает только от запуска при уже включённом VPN на роутере.
+    Пример только ярлыков: AppArbiterSetup.ps1 -Action Install -Silent -Components launcher -Launchers all
+
+    Интерактивная установка начинается с экрана-знакомства и выбора состава:
+    -Components all (сторож процессов + проверка страны), guard (только сторож),
+    launcher (только ярлыки с проверкой страны выходного IP перед запуском рабочего ПО).
 #>
 param(
     [ValidateSet('', 'Install', 'Uninstall', 'Update', 'Status', 'Configure')]
@@ -15,6 +18,8 @@ param(
     [string]$Clients = '',
     [string]$Launchers = '',
     [string]$LauncherLocations = '',
+    [ValidateSet('', 'all', 'guard', 'launcher')]
+    [string]$Components = '',
     [switch]$Silent,
     [switch]$Gui,
     [switch]$TrayOnly,
@@ -22,7 +27,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.8'
+$AppVersion   = '1.9'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -44,6 +49,40 @@ $LauncherApps = @(
     @{ id = 'ngate'; label = 'NGate';       dir = 'C:\Program Files\Crypto Pro\NGate'; proc = 'ngateclient' },
     @{ id = 'iva';   label = 'IVA Connect'; dir = 'C:\Program Files\IVA Connect';      proc = 'IVA Connect' },
     @{ id = 'onyx';  label = 'Onyx';        dir = 'C:\Program Files\Onyx';             proc = 'Onyx' }
+)
+
+# ---------- знакомство и состав установки (1.9) ----------
+# Тексты общие для GUI и консоли: расхождение формулировок между ветками запрещено.
+# Границы защиты совпадают с USER_INSTRUCTIONS.md — не сокращать «не защищает».
+$IntroLead = @(
+    'AppArbiter не даёт «личному» и «рабочему» работать одновременно.',
+    'Два компонента закрывают разные случаи. Можно поставить оба или один.'
+)
+$ComponentCards = @(
+    @{
+        key   = 'guard'
+        name  = '1. Сторож процессов — монитор + значок в трее'
+        does  = 'Следит за запуском программ и служб, гасит конфликт за миллисекунды.'
+        plus  = 'Личный VPN не заработает рядом с рабочим ПО на этом компьютере.'
+        minus = 'Не видит VPN на роутере: на ПК нет ни процесса, ни адаптера.'
+    },
+    @{
+        key   = 'launcher'
+        name  = '2. Проверка страны перед запуском — ярлыки'
+        does  = 'Ярлык спрашивает 3 сервиса о стране выходного IP и запускает ПО только при RU.'
+        plus  = 'Рабочее ПО не запустится, если VPN на роутере уже включён.'
+        minus = 'Не поймает VPN, включённый во время работы, и запуск мимо ярлыка.'
+    }
+)
+$IntroFooter = @(
+    'Вместе они закрывают оба случая — это рекомендуемый вариант.',
+    'Сторож работает локально и никуда не ходит. Проверка страны делает 3 HTTPS-запроса',
+    'к публичным сервисам и не передаёт ваши данные.'
+)
+$ComponentChoices = @(
+    @{ key = 'all';      label = 'Всё вместе (рекомендуется)'; hint = 'Сторож процессов + проверка страны перед запуском. Закрывает оба случая.' },
+    @{ key = 'guard';    label = 'Только сторож процессов';    hint = 'Конфликт личного VPN и рабочего ПО на этом ПК. VPN на роутере не ловит.' },
+    @{ key = 'launcher'; label = 'Только проверку страны';     hint = 'Ярлыки: рабочее ПО не стартует при VPN на роутере. Одновременный запуск не ловит.' }
 )
 
 # ---------- вывод ----------
@@ -187,22 +226,40 @@ function Select-Clients($clients, [string]$title, [string[]]$preselect, [bool]$u
     return ,$c
 }
 
-# Трёхшаговый интерактивный выбор (item 3): VPN-клиенты, рабочая группа, ярлыки-лаунчеры
-function Resolve-InteractiveSelection($cat, [bool]$useGui) {
-    $personalClients = @($cat | Where-Object { $_.defaultGroup -ne 'work' })
-    $workClients = @($cat | Where-Object { $_.defaultGroup -eq 'work' })
-    $defPersonal = @($DefaultActive | Where-Object { (Get-ClientGroup $cat $_) -eq 'personal' })
-    $defWork = @($workClients | ForEach-Object { $_.id })
+# Интерактивный выбор: состав шагов зависит от выбранных компонентов (1.9).
+# guard -> 2 шага (VPN-клиенты, рабочая группа), launcher -> 1 шаг (ярлыки), all -> 3.
+function Resolve-InteractiveSelection($cat, [bool]$useGui, [string]$components) {
+    $wantGuard = ($components -ne 'launcher')
+    $wantLauncher = ($components -ne 'guard')
+    $total = 0
+    if ($wantGuard) { $total += 2 }
+    if ($wantLauncher) { $total += 1 }
+    $step = 0
+    $personal = @()
+    $work = @()
+    $launchers = $null
 
-    Show-Title 'Шаг 1 из 3 — VPN-клиенты (личная группа)'
-    Show-Info 'Какие VPN/прокси-клиенты мониторить. Общие ядра (xray/sing-box/mihomo) различаются по пути/родителю.'
-    $personal = Select-Clients $personalClients 'Личная группа — VPN-клиенты' $defPersonal $useGui
+    if ($wantGuard) {
+        $personalClients = @($cat | Where-Object { $_.defaultGroup -ne 'work' })
+        $workClients = @($cat | Where-Object { $_.defaultGroup -eq 'work' })
+        $defPersonal = @($DefaultActive | Where-Object { (Get-ClientGroup $cat $_) -eq 'personal' })
+        $defWork = @($workClients | ForEach-Object { $_.id })
 
-    Show-Title 'Шаг 2 из 3 — рабочая группа (NGate, IVA, Onyx, Citrix)'
-    Show-Info 'По умолчанию выбраны все. Можно выбрать отдельные или ничего (свой конфиг загрузите позже).'
-    $work = Select-Clients $workClients 'Рабочая группа' $defWork $useGui
+        $step++
+        Show-Title ("Шаг {0} из {1} — VPN-клиенты (личная группа)" -f $step, $total)
+        Show-Info 'Какие VPN/прокси-клиенты мониторить. Общие ядра (xray/sing-box/mihomo) различаются по пути/родителю.'
+        $personal = Select-Clients $personalClients 'Личная группа — VPN-клиенты' $defPersonal $useGui
 
-    $launchers = Resolve-LauncherSelection $useGui
+        $step++
+        Show-Title ("Шаг {0} из {1} — рабочая группа (NGate, IVA, Onyx, Citrix)" -f $step, $total)
+        Show-Info 'По умолчанию выбраны все. Можно выбрать отдельные или ничего (свой конфиг загрузите позже).'
+        $work = Select-Clients $workClients 'Рабочая группа' $defWork $useGui
+    }
+
+    if ($wantLauncher) {
+        $step++
+        $launchers = Resolve-LauncherSelection $useGui $step $total
+    }
 
     $active = @(@($personal) + @($work) | Select-Object -Unique)
     return @{ active = $active; work = @($work); personal = @($personal); launchers = $launchers }
@@ -313,6 +370,223 @@ function Start-TrayNow {
     Show-Ok 'Трей запущен'
 }
 
+# ---------- знакомство и выбор состава (1.9) ----------
+function Get-ComponentsLabel([string]$key) {
+    foreach ($c in $ComponentChoices) { if ($c.key -eq $key) { return $c.label } }
+    return $key
+}
+function Test-GuiAvailable {
+    try {
+        Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
+        Add-Type -AssemblyName System.Drawing -ErrorAction Stop
+        return $true
+    } catch { return $false }
+}
+function New-IntroCard($card, [int]$y) {
+    $gb = New-Object System.Windows.Forms.GroupBox
+    $gb.Text = $card.name
+    $gb.Location = New-Object System.Drawing.Point(12, $y)
+    $gb.Size = New-Object System.Drawing.Size(676, 118)
+    $rows = @(
+        @{ text = ('Что делает:  ' + $card.does);  color = [System.Drawing.Color]::Black },
+        @{ text = ('Защищает:    ' + $card.plus);  color = [System.Drawing.Color]::FromArgb(0, 110, 40) },
+        @{ text = ('Не защищает: ' + $card.minus); color = [System.Drawing.Color]::FromArgb(150, 30, 30) }
+    )
+    $ry = 22
+    foreach ($r in $rows) {
+        $l = New-Object System.Windows.Forms.Label
+        $l.Text = $r.text
+        $l.ForeColor = $r.color
+        $l.Location = New-Object System.Drawing.Point(12, $ry)
+        $l.Size = New-Object System.Drawing.Size(650, 30)
+        $gb.Controls.Add($l)
+        $ry += 31
+    }
+    return $gb
+}
+function Show-IntroGui {
+    if (-not (Test-GuiAvailable)) { return $null }
+    $form = New-Object System.Windows.Forms.Form
+    $form.Text = "AppArbiter $AppVersion — знакомство"
+    $form.StartPosition = 'CenterScreen'
+    $form.FormBorderStyle = 'FixedDialog'
+    $form.MaximizeBox = $false
+    $form.MinimizeBox = $false
+    $form.TopMost = $true
+
+    $title = New-Object System.Windows.Forms.Label
+    $title.Text = 'Что делает AppArbiter'
+    $title.Font = New-Object System.Drawing.Font('Segoe UI', 12, [System.Drawing.FontStyle]::Bold)
+    $title.Location = New-Object System.Drawing.Point(12, 10)
+    $title.Size = New-Object System.Drawing.Size(676, 26)
+
+    $lead = New-Object System.Windows.Forms.Label
+    $lead.Text = ($IntroLead -join "`r`n")
+    $lead.Location = New-Object System.Drawing.Point(12, 42)
+    $lead.Size = New-Object System.Drawing.Size(676, 40)
+
+    $card1 = New-IntroCard $ComponentCards[0] 88
+    $card2 = New-IntroCard $ComponentCards[1] 212
+
+    $foot = New-Object System.Windows.Forms.Label
+    $foot.Text = ($IntroFooter -join "`r`n")
+    $foot.ForeColor = [System.Drawing.Color]::DimGray
+    $foot.Location = New-Object System.Drawing.Point(12, 338)
+    $foot.Size = New-Object System.Drawing.Size(676, 54)
+
+    $ok = New-Object System.Windows.Forms.Button
+    $ok.Text = 'Далее'
+    $ok.Location = New-Object System.Drawing.Point(452, 400)
+    $ok.Size = New-Object System.Drawing.Size(110, 30)
+    $ok.DialogResult = [System.Windows.Forms.DialogResult]::OK
+    $cancel = New-Object System.Windows.Forms.Button
+    $cancel.Text = 'Отмена'
+    $cancel.Location = New-Object System.Drawing.Point(572, 400)
+    $cancel.Size = New-Object System.Drawing.Size(116, 30)
+    $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
+
+    $form.Controls.AddRange(@($title, $lead, $card1, $card2, $foot, $ok, $cancel))
+    $form.AcceptButton = $ok
+    $form.CancelButton = $cancel
+    $form.ClientSize = New-Object System.Drawing.Size(700, 442)
+    $res = $form.ShowDialog()
+    $form.Dispose()
+    return ($res -eq [System.Windows.Forms.DialogResult]::OK)
+}
+function Show-IntroConsole {
+    Show-Title ("AppArbiter {0} — знакомство" -f $AppVersion)
+    foreach ($line in $IntroLead) { Show-Info $line }
+    Write-Host ''
+    foreach ($card in $ComponentCards) {
+        Write-Host ('  ' + $card.name) -ForegroundColor Cyan
+        Show-Info ('    Что делает:  ' + $card.does)
+        Write-Host ('    Защищает:    ' + $card.plus) -ForegroundColor Green
+        Write-Host ('    Не защищает: ' + $card.minus) -ForegroundColor Yellow
+        Write-Host ''
+    }
+    foreach ($line in $IntroFooter) { Show-Info $line }
+    Write-Host ''
+    $ans = Read-Host 'Продолжить установку? (Y/n)'
+    if ($null -eq $ans) { $ans = '' }
+    return ($ans -notmatch '^(n|no|н|нет)$')
+}
+function Show-Intro([bool]$useGui) {
+    if ($useGui) {
+        $r = Show-IntroGui
+        if ($null -ne $r) { return [bool]$r }
+        Show-Warn 'GUI недоступен — переключаюсь на консоль.'
+    }
+    return (Show-IntroConsole)
+}
+function Select-ComponentsGui {
+    if (-not (Test-GuiAvailable)) { return $null }
+    $form = New-Object System.Windows.Forms.Form
+    $form.Text = "AppArbiter $AppVersion — что установить"
+    $form.StartPosition = 'CenterScreen'
+    $form.FormBorderStyle = 'FixedDialog'
+    $form.MaximizeBox = $false
+    $form.MinimizeBox = $false
+    $form.TopMost = $true
+
+    $title = New-Object System.Windows.Forms.Label
+    $title.Text = 'Что установить?'
+    $title.Font = New-Object System.Drawing.Font('Segoe UI', 12, [System.Drawing.FontStyle]::Bold)
+    $title.Location = New-Object System.Drawing.Point(12, 10)
+    $title.Size = New-Object System.Drawing.Size(676, 26)
+
+    $lead = New-Object System.Windows.Forms.Label
+    $lead.Text = 'Каждый компонент закрывает свой случай. Можно поставить оба или один.'
+    $lead.Location = New-Object System.Drawing.Point(12, 42)
+    $lead.Size = New-Object System.Drawing.Size(676, 20)
+
+    $radios = @()
+    $y = 72
+    foreach ($c in $ComponentChoices) {
+        $rb = New-Object System.Windows.Forms.RadioButton
+        $rb.Text = $c.label
+        $rb.Tag = $c.key
+        $rb.Checked = ($c.key -eq 'all')
+        $rb.Font = New-Object System.Drawing.Font('Segoe UI', 10, [System.Drawing.FontStyle]::Bold)
+        $rb.Location = New-Object System.Drawing.Point(16, $y)
+        $rb.Size = New-Object System.Drawing.Size(660, 24)
+        $hint = New-Object System.Windows.Forms.Label
+        $hint.Text = $c.hint
+        $hint.ForeColor = [System.Drawing.Color]::DimGray
+        $hint.Location = New-Object System.Drawing.Point(36, ($y + 24))
+        $hint.Size = New-Object System.Drawing.Size(640, 20)
+        $form.Controls.Add($rb)
+        $form.Controls.Add($hint)
+        $radios += $rb
+        $y += 62
+    }
+
+    $ok = New-Object System.Windows.Forms.Button
+    $ok.Text = 'Далее'
+    $ok.Location = New-Object System.Drawing.Point(452, $y)
+    $ok.Size = New-Object System.Drawing.Size(110, 30)
+    $ok.DialogResult = [System.Windows.Forms.DialogResult]::OK
+    $cancel = New-Object System.Windows.Forms.Button
+    $cancel.Text = 'Отмена'
+    $cancel.Location = New-Object System.Drawing.Point(572, $y)
+    $cancel.Size = New-Object System.Drawing.Size(116, 30)
+    $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
+    $form.Controls.AddRange(@($title, $lead, $ok, $cancel))
+    $form.AcceptButton = $ok
+    $form.CancelButton = $cancel
+    $form.ClientSize = New-Object System.Drawing.Size(700, ($y + 42))
+
+    $res = $form.ShowDialog()
+    $key = $null
+    if ($res -eq [System.Windows.Forms.DialogResult]::OK) {
+        foreach ($rb in $radios) { if ($rb.Checked) { $key = [string]$rb.Tag } }
+    }
+    $form.Dispose()
+    return $key
+}
+function Select-ComponentsConsole {
+    Show-Title 'Что установить?'
+    for ($i = 0; $i -lt $ComponentChoices.Count; $i++) {
+        $c = $ComponentChoices[$i]
+        Show-Info ("{0}. {1}" -f ($i + 1), $c.label)
+        Show-Info ('     ' + $c.hint)
+    }
+    $ans = Read-Host 'Выбор [1]'
+    if ($null -eq $ans) { $ans = '' }
+    $n = 0
+    if ([int]::TryParse($ans.Trim(), [ref]$n)) {
+        if ($n -ge 1 -and $n -le $ComponentChoices.Count) { return $ComponentChoices[$n - 1].key }
+        Show-Warn 'Неизвестный пункт — выбран вариант «всё вместе».'
+    }
+    return 'all'
+}
+function Select-Components([bool]$useGui) {
+    if ($useGui) {
+        $r = Select-ComponentsGui
+        if ($null -ne $r -and $r -ne '') { return $r }
+        Show-Warn 'GUI недоступен — переключаюсь на консольный выбор.'
+    }
+    return (Select-ComponentsConsole)
+}
+# Неинтерактивный состав: без -Components сохраняем прежнее поведение (только сторож),
+# но заданный -Launchers (кроме none) поднимает состав до «всё вместе».
+function Resolve-ComponentsParam([string]$value, [string]$launchers) {
+    if ($value -ne '') {
+        $v = $value.Trim().ToLowerInvariant()
+        if (@('all', 'guard', 'launcher') -contains $v) { return $v }
+        throw "Неизвестный -Components '$value'. Допустимо: all, guard, launcher."
+    }
+    if ($launchers -ne '' -and $launchers.Trim().ToLowerInvariant() -ne 'none') { return 'all' }
+    return 'guard'
+}
+# Фактически установленные компоненты — для Update и Status.
+function Get-InstalledComponents {
+    $guard = [bool](Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue)
+    $launcher = Test-Path (Join-Path $DataDir 'launchers')
+    if ($guard -and -not $launcher) { return 'guard' }
+    if ($launcher -and -not $guard) { return 'launcher' }
+    return 'all'
+}
+
 # ---------- ярлыки-лаунчеры (шаг 3) ----------
 # Костыль против VPN на роутере: на ПК нет процесса/адаптера/маршрута, монитор слеп.
 # Лаунчер спрашивает 3 внешних сервиса о стране выходного IP перед запуском.
@@ -355,8 +629,8 @@ function Get-LauncherShortcutDir([string]$location) {
     }
     return [Environment]::GetFolderPath('Desktop')
 }
-function Show-LauncherStepText {
-    Show-Title 'Шаг 3 из 3 — ярлыки с проверкой страны выходного IP (необязательно)'
+function Show-LauncherStepText([string]$StepTitle) {
+    Show-Title $StepTitle
     foreach ($line in $LauncherExplanation) { Show-Info $line }
     Write-Host ''
     foreach ($line in $LauncherScheme) { Show-Info $line }
@@ -366,14 +640,14 @@ function Show-LauncherStepText {
     Write-Host ''
 }
 
-function Select-LaunchersGui {
+function Select-LaunchersGui([string]$StepTitle) {
     try {
         Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
         Add-Type -AssemblyName System.Drawing -ErrorAction Stop
     } catch { return $null }
 
     $form = New-Object System.Windows.Forms.Form
-    $form.Text = 'AppArbiter — шаг 3 из 3: ярлыки с проверкой VPN'
+    $form.Text = "AppArbiter — $StepTitle"
     $form.StartPosition = 'CenterScreen'
     $form.FormBorderStyle = 'FixedDialog'
     $form.MaximizeBox = $false
@@ -381,7 +655,7 @@ function Select-LaunchersGui {
     $form.TopMost = $true
 
     $title = New-Object System.Windows.Forms.Label
-    $title.Text = 'Шаг 3 из 3 — ярлыки с проверкой страны выходного IP'
+    $title.Text = "$StepTitle (необязательно)"
     $title.Font = New-Object System.Drawing.Font('Segoe UI', 11, [System.Drawing.FontStyle]::Bold)
     $title.Location = New-Object System.Drawing.Point(12, 12)
     $title.Size = New-Object System.Drawing.Size(660, 24)
@@ -466,8 +740,8 @@ function Select-LaunchersGui {
     return @{ apps = @($apps); locations = @($locations) }
 }
 
-function Select-LaunchersConsole {
-    Show-LauncherStepText
+function Select-LaunchersConsole([string]$StepTitle) {
+    Show-LauncherStepText $StepTitle
     Show-Info 'Программы (по умолчанию ничего не выбрано):'
     for ($i = 0; $i -lt $LauncherApps.Count; $i++) {
         $a = $LauncherApps[$i]
@@ -499,13 +773,14 @@ function Select-LaunchersConsole {
     return @{ apps = $apps; locations = $locations }
 }
 
-function Resolve-LauncherSelection([bool]$useGui) {
+function Resolve-LauncherSelection([bool]$useGui, [int]$step, [int]$total) {
+    $title = "Шаг {0} из {1} — ярлыки с проверкой страны выходного IP" -f $step, $total
     if ($useGui) {
-        $g = Select-LaunchersGui
-        if ($null -ne $g) { return $g }
+        $gui = Select-LaunchersGui $title
+        if ($null -ne $gui) { return $gui }
         Show-Warn 'GUI недоступен — переключаюсь на консольный выбор.'
     }
-    return Select-LaunchersConsole
+    return Select-LaunchersConsole $title
 }
 
 # Тихий режим: -Launchers ''|none|all|id,id  и  -LauncherLocations ''|none|desktop|startmenu|desktop,startmenu
@@ -652,56 +927,90 @@ function Invoke-Install {
         Show-Ok 'Готово (только трей). Трей запустится автоматически при следующем входе.'
         return
     }
-    Assert-Admin 'Install'
+
+    # 1.9: знакомство -> выбор состава -> шаги выбранных компонентов
+    $interactive = (-not $Silent -and $Clients -eq '')
+    $components = Resolve-ComponentsParam $Components $Launchers
+    $useGui = $true
+    if ($interactive) {
+        if (-not (Show-Intro $useGui)) { Show-Info 'Установка отменена.'; return }
+        $picked = Select-Components $useGui
+        if ($null -eq $picked -or $picked -eq '') { Show-Info 'Установка отменена.'; return }
+        $components = $picked
+    }
+    $wantGuard = ($components -ne 'launcher')
+    $wantLauncher = ($components -ne 'guard')
+    Show-Info ("Состав установки: {0}" -f (Get-ComponentsLabel $components))
+    if (-not $wantGuard -and $Clients -ne '') {
+        Show-Warn 'Параметр -Clients проигнорирован: выбран состав «только проверка страны».'
+    }
+    if ($wantLauncher -and $Launchers -eq '') {
+        Show-Warn 'Ярлыки не выбраны (-Launchers не задан) — будут настроены позже повторным запуском.'
+    }
+    if ($wantGuard) { Assert-Admin 'Install' }
+
     $cat = Get-Catalog
-    # выбор клиентов
     $selection = $null
     $launcherSel = $null
-    if ($Clients -ne '') {
-        $selection = Resolve-ClientParam $Clients $cat
-        $launcherSel = Resolve-LauncherParam $Launchers $LauncherLocations
-        Show-Info ("Набор клиентов: {0}" -f ($selection.active -join ', '))
-    } elseif ($Silent) {
-        $selection = Resolve-ClientParam 'default' $cat
-        $launcherSel = Resolve-LauncherParam $Launchers $LauncherLocations
-    } else {
-        $useGui = $true
-        if ($Gui) { $useGui = $true }
-        $selection = Resolve-InteractiveSelection $cat $useGui
+    if ($interactive) {
+        $selection = Resolve-InteractiveSelection $cat $useGui $components
         $launcherSel = $selection.launchers
-    }
-    if (@($selection.active).Count -eq 0) {
-        Show-Warn 'Не выбрано ни одного клиента. Установка продолжится; конфиг можно дозагрузить позже (Configure).'
-    }
-    if ($Clients -eq 'all' -or (@($selection.active).Count -gt 15)) {
-        Show-Warn 'Выбрано много клиентов: общие ядра (xray/sing-box/mihomo) могут совпадать по имени. Неопознанные процессы сначала убиваются, затем трей спросит решение.'
+    } else {
+        if ($wantGuard) {
+            $c = $Clients
+            if ($c -eq '') { $c = 'default' }
+            $selection = Resolve-ClientParam $c $cat
+            Show-Info ("Набор клиентов: {0}" -f ($selection.active -join ', '))
+        }
+        if ($wantLauncher) { $launcherSel = Resolve-LauncherParam $Launchers $LauncherLocations }
     }
 
-    Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-    Stop-MonitorProcesses
-    Start-Sleep -Milliseconds 500
-    Set-DataAcl
-    Copy-RuntimeFiles
-    $existing = Get-ExistingConfig
-    $cfg = Build-Config $selection $existing
-    Save-Config $cfg
-    Register-MonitorTask
-    Copy-LauncherRuntime
-    Install-Launchers $launcherSel
-    New-TrayShortcut
-    Start-ScheduledTask -TaskName $TaskName
-    Start-Sleep -Seconds 3
-    $state = (Get-ScheduledTask -TaskName $TaskName).State
-    Show-Info "Состояние задачи: $state"
-    if ($state -ne 'Running') {
-        Show-Warn 'Задача не запущена. Диагностика:'
-        Get-ScheduledTaskInfo -TaskName $TaskName | Format-List | Out-String | Write-Host
-    } else {
-        Show-Ok 'AppArbiter активен.'
+    if ($wantGuard) {
+        if (@($selection.active).Count -eq 0) {
+            Show-Warn 'Не выбрано ни одного клиента. Установка продолжится; конфиг можно дозагрузить позже (Configure).'
+        }
+        if ($Clients -eq 'all' -or (@($selection.active).Count -gt 15)) {
+            Show-Warn 'Выбрано много клиентов: общие ядра (xray/sing-box/mihomo) могут совпадать по имени. Неопознанные процессы сначала убиваются, затем трей спросит решение.'
+        }
+        Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+        Stop-MonitorProcesses
+        Start-Sleep -Milliseconds 500
+        Set-DataAcl
+        Copy-RuntimeFiles
+        $existing = Get-ExistingConfig
+        $cfg = Build-Config $selection $existing
+        Save-Config $cfg
+        Register-MonitorTask
+        New-TrayShortcut
+        Start-ScheduledTask -TaskName $TaskName
+        Start-Sleep -Seconds 3
+        $state = (Get-ScheduledTask -TaskName $TaskName).State
+        Show-Info "Состояние задачи: $state"
+        if ($state -ne 'Running') {
+            Show-Warn 'Задача не запущена. Диагностика:'
+            Get-ScheduledTaskInfo -TaskName $TaskName | Format-List | Out-String | Write-Host
+        } else {
+            Show-Ok 'AppArbiter активен.'
+        }
+        if (-not $Silent) { Start-TrayNow }
+        Show-Info "Конфиг: $(Join-Path $DataDir 'config.json')"
+        Show-Info "Логи:   $(Join-Path $DataDir 'monitor.log'), stats.log, tray.log"
     }
-    if (-not $Silent) { Start-TrayNow }
-    Show-Info "Конфиг: $(Join-Path $DataDir 'config.json')"
-    Show-Info "Логи:   $(Join-Path $DataDir 'monitor.log'), stats.log, tray.log, launcher.log"
+
+    if ($wantLauncher) {
+        # Без сторожа админ не нужен: пишем в ProgramData и создаём ярлыки от пользователя.
+        try {
+            Set-DataAcl
+            Copy-LauncherRuntime
+            Install-Launchers $launcherSel
+        } catch {
+            $hint = ''
+            if (-not (Test-Admin)) { $hint = ' Запустите установщик от администратора.' }
+            throw "Не удалось установить проверку страны в $DataDir.$hint $($_.Exception.Message)"
+        }
+        Show-Info "Лог проверок: $(Join-Path $DataDir 'launcher.log')"
+    }
+    Show-Ok 'Установка завершена.'
 }
 
 function Invoke-Uninstall {
@@ -742,27 +1051,42 @@ function Invoke-Uninstall {
 }
 
 function Invoke-Update {
-    Assert-Admin 'Update'
+    # 1.9: обновляем только то, что реально установлено (иначе Update ставил сторож поверх «только ярлыков»).
+    $components = Get-InstalledComponents
+    $wantGuard = ($components -ne 'launcher')
+    $wantLauncher = ($components -ne 'guard')
     Show-Title 'Обновление AppArbiter'
-    Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-    Stop-MonitorProcesses
-    Stop-TrayProcesses
-    Start-Sleep -Milliseconds 500
+    Show-Info ("Обновляемые компоненты: {0}" -f (Get-ComponentsLabel $components))
+    if ($wantGuard) {
+        Assert-Admin 'Update'
+        Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+        Stop-MonitorProcesses
+        Stop-TrayProcesses
+        Start-Sleep -Milliseconds 500
+    }
     Set-DataAcl
-    Copy-RuntimeFiles
-    Copy-LauncherRuntime
+    if ($wantGuard) { Copy-RuntimeFiles }
+    if ($wantLauncher) { Copy-LauncherRuntime }
     Show-Ok 'Файлы обновлены; config.json сохранён'
-    Register-MonitorTask
-    Start-ScheduledTask -TaskName $TaskName
-    New-TrayShortcut
-    if (-not $Silent) { Start-TrayNow }
-    Show-Ok 'Обновление завершено, монитор перезапущен.'
+    if ($wantGuard) {
+        Register-MonitorTask
+        Start-ScheduledTask -TaskName $TaskName
+        New-TrayShortcut
+        if (-not $Silent) { Start-TrayNow }
+        Show-Ok 'Обновление завершено, монитор перезапущен.'
+    } else {
+        Show-Ok 'Обновление завершено (только проверка страны, сторож не затрагивался).'
+    }
 }
 
 function Invoke-Status {
     Show-Title 'Состояние AppArbiter'
     $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
     if ($task) { Show-Info "Задача '$TaskName': $($task.State)" } else { Show-Warn "Задача '$TaskName' не зарегистрирована" }
+    $hasLauncherDir = Test-Path (Join-Path $DataDir 'launchers')
+    $guardText = 'не установлен'; if ($task) { $guardText = 'установлен' }
+    $launcherText = 'не установлена'; if ($hasLauncherDir) { $launcherText = 'установлена' }
+    Show-Info ("Компоненты: сторож процессов — {0}; проверка страны — {1}" -f $guardText, $launcherText)
     $mon = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
         Where-Object { $_.CommandLine -like '*AppArbiter.ps1*' })
     $tray = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
@@ -833,7 +1157,7 @@ function Show-Menu {
     Write-Host ''
     Write-Host ("  {0} {1} — единый установщик" -f $AppName, $AppVersion) -ForegroundColor Cyan
     Write-Host '  ----------------------------------------'
-    Write-Host '  [1] Install    — установить (клиенты + ярлыки с проверкой VPN)' -ForegroundColor Green
+    Write-Host '  [1] Install    — установить (знакомство, выбор состава, настройка)' -ForegroundColor Green
     Write-Host '  [2] Update     — обновить файлы, перезапустить'
     Write-Host '  [3] Configure  — выбрать отслеживаемых клиентов'
     Write-Host '  [4] Status     — состояние задачи/процессов/служб'
