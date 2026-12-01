@@ -1,0 +1,162 @@
+## ADDED Requirements
+
+### Requirement: Pre-launch geo probe
+
+The system SHALL перед запуском рабочего ПО опрашивать три независимых сервиса гео-IP с форсом IPv4 и таймаутом 2 с на запрос, последовательно, и нормализовать страну к ISO-коду.
+
+#### Scenario: Service set
+
+- **WHEN** выполняется проверка
+- **THEN** используются сервисы:
+  ```
+  https://cloudflare.com/cdn-cgi/trace   -> строка loc=RU (текст key=value)
+  https://api.ipapi.is/                  -> JSON, поле country (полное имя, напр. Russia)
+  https://ipinfo.io/country              -> plain-text ISO-код (RU)
+  ```
+
+#### Scenario: IPv4 forcing
+
+- **WHEN** запрос выполняется
+- **THEN** используется IPv4 (`curl.exe -4`); при отсутствии `curl.exe` — fallback на `Invoke-RestMethod` с записью в лог, что форс IPv4 недоступен
+
+#### Scenario: Timeout
+
+- **WHEN** сервис не ответил за 2 с
+- **THEN** его результат считается «нет ответа», опрос остальных продолжается
+
+#### Scenario: Country normalization
+
+- **WHEN** сервис вернул полное имя страны (`Russia`)
+- **THEN** оно нормализуется к `RU`; нераспознанное значение SHALL NOT считаться RU
+
+### Requirement: Launch decision matrix
+
+The system SHALL решать по совокупности ответивших сервисов: все RU — запуск; все не-RU — блок с возможностью осознанного обхода; смесь стран или отсутствие ответов — явный вопрос пользователю о ручной проверке VPN на роутере.
+
+#### Scenario: All RU
+
+- **WHEN** все ответившие сервисы вернули RU
+- **THEN** вердикт `ru`, программа запускается
+
+#### Scenario: All non-RU
+
+- **WHEN** все ответившие сервисы вернули не-RU
+- **THEN** вердикт `nonru`, программа НЕ запускается без явного подтверждения обхода
+
+#### Scenario: Mixed countries
+
+- **WHEN** среди ответов есть и RU, и не-RU
+- **THEN** вердикт `mixed`, показывается вопрос о ручной проверке VPN на роутере
+
+#### Scenario: No answers
+
+- **WHEN** ни один сервис не ответил
+- **THEN** вердикт `noanswer`, показывается вопрос о ручной проверке VPN на роутере
+
+### Requirement: Success confirmation window
+
+The system SHALL при вердикте `ru` показывать окно «Регион RU — запускаю <программа>», автоматически закрывающееся через 3 секунды, после чего запускать программу; закрытие по таймауту SHALL NOT отменять запуск.
+
+#### Scenario: Auto-close continues
+
+- **WHEN** окно подтверждения закрылось по таймауту (возврат `-1`)
+- **THEN** программа запускается
+
+#### Scenario: Dialog implementation
+
+- **WHEN** показывается любое окно лаунчера
+- **THEN** используется `WScript.Shell.Popup` с флагом `4096` (поверх остальных окон), без WinForms
+
+### Requirement: Warning dialogs show service values
+
+The system SHALL показывать фактические значения всех трёх сервисов (страна и IP либо «нет ответа») в любом предупреждающем диалоге, и SHALL NOT запускать программу при отказе пользователя.
+
+#### Scenario: Values displayed
+
+- **WHEN** вердикт `nonru`, `mixed` или `noanswer`
+- **THEN** в тексте диалога перечислены все три сервиса с их значениями
+
+#### Scenario: Manual check question
+
+- **WHEN** вердикт `mixed` или `noanswer`
+- **THEN** текст содержит требование вручную убедиться, что VPN на роутере выключен, и кнопки «Проверил — запускай» / «Отмена»
+
+#### Scenario: Override is logged
+
+- **WHEN** пользователь выбрал «Всё равно запустить» при вердикте `nonru`
+- **THEN** программа запускается, а в лог пишется `action=override`
+
+#### Scenario: Cancel
+
+- **WHEN** пользователь отказался в любом предупреждающем диалоге
+- **THEN** программа не запускается, в лог пишется `action=cancel`
+
+### Requirement: Launcher shortcuts
+
+The system SHALL создавать ярлыки лаунчеров с пометкой в имени и иконкой целевой программы, target `powershell.exe` со скрытым окном и `-File <Start-WorkApp.ps1> -App <id>`; SHALL NOT изменять или удалять существующие ярлыки пользователя и SHALL NOT предлагать закрепление на панели задач.
+
+#### Scenario: Shortcut target
+
+- **WHEN** ярлык создан
+- **THEN** используются параметры:
+  ```
+  TargetPath      = %SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe
+  Arguments       = -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "<...>\launchers\Start-WorkApp.ps1" -App <id>
+  IconLocation    = <exePath>,0
+  WindowStyle     = 7 (minimized)
+  ```
+
+#### Scenario: Locations
+
+- **WHEN** пользователь выбирает места ярлыков
+- **THEN** доступны рабочий стол (по умолчанию) и меню Пуск; панель задач не предлагается
+
+#### Scenario: Existing shortcuts untouched
+
+- **WHEN** ярлыки лаунчеров созданы
+- **THEN** прежние ярлыки программ остаются на месте и не изменены
+
+### Requirement: Executable discovery
+
+The system SHALL искать исполняемый файл по имени процесса из каталога внутри заданной папки программы; если файл не найден, SHALL сообщить об этом и пропустить программу, не прерывая установку.
+
+#### Scenario: Found
+
+- **WHEN** в папке программы найден `<proc>.exe`
+- **THEN** его путь записывается в `launchers.json` и используется для ярлыка и иконки
+
+#### Scenario: Not found
+
+- **WHEN** папка отсутствует или exe не найден
+- **THEN** выводится сообщение, программа пропускается, установка завершается успешно
+
+#### Scenario: Work apps only
+
+- **WHEN** формируется список программ для лаунчеров
+- **THEN** предлагаются NGate, IVA Connect и Onyx; Citrix исключён
+
+### Requirement: Launcher configuration file
+
+The system SHALL хранить выбранные программы в `%ProgramData%\AppArbiter\launchers.json` (записи `id`, `label`, `exePath`) и SHALL NOT изменять `config.json` монитора.
+
+#### Scenario: Config written
+
+- **WHEN** шаг 3 завершён с выбранными программами
+- **THEN** `launchers.json` содержит только выбранные записи, `config.json` не затронут
+
+### Requirement: Separate launcher log
+
+The system SHALL писать результат каждого запуска в `%ProgramData%\AppArbiter\launcher.log` в UTF-8 BOM и SHALL NOT писать в `monitor.log` или `stats.log`.
+
+#### Scenario: Log line format
+
+- **WHEN** лаунчер завершил работу
+- **THEN** строка имеет формат:
+  ```
+  [launcher] yyyy-MM-dd HH:mm:ss app=<id> verdict=<ru|nonru|mixed|noanswer> services=<cf:RU|ipapi:RU|ipinfo:RU> action=<launch|override|cancel|manual|noexe|error>
+  ```
+
+#### Scenario: Monitor log untouched
+
+- **WHEN** лаунчер отработал
+- **THEN** `monitor.log` и `stats.log` не изменились, парсер трея не затронут
