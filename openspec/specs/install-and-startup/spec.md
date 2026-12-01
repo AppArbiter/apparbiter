@@ -56,12 +56,17 @@ The system SHALL поддерживать обновление повторны�
 
 ### Requirement: Uninstall
 
-The system SHALL поддерживать удаление: удалить ярлык Startup и убить процессы трея; остановить и удалить задачу `AppArbiterMonitor`, убить процессы монитора (от админа); удалить `C:\ProgramData\AppArbiter` и `C:\Tools\AppArbiter`.
+The system SHALL поддерживать удаление: удалить ярлык Startup и убить процессы трея; остановить и удалить задачу `AppArbiterMonitor`, убить процессы монитора (от админа); удалить созданные ярлыки лаунчеров с рабочего стола и из меню Пуск; удалить `C:\ProgramData\AppArbiter` и `C:\Tools\AppArbiter`.
 
 #### Scenario: Uninstall
 
 - **WHEN** выполнены шаги удаления
 - **THEN** задача, ярлыки, процессы и папки удалены
+
+#### Scenario: Launcher shortcuts removed
+
+- **WHEN** выполняется удаление
+- **THEN** ярлыки лаунчеров, созданные установщиком, удалены с рабочего стола и из меню Пуск; ярлыки пользователя, созданные не установщиком, не затрагиваются
 
 ### Requirement: UTF-8 BOM encoding
 
@@ -74,7 +79,7 @@ The system SHALL хранить все `.ps1` в UTF-8 with BOM (первые т
 
 ### Requirement: Unified setup script
 
-The system SHALL предоставлять единый скрипт `AppArbiterSetup.ps1` с действиями `Install`, `Uninstall`, `Update`, `Status`, `Configure` (параметры `-Action/-Clients/-Silent` и интерактивное меню); действия SHALL наследовать поведение установки/обновления/удаления, описанное в этой спеке; `Install-AppArbiter.ps1` и `Install-Tray.ps1` SHALL сохраняться как обёртки.
+The system SHALL предоставлять единый скрипт `AppArbiterSetup.ps1` с действиями `Install`, `Uninstall`, `Update`, `Status`, `Configure` (параметры `-Action/-Clients/-Silent/-Launchers/-LauncherLocations` и интерактивное меню); действия SHALL наследовать поведение установки/обновления/удаления, описанное в этой спеке; `Install-AppArbiter.ps1` и `Install-Tray.ps1` SHALL сохраняться как обёртки.
 
 #### Scenario: Single entry point
 
@@ -84,11 +89,16 @@ The system SHALL предоставлять единый скрипт `AppArbite
 #### Scenario: Silent install
 
 - **WHEN** запуск `AppArbiterSetup.ps1 -Action Install -Clients default -Silent` от админа
-- **THEN** установка выполняется неинтерактивно с дефолтным набором клиентов
+- **THEN** установка выполняется неинтерактивно с дефолтным набором клиентов и без ярлыков-лаунчеров
+
+#### Scenario: Silent install with launchers
+
+- **WHEN** запуск `AppArbiterSetup.ps1 -Action Install -Clients default -Silent -Launchers all -LauncherLocations desktop,startmenu` от админа
+- **THEN** создаются ярлыки для всех доступных программ в обоих местах, без интерактивных вопросов
 
 ### Requirement: Install-time client selection
 
-The system SHALL при установке показывать два шага выбора из каталога: шаг 1 — VPN-клиенты личной группы, шаг 2 — ПО/службы рабочей группы (по умолчанию выбраны все; можно отдельные или ничего); результат SHALL записываться в `config.json.groups` и `activeClients`; выбор «ничего» SHALL NOT блокировать установку.
+The system SHALL при установке показывать три шага: шаг 1 — VPN-клиенты личной группы, шаг 2 — ПО/службы рабочей группы (по умолчанию выбраны все; можно отдельные или ничего), шаг 3 — опциональные ярлыки-лаунчеры с проверкой гео-IP (по умолчанию ничего не выбрано); результат шагов 1–2 SHALL записываться в `config.json.groups` и `activeClients`; выбор «ничего» на любом шаге SHALL NOT блокировать установку.
 
 #### Scenario: Step 1 VPN clients
 
@@ -104,6 +114,26 @@ The system SHALL при установке показывать два шага 
 
 - **WHEN** на шаге 2 выбраны отдельные элементы или «ничего»
 - **THEN** work-группа содержит только выбранное (или пуста), установка завершается успешно, свой конфиг можно загрузить позже
+
+#### Scenario: Step 3 optional and off by default
+
+- **WHEN** выполняется шаг 3
+- **THEN** ни одна программа не отмечена по умолчанию, шаг можно пропустить, установка завершается успешно
+
+#### Scenario: Step 3 explains boundaries
+
+- **WHEN** показывается шаг 3
+- **THEN** кратко объяснено, что за ярлыки, как проверяется страна выходного IP, от чего защита есть (запуск при уже включённом VPN на роутере) и от чего нет (включение VPN во время работы, запуск в обход ярлыка, VPN с RU-выходом, split-routing), и показана схема `Ярлык -> 3 сервиса -> RU? -> запуск/стоп`
+
+#### Scenario: Step 3 selection and locations
+
+- **WHEN** пользователь отмечает программы и места ярлыков
+- **THEN** создаются ярлыки только для выбранных программ в выбранных местах (рабочий стол по умолчанию, меню Пуск опционально)
+
+#### Scenario: Step 3 warns about old shortcuts
+
+- **WHEN** показывается шаг 3
+- **THEN** предупреждение сообщает, что прежние ярлыки и прямой запуск exe обходят проверку
 
 ### Requirement: Quick start guide
 
