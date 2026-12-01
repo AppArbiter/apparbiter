@@ -3,11 +3,37 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
-## [Не выпущено]
+## [1.4] — 2026-12-01
+
+Конфигурируемые клиенты и обучение неоднозначных ядер (OpenSpec change `config-driven-client-guard`); первый релиз по spec-driven workflow.
 
 ### Добавлено
 
 - OpenSpec (spec-driven workflow): `openspec/specs/` — нормативные спецификации поведения (process-conflict-guard, service-sync, logging-and-stats, tray-ui, install-and-startup), засеяны из `docs/ARCHITECTURE.md` v1.3; `openspec/changes/` — дельты изменений; навыки Hermes в `.hermes/skills/` / `.agents/skills/`. Поведение меняется через propose → apply → archive.
+- Каталог клиентов `clients.catalog.json` (read-only): 39 клиентов — топ OSS VPN-клиентов Windows + Citrix, с матчерами процессов/ядер и службами. Источник — `docs/VPN_CLIENT_CATALOG.md`.
+- Полноценный `config.json` (схема v1): `activeClients`, 2 группы (`work`/`personal`), `clientOverrides`, `learnedRules`, `startupGraceSec`. Наблюдаются только активные клиенты.
+- Атрибуция процессов матчером `name + pathContains + parentName + cmdlineContains` вместо одного имени — общие ядра (`xray`, `sing-box`, `mihomo`, `openvpn`) различаются по пути/родителю.
+- Kill-first + обучение для неоднозначных ядер: первый неопознанный процесс убивается, монитор пишет `pending-decision.json`, трей спрашивает «мониторить клиента / не реагировать на чужой exe»; ответ сохраняется в `learnedRules` и `learned-rules.txt`.
+- Citrix (`Citrix.DesktopViewer.App`, `Citrix.EngineUI.App`) в рабочей группе по умолчанию.
+- Трей: диалог решения по `pending-decision.json`, статус приложений из активных клиентов.
+
+### Изменено
+
+- Группы и службы больше не зашиты в скрипт — берутся из каталога + config.json.
+- Трей сохраняет полный конфиг при смене grace (не затирает `activeClients`/`groups`/`learnedRules`).
+- Логирование монитора — через C# `ProcessGuard.Log` (без PowerShell-функции, чтобы не ловить `PSUseCompatibleCommands`).
+- `docs/ARCHITECTURE.md` — конфигурируемая модель (§2, §3.2, §3.5, §6), бэклог 9.1 отмечен частично реализованным, regression §11.7–11.8.
+
+### Совместимость
+
+- Старый `config.json` только с `StartupGraceSec` → дефолтный набор (v1.3 + Citrix) и дефолтные группы.
+- Мутексы, формат логов, задача `AppArbiterMonitor` — без изменений.
+
+### Проверено
+
+- Синтаксис PowerShell и PSScriptAnalyzer (профиль 5.1): находок нет.
+- Логика разрешения конфига (`Resolve-AppConfig`) прогнана в pwsh: дефолты, кастомные группы, learnedRules, службы только активных клиентов.
+- Поведение на Windows/PS 5.1 (regression §11.7–11.8) — прогоняет пользователь на хосте.
 
 ## [1.3] — 2026-11-09
 

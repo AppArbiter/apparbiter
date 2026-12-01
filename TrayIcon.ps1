@@ -4,7 +4,7 @@ $ErrorActionPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
-$AppVersion      = '1.3'
+$AppVersion      = '1.4'
 $AppName         = 'AppArbiter'
 $AppTitle        = "$AppName $AppVersion"
 $MonitorTaskName = 'AppArbiterMonitor'
@@ -12,6 +12,8 @@ $LogFile         = Join-Path $env:ProgramData 'AppArbiter\monitor.log'
 $StatsFile       = Join-Path $env:ProgramData 'AppArbiter\stats.log'
 $LogDir          = Split-Path $LogFile -Parent
 $ConfigPath      = Join-Path $LogDir 'config.json'
+$LearnedPath     = Join-Path $LogDir 'learned-rules.txt'
+$PendingPath     = Join-Path $LogDir 'pending-decision.json'
 $TrayLogFile     = Join-Path $LogDir 'tray.log'
 $CheckIntervalMs = 2000
 $MonitorMutex    = 'Global\AppArbiterMonitor_v1'
@@ -40,28 +42,30 @@ function Write-TrayLog([string]$Message) {
     Add-Content -Path $TrayLogFile -Value $line -Encoding UTF8 -ErrorAction SilentlyContinue
 }
 
-function Get-Config {
-    $cfg = [pscustomobject]@{ StartupGraceSec = 10 }
+# Полный пользовательский конфиг (чтобы не затирать activeClients/groups/learnedRules).
+function Get-RawConfig {
     if (Test-Path $ConfigPath) {
-        try {
-            $j = Get-Content $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
-            if ($j.PSObject.Properties.Match('StartupGraceSec').Count -gt 0) {
-                $v = [int]$j.StartupGraceSec
-                if ($v -ge 0 -and $v -le 600) { $cfg.StartupGraceSec = $v }
-            }
-        } catch {
-            Write-TrayLog "config: не удалось прочитать $ConfigPath, использую StartupGraceSec=10 ($($_.Exception.Message))"
-        }
+        try { return (Get-Content $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json) }
+        catch { Write-TrayLog "config: не удалось прочитать $ConfigPath ($($_.Exception.Message))" }
     }
-    return $cfg
+    return [pscustomobject]@{ StartupGraceSec = 10 }
+}
+
+function Get-Config {
+    $raw = Get-RawConfig
+    $g = 10
+    if ($raw.PSObject.Properties.Match('startupGraceSec').Count -gt 0) { $g = [int]$raw.startupGraceSec }
+    elseif ($raw.PSObject.Properties.Match('StartupGraceSec').Count -gt 0) { $g = [int]$raw.StartupGraceSec }
+    if ($g -lt 0 -or $g -gt 600) { $g = 10 }
+    return [pscustomobject]@{ StartupGraceSec = $g }
 }
 
 function Set-ConfigGrace([int]$sec) {
     try {
         if (-not (Test-Path $LogDir)) { New-Item -Path $LogDir -ItemType Directory -Force | Out-Null }
-        $cfg = Get-Config
-        $cfg.StartupGraceSec = $sec
-        $cfg | ConvertTo-Json | Set-Content -Path $ConfigPath -Encoding UTF8
+        $raw = Get-RawConfig
+        $raw | Add-Member -NotePropertyName startupGraceSec -NotePropertyValue $sec -Force
+        $raw | ConvertTo-Json -Depth 12 | Set-Content -Path $ConfigPath -Encoding UTF8
     } catch {
         [System.Windows.Forms.MessageBox]::Show(
             "Не удалось сохранить настройку: $($_.Exception.Message)",
@@ -79,6 +83,80 @@ function Set-ConfigGrace([int]$sec) {
     }
 }
 
+# ---------- обученные правила / решение по неоднозначному ядру ----------
+function Resolve-PendingDecision {
+    if (-not (Test-Path $PendingPath)) { return }
+    if ($script:pendingSuppressUntil -and (Get-Date) -lt $script:pendingSuppressUntil) { return }
+    try { $p = Get-Content $PendingPath -Raw -Encoding UTF8 | ConvertFrom-Json }
+    catch { Remove-Item $PendingPath -Force -ErrorAction SilentlyContinue; return }
+
+    $name = [string]$p.name
+    $path = [string]$p.path
+    $folder = [string]$p.folder
+    $parent = [string]$p.parentName
+    $msg = "Обнаружен и закрыт неоднозначный процесс:`r`n`r`n" +
+           "Имя: $name`r`nПуть: $path`r`nРодитель: $parent`r`n`r`n" +
+           "Это ядро вашего VPN-клиента — мониторить и закрывать при конфликте (Да),`r`n" +
+           "или чужой exe с таким именем — не реагировать (Нет)?`r`n`r`n" +
+           "Отмена — спросить позже."
+    $r = [System.Windows.Forms.MessageBox]::Show($msg, "$AppTitle — решение", 'YesNoCancel', 'Question')
+    if ($r -eq [System.Windows.Forms.DialogResult]::Cancel) {
+        $script:pendingSuppressUntil = (Get-Date).AddSeconds(30)
+        return
+    }
+    $action = 'ignore'
+    if ($r -eq [System.Windows.Forms.DialogResult]::Yes) { $action = 'monitor' }
+
+    $rule = [pscustomobject]@{
+        action = $action; clientId = ''; group = 'personal'
+        name = $name; pathContains = $folder; parentName = ''
+    }
+    try {
+        $raw = Get-RawConfig
+        $rules = @()
+        if ($raw.PSObject.Properties.Match('learnedRules').Count -gt 0 -and $raw.learnedRules) { $rules = @($raw.learnedRules) }
+        $rules += $rule
+        $raw | Add-Member -NotePropertyName learnedRules -NotePropertyValue $rules -Force
+        $raw | ConvertTo-Json -Depth 12 | Set-Content -Path $ConfigPath -Encoding UTF8
+
+        $lines = foreach ($x in $rules) {
+            ($x.action + "`t" + $x.clientId + "`t" + $x.group + "`t" + $x.name + "`t" + $x.pathContains + "`t" + $x.parentName)
+        }
+        $lines | Set-Content -Path $LearnedPath -Encoding UTF8
+        Remove-Item $PendingPath -Force -ErrorAction SilentlyContinue
+        Write-TrayLog "learned: $action '$name' (folder=$folder)"
+        $notify.BalloonTipIcon  = [System.Windows.Forms.ToolTipIcon]::Info
+        $notify.BalloonTipTitle = $AppTitle
+        $notify.BalloonTipText  = "Правило сохранено: $action — $name"
+        $notify.ShowBalloonTip(3000)
+    } catch {
+        Write-TrayLog "learned: не удалось сохранить правило ($($_.Exception.Message))"
+    }
+}
+
+# Имена процессов активных клиентов (каталог + config.activeClients).
+function Get-ActiveProcessNames {
+    $names = @()
+    $catPath = Join-Path $PSScriptRoot 'clients.catalog.json'
+    $catalog = $null
+    if (Test-Path $catPath) {
+        try { $catalog = (Get-Content $catPath -Raw -Encoding UTF8 | ConvertFrom-Json).clients } catch { $catalog = $null }
+    }
+    $raw = Get-RawConfig
+    $active = $null
+    if ($raw.PSObject.Properties.Match('activeClients').Count -gt 0 -and $raw.activeClients) { $active = @($raw.activeClients) }
+    if (-not $active) { $active = @('ngate', 'iva', 'onyx', 'citrix', 'happ', 'flclash') }
+    if ($catalog) {
+        foreach ($c in $catalog) {
+            if ($active -contains $c.id) { foreach ($m in $c.match) { if ($m.name) { $names += $m.name } } }
+        }
+    } else {
+        $names = @('IVA Connect', 'ngateclient', 'Onyx', 'Citrix.DesktopViewer.App', 'Citrix.EngineUI.App',
+                   'Happ', 'xray', 'happd', 'FlClashX', 'FlClash', 'FlClashCore')
+    }
+    return @($names | Select-Object -Unique)
+}
+
 # ---------- statistics ----------
 function Get-Statistics {
     $empty = [pscustomobject]@{
@@ -86,14 +164,11 @@ function Get-Statistics {
         TopVictim = ''; TopVictimCount = 0
     }
     if (-not (Test-Path $StatsFile)) { return $empty }
-
     $today      = (Get-Date).Date
     $weekStart  = $today.AddDays(-6)
     $monthStart = $today.AddDays(-29)
-
     $todayC = 0; $weekC = 0; $monthC = 0; $totalC = 0
     $victims = @{}
-
     try {
         foreach ($line in (Get-Content $StatsFile -Encoding UTF8)) {
             if ($line -match '^(\d{4}-\d{2}-\d{2})') {
@@ -111,12 +186,10 @@ function Get-Statistics {
             }
         }
     } catch { return $empty }
-
     $topName = ''; $topCount = 0
     foreach ($k in $victims.Keys) {
         if ($victims[$k] -gt $topCount) { $topName = $k; $topCount = $victims[$k] }
     }
-
     return [pscustomobject]@{
         Today = $todayC; Week = $weekC; Month = $monthC; Total = $totalC
         TopVictim = $topName; TopVictimCount = $topCount
@@ -125,14 +198,12 @@ function Get-Statistics {
 
 function Show-Statistics {
     $s = Get-Statistics
-
     $rows = @(
         @{ Label = 'Сегодня:';     Value = $s.Today },
         @{ Label = 'За 7 дней:';   Value = $s.Week  },
         @{ Label = 'За 30 дней:';  Value = $s.Month },
         @{ Label = 'Всего:';       Value = $s.Total }
     )
-
     $lines = @()
     $lines += 'Срабатываний (закрытий конфликтующего процесса):'
     $lines += ''
@@ -145,9 +216,7 @@ function Show-Statistics {
         $lines += ''
     }
     $lines += "Файл: $StatsFile"
-
     $text = $lines -join "`r`n"
-
     [System.Windows.Forms.MessageBox]::Show($text, "$AppTitle — Статистика",
         'OK', 'Information') | Out-Null
 }
@@ -269,7 +338,6 @@ $menuSettings.add_DropDownOpening({
     $menuSettings.DropDownItems.Clear()
 
     $cfg = Get-Config
-
     $header = New-Object System.Windows.Forms.ToolStripMenuItem 'Grace period после старта, сек:'
     $header.Enabled = $false
     $menuSettings.DropDownItems.Add($header) | Out-Null
@@ -318,12 +386,7 @@ $menu.Items.Add($itemStats) | Out-Null
 
 $itemApps = New-Object System.Windows.Forms.ToolStripMenuItem 'Статус приложений'
 $itemApps.add_Click({
-    $names = @(
-        'IVA Connect','ngateclient','Onyx',
-        'Happ','xray','happd',
-        'FlClashX','FlClashCore','FlClashHelperService',
-        'ngateclienttunservice'
-    )
+    $names = Get-ActiveProcessNames
     $running = Get-Process -Name $names -ErrorAction SilentlyContinue |
         Select-Object ProcessName, Id | Sort-Object ProcessName
     if ($running) {
@@ -351,6 +414,7 @@ $notify.add_DoubleClick({
 })
 
 $script:seenConflicts = New-Object 'System.Collections.Generic.HashSet[string]'
+$script:pendingSuppressUntil = $null
 
 function Update-State {
     $taskState = Get-MonitorTaskState
@@ -386,6 +450,8 @@ function Update-State {
             }
         }
     }
+
+    Resolve-PendingDecision
 }
 
 $timer = New-Object System.Windows.Forms.Timer

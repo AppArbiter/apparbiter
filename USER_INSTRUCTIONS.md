@@ -1,14 +1,23 @@
-﻿# AppArbiter 1.3
+﻿# AppArbiter 1.4
 
 Монитор, который не даёт одновременно работать программам из двух групп. Плюс автоматическое управление связанными службами Windows, иконка в трее и статистика срабатываний.
 
-**Группа 1:** IVA Connect, CryptoPro NGate (`ngateclient`), Onyx
-**Группа 2:** Happ (`Happ`, `xray`), FlClash (`FlClashX`, `FlClashCore`)
+**Группа 1 (рабочие):** IVA Connect, CryptoPro NGate (`ngateclient`), Onyx, Citrix (`Citrix.DesktopViewer.App`, `Citrix.EngineUI.App`)
+**Группа 2 (личные):** Happ (`Happ`, `xray`), FlClash (`FlClashX`, `FlClashCore`)
+
+Набор клиентов и их распределение по группам задаются в `config.json` (каталог — `clients.catalog.json`). По умолчанию — набор выше.
 
 Связанные службы:
 - `Happ.exe` → `HappService`
 - `ngateclient.exe` → `ngatetunservice`
 - `FlClashX.exe` → `FlClashHelperService`
+
+## Что нового в 1.4
+
+- Отслеживаемые клиенты конфигурируются: `config.json` (`activeClients`, группы `work`/`personal`, `clientOverrides`) + каталог `clients.catalog.json` (39 клиентов). Наблюдаются только активные клиенты.
+- Общие ядра VPN (`xray`, `sing-box`, `mihomo`, `openvpn`) различаются по пути/родителю, а не только по имени. Неопознанный процесс сначала убивается, затем трей спрашивает «мониторить клиента / не реагировать на чужой exe»; выбор запоминается (`learnedRules`).
+- Citrix добавлен в рабочую группу.
+- Единый установщик и короткое руководство (`docs/QUICKSTART.md`) — в следующем релизе.
 
 ## Что нового в 1.3
 
@@ -66,7 +75,7 @@ Windows 10/11, PowerShell 5.1, права администратора для у
 
 Меню (ПКМ):
 
-- Заголовок **AppArbiter 1.3** (полужирный) и текущий статус
+- Заголовок **AppArbiter 1.4** (полужирный) и текущий статус
 - Показать лог / Открыть папку / Очистить лог
 - **Очистить статистику**
 - **Настройки** (подменю: grace period и «Открыть config.json»)
@@ -170,8 +179,8 @@ Start-ScheduledTask -TaskName 'AppArbiterMonitor'
 Версия хранится в константе `$AppVersion` в двух файлах: `AppArbiter.ps1` и `TrayIcon.ps1`. Меняйте её одновременно в обоих, чтобы в трее и в логе отображалось одно и то же.
 
 Версия видна:
-- в трее — в первой строке меню (**AppArbiter 1.3**);
-- в логе — в строке запуска: `AppArbiter v1.3 started. config: StartupGraceSec=10`.
+- в трее — в первой строке меню (**AppArbiter 1.4**);
+- в логе — в строке запуска: `AppArbiter v1.4 started (config-driven). grace=10 active=6`.
 
 ## Полезные команды
 
@@ -238,7 +247,7 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force -ErrorAction SilentlyCont
 - Если `status query failed: Access denied` — монитор запущен без прав администратора. Проверьте: `(Get-ScheduledTask -TaskName 'AppArbiterMonitor').Principal.RunLevel` должен быть `Highest`.
 
 **Статистика пустая, хотя конфликты были.**
-- Убедитесь, что версия монитора — 1.3 (в логе есть `AppArbiter v1.3 started`).
+- Убедитесь, что версия монитора — 1.4 (в логе есть `AppArbiter v1.4 started`).
 - Проверьте `C:\ProgramData\AppArbiter\stats.log`. Если файл есть и в нём строки — трей их прочитает при следующем открытии окна «Статистика».
 - Если файла нет — конфликты возникли до обновления, либо у монитора нет прав на запись в папку.
 

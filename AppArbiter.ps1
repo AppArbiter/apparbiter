@@ -1,285 +1,550 @@
 ﻿#Requires -Version 5.0
 $ErrorActionPreference = 'SilentlyContinue'
 
-$AppVersion = '1.3'
+$AppVersion = '1.4'
 
+# Один экземпляр монитора (имя совпадает с проверкой в TrayIcon.ps1)
 $mutex = New-Object System.Threading.Mutex($false, 'Global\AppArbiterMonitor_v1')
 if (-not $mutex.WaitOne(0)) { exit }
 
-# ============ GROUP CONFIGURATION ============
-# Только пользовательские приложения. Службы — ниже, в $ServiceRules.
-$Group1 = @(
-    'IVA Connect',
-    'ngateclient',
-    'Onyx'
-)
-$Group2 = @(
-    'Happ',
-    'xray',
-    'FlClashX',
-    'FlClashCore'
-)
-# =============================================
+$LogDir    = Join-Path $env:ProgramData 'AppArbiter'
+if (-not (Test-Path $LogDir)) { New-Item -Path $LogDir -ItemType Directory -Force | Out-Null }
+$LogPath   = Join-Path $LogDir 'monitor.log'
+$StatsPath = Join-Path $LogDir 'stats.log'
+$ConfigPath  = Join-Path $LogDir 'config.json'
+$LearnedPath = Join-Path $LogDir 'learned-rules.txt'
+$PendingPath = Join-Path $LogDir 'pending-decision.json'
+$CatalogPath = Join-Path $PSScriptRoot 'clients.catalog.json'
+$MaxLogBytes = 1MB
 
-# ============ SERVICE RULES ============
-# При старте пользовательского приложения — запустить службу.
-# При остановке — остановить (с задержкой).
-# Если служба не установлена — правило автоматически отключается,
-# пока служба не появится (проверяется раз в 5 минут).
-$ServiceRules = @(
-    @{ App = 'Happ';        Service = 'HappService' },
-    @{ App = 'ngateclient'; Service = 'ngatetunservice' },
-    @{ App = 'FlClashX';    Service = 'FlClashHelperService' }
-)
-# =======================================
+# ---------- разрешение конфигурации (каталог + config.json) ----------
+$DefaultActive = @('ngate', 'iva', 'onyx', 'citrix', 'happ', 'flclash')
 
-# ---------- log path ----------
-$LogDir = Join-Path $env:ProgramData 'AppArbiter'
-if (-not (Test-Path $LogDir)) {
-    New-Item -Path $LogDir -ItemType Directory -Force | Out-Null
-}
-$LogFile   = Join-Path $LogDir 'monitor.log'
-$StatsFile = Join-Path $LogDir 'stats.log'
+function Resolve-AppConfig {
+    $result = @{
+        GraceSec = 10; Logs = @(); WorkNames = @(); PersonalNames = @()
+        MatcherSpecs = @(); LearnedSpecs = @()
+        ServiceApps = @(); ServiceNames = @(); ActiveLabels = @()
+    }
 
-if ((Test-Path $LogFile) -and ((Get-Item $LogFile).Length -gt 1MB)) {
-    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-    Move-Item $LogFile (Join-Path $LogDir "monitor-$stamp.log") -Force -ErrorAction SilentlyContinue
-}
+    # каталог клиентов (read-only, поставляется с программой)
+    $catalog = $null
+    if (Test-Path $CatalogPath) {
+        try { $catalog = (Get-Content $CatalogPath -Raw -Encoding UTF8 | ConvertFrom-Json).clients }
+        catch { $result.Logs += "config: не удалось прочитать каталог $CatalogPath ($($_.Exception.Message))" }
+    }
+    if (-not $catalog) {
+        $result.Logs += 'config: каталог недоступен, использую встроенный дефолтный набор'
+        $catalog = @(
+            [pscustomobject]@{ id='ngate'; label='NGate'; defaultGroup='work'; service='ngatetunservice'; match=@([pscustomobject]@{name='ngateclient'}) },
+            [pscustomobject]@{ id='iva'; label='IVA Connect'; defaultGroup='work'; service=$null; match=@([pscustomobject]@{name='IVA Connect'}) },
+            [pscustomobject]@{ id='onyx'; label='Onyx'; defaultGroup='work'; service=$null; match=@([pscustomobject]@{name='Onyx'}) },
+            [pscustomobject]@{ id='citrix'; label='Citrix Workspace'; defaultGroup='work'; service=$null; match=@([pscustomobject]@{name='Citrix.DesktopViewer.App'},[pscustomobject]@{name='Citrix.EngineUI.App'}) },
+            [pscustomobject]@{ id='happ'; label='Happ'; defaultGroup='personal'; service='HappService'; match=@([pscustomobject]@{name='Happ'},[pscustomobject]@{name='happd'},[pscustomobject]@{name='xray';parentName='Happ'}) },
+            [pscustomobject]@{ id='flclash'; label='FlClash'; defaultGroup='personal'; service='FlClashHelperService'; match=@([pscustomobject]@{name='FlClashX'},[pscustomobject]@{name='FlClash'},[pscustomobject]@{name='FlClashCore'}) }
+        )
+    }
+    $byId = @{}
+    foreach ($c in $catalog) { $byId[$c.id] = $c }
 
-# ---------- config ----------
-$ConfigPath      = Join-Path $LogDir 'config.json'
-$DefaultGraceSec = 10
+    # пользовательский конфиг
+    $user = $null
+    if (Test-Path $ConfigPath) {
+        try { $user = Get-Content $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json }
+        catch { $result.Logs += "config: не удалось прочитать $ConfigPath, использую дефолты ($($_.Exception.Message))" }
+    }
 
-$ConfigGraceSec = $DefaultGraceSec
-$ConfigLoadError = ''
-if (Test-Path $ConfigPath) {
-    try {
-        $raw = Get-Content $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
-        if ($raw.PSObject.Properties.Match('StartupGraceSec').Count -gt 0) {
-            $v = [int]$raw.StartupGraceSec
-            if ($v -ge 0 -and $v -le 600) { $ConfigGraceSec = $v }
+    # grace period (новый ключ startupGraceSec, legacy StartupGraceSec)
+    $grace = 10
+    if ($user) {
+        $g = $null
+        if ($user.PSObject.Properties.Match('startupGraceSec').Count -gt 0) { $g = $user.startupGraceSec }
+        elseif ($user.PSObject.Properties.Match('StartupGraceSec').Count -gt 0) { $g = $user.StartupGraceSec }
+        if ($null -ne $g) {
+            $gi = [int]$g
+            if ($gi -ge 0 -and $gi -le 600) { $grace = $gi }
+            else { $result.Logs += "config: startupGraceSec=$g вне диапазона 0..600, использую 10" }
         }
-    } catch {
-        $ConfigLoadError = "config: не удалось прочитать $ConfigPath, использую StartupGraceSec=$DefaultGraceSec ($($_.Exception.Message))"
     }
-} else {
-    try {
-        [pscustomobject]@{ StartupGraceSec = $DefaultGraceSec } |
-            ConvertTo-Json | Set-Content -Path $ConfigPath -Encoding UTF8
-    } catch {
-        $ConfigLoadError = "config: не удалось создать $ConfigPath ($($_.Exception.Message))"
+    $result.GraceSec = $grace
+
+    # активные клиенты
+    $active = $null
+    if ($user -and $user.PSObject.Properties.Match('activeClients').Count -gt 0 -and $user.activeClients) {
+        $active = @($user.activeClients)
     }
+    if (-not $active) { $active = $DefaultActive }
+
+    # карта групп из config.groups
+    $groupMap = @{}
+    if ($user -and $user.PSObject.Properties.Match('groups').Count -gt 0 -and $user.groups) {
+        foreach ($grp in $user.groups) {
+            if ($grp.members) { foreach ($m in $grp.members) { $groupMap[$m] = $grp.id } }
+        }
+    }
+    $overrides = $null
+    if ($user -and $user.PSObject.Properties.Match('clientOverrides').Count -gt 0) { $overrides = $user.clientOverrides }
+
+    $workNames     = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    $personalNames = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    $matcherSpecs = @(); $serviceApps = @(); $serviceNames = @(); $activeLabels = @()
+
+    foreach ($id in $active) {
+        if (-not $byId.ContainsKey($id)) { $result.Logs += "config: неизвестный клиент '$id' пропущен"; continue }
+        $c = $byId[$id]
+        $match = $c.match; $service = $c.service; $label = $c.label
+        if ($overrides -and $overrides.PSObject.Properties.Match($id).Count -gt 0) {
+            $o = $overrides.$id
+            if ($o.PSObject.Properties.Match('match').Count -gt 0 -and $o.match) { $match = $o.match }
+            if ($o.PSObject.Properties.Match('service').Count -gt 0) { $service = $o.service }
+            if ($o.PSObject.Properties.Match('label').Count -gt 0 -and $o.label) { $label = $o.label }
+        }
+        $group = $null
+        if ($groupMap.ContainsKey($id)) { $group = $groupMap[$id] }
+        elseif ($c.defaultGroup) { $group = $c.defaultGroup }
+        else { $group = 'personal' }
+        if ($group -ne 'work' -and $group -ne 'personal') { $group = 'personal' }
+        $activeLabels += $label
+
+        $guiName = $null
+        foreach ($m in $match) {
+            $nm = $m.name
+            if (-not $nm) { continue }
+            if (-not $guiName) { $guiName = $nm }
+            $pc = ''; $pn = ''; $cc = ''
+            if ($m.PSObject.Properties.Match('pathContains').Count -gt 0 -and $m.pathContains) { $pc = $m.pathContains }
+            if ($m.PSObject.Properties.Match('parentName').Count -gt 0 -and $m.parentName) { $pn = $m.parentName }
+            if ($m.PSObject.Properties.Match('cmdlineContains').Count -gt 0 -and $m.cmdlineContains) { $cc = $m.cmdlineContains }
+            if ($group -eq 'work') { [void]$workNames.Add($nm) }
+            else {
+                [void]$personalNames.Add($nm)
+                $matcherSpecs += ($id + "`t" + 'personal' + "`t" + $nm + "`t" + $pc + "`t" + $pn + "`t" + $cc)
+            }
+        }
+        if ($service -and $guiName) { $serviceApps += $guiName; $serviceNames += $service }
+    }
+
+    # обученные правила
+    $learnedSpecs = @()
+    if ($user -and $user.PSObject.Properties.Match('learnedRules').Count -gt 0 -and $user.learnedRules) {
+        foreach ($r in $user.learnedRules) {
+            if (-not $r.action -or -not $r.name) { continue }
+            $cid = ''; $grp = 'personal'; $pc = ''; $pn = ''
+            if ($r.PSObject.Properties.Match('clientId').Count -gt 0 -and $r.clientId) { $cid = $r.clientId }
+            if ($r.PSObject.Properties.Match('group').Count -gt 0 -and $r.group) { $grp = $r.group }
+            if ($r.PSObject.Properties.Match('pathContains').Count -gt 0 -and $r.pathContains) { $pc = $r.pathContains }
+            if ($r.PSObject.Properties.Match('parentName').Count -gt 0 -and $r.parentName) { $pn = $r.parentName }
+            $learnedSpecs += ($r.action + "`t" + $cid + "`t" + $grp + "`t" + $r.name + "`t" + $pc + "`t" + $pn)
+        }
+    }
+
+    $result.WorkNames     = @($workNames)
+    $result.PersonalNames = @($personalNames)
+    $result.MatcherSpecs  = $matcherSpecs
+    $result.LearnedSpecs  = $learnedSpecs
+    $result.ServiceApps   = $serviceApps
+    $result.ServiceNames  = $serviceNames
+    $result.ActiveLabels  = $activeLabels
+    return $result
 }
 
-# ---------- C# classes ----------
-$csharp = @'
+$cfg = Resolve-AppConfig
+$ConfigGraceSec = $cfg.GraceSec
+# кэш обученных правил для живого перечитывания монитором (трей обновляет его при ответе)
+try { $cfg.LearnedSpecs | Set-Content -Path $LearnedPath -Encoding UTF8 }
+catch { $cfg.Logs += "config: не удалось записать $LearnedPath ($($_.Exception.Message))" }
+
+Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Management;
-using System.ServiceProcess;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
-
-public static class Logger
-{
-    public static string LogPath;
-    public static string StatsPath;
-    private static readonly object Lock = new object();
-
-    public static void Write(string m)
-    {
-        if (string.IsNullOrEmpty(LogPath)) return;
-        lock (Lock)
-        {
-            try
-            {
-                string line = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") +
-                              "  [arb]  " + m + Environment.NewLine;
-                byte[] bytes = Encoding.UTF8.GetBytes(line);
-                using (FileStream fs = new FileStream(
-                           LogPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite))
-                {
-                    if (fs.Length == 0)
-                    {
-                        byte[] bom = new byte[] { 0xEF, 0xBB, 0xBF };
-                        fs.Write(bom, 0, bom.Length);
-                    }
-                    fs.Write(bytes, 0, bytes.Length);
-                }
-            }
-            catch { }
-        }
-    }
-
-    public static void WriteStats(string victim, string conflict)
-    {
-        if (string.IsNullOrEmpty(StatsPath)) return;
-        lock (Lock)
-        {
-            try
-            {
-                string line = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") +
-                              "  " + victim + "  " + conflict + Environment.NewLine;
-                byte[] bytes = Encoding.UTF8.GetBytes(line);
-                using (FileStream fs = new FileStream(
-                           StatsPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite))
-                {
-                    fs.Write(bytes, 0, bytes.Length);
-                }
-            }
-            catch { }
-        }
-    }
-}
+using System.ServiceProcess;
 
 public static class ProcessGuard
 {
-    private static string[] Group1;
-    private static string[] Group2;
-    private static ManagementEventWatcher Watcher;
+    private class Matcher { public string ClientId, Name, PathContains, ParentName, CmdlineContains; }
+    private class Learned { public string Action, ClientId, Group, Name, PathContains, ParentName; }
 
-    private static readonly object WarnLock = new object();
-    private static DateTime LastWarning = DateTime.MinValue;
+    private static HashSet<string> _workNames;
+    private static HashSet<string> _personalNames;
+    private static List<Matcher> _matchers = new List<Matcher>();
+    private static List<Learned> _learned = new List<Learned>();
+    private static string _pendingPath;
+    private static string _learnedPath;
+    private static ManagementEventWatcher _watcher;
+    private static readonly object _logLock = new object();
+    private static readonly object _fileLock = new object();
+    private static HashSet<int> _reportInProgress = new HashSet<int>();
 
-    public static void Start(string[] group1, string[] group2)
+    public static void Log(string message)
     {
-        Group1 = group1;
-        Group2 = group2;
-
-        CheckInitialState();
-
-        List<string> conds = new List<string>();
-        foreach (var n in group1) conds.Add("ProcessName='" + n + ".exe'");
-        foreach (var n in group2) conds.Add("ProcessName='" + n + ".exe'");
-        string wql = "SELECT * FROM Win32_ProcessStartTrace WHERE " + string.Join(" OR ", conds);
-
-        Watcher = new ManagementEventWatcher(new WqlEventQuery(wql));
-        Watcher.EventArrived += OnProcessStart;
-        Watcher.Start();
-
-        Logger.Write("guard started. G1=[" + string.Join(", ", group1) + "]  G2=[" + string.Join(", ", group2) + "]");
-        Logger.Write("guard WQL: " + wql);
+        string logDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "AppArbiter");
+        string logPath = Path.Combine(logDir, "monitor.log");
+        string line = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + "  [arb]  " + message + Environment.NewLine;
+        lock (_logLock)
+        {
+            try
+            {
+                if (!Directory.Exists(logDir)) Directory.CreateDirectory(logDir);
+                var fi = new FileInfo(logPath);
+                if (fi.Exists && fi.Length > 1048576)
+                {
+                    string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+                    File.Move(logPath, Path.Combine(logDir, "monitor-" + stamp + ".log"));
+                }
+                File.AppendAllText(logPath, line, new UTF8Encoding(true));
+            }
+            catch { }
+        }
     }
 
-    public static void Stop()
+    public static void LogStat(string victim)
     {
-        if (Watcher != null) { try { Watcher.Stop(); } catch { } }
+        string logDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "AppArbiter");
+        string statsPath = Path.Combine(logDir, "stats.log");
+        string line = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + victim + Environment.NewLine;
+        lock (_logLock)
+        {
+            try
+            {
+                if (!Directory.Exists(logDir)) Directory.CreateDirectory(logDir);
+                File.AppendAllText(statsPath, line, new UTF8Encoding(true));
+            }
+            catch { }
+        }
+    }
+
+    private static string GetBaseName(string fileName)
+    {
+        return fileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+            ? fileName.Substring(0, fileName.Length - 4) : fileName;
+    }
+
+    // Живое перечитывание обученных правил (трей обновляет файл при ответе пользователя).
+    private static void LoadLearned()
+    {
+        var list = new List<Learned>();
+        try
+        {
+            if (File.Exists(_learnedPath))
+            {
+                foreach (var line in File.ReadAllLines(_learnedPath))
+                {
+                    if (string.IsNullOrWhiteSpace(line)) continue;
+                    var p = line.Split('\t');
+                    if (p.Length < 6) continue;
+                    list.Add(new Learned { Action = p[0], ClientId = p[1], Group = p[2], Name = p[3], PathContains = p[4], ParentName = p[5] });
+                }
+            }
+        }
+        catch { }
+        _learned = list;
+    }
+
+    public static void Start(string[] workNames, string[] personalNames, string[] matcherSpecs, string[] learnedSpecs, string pendingPath, string learnedPath)
+    {
+        _pendingPath = pendingPath;
+        _learnedPath = learnedPath;
+        _workNames = new HashSet<string>(workNames ?? new string[0], StringComparer.OrdinalIgnoreCase);
+        _personalNames = new HashSet<string>(personalNames ?? new string[0], StringComparer.OrdinalIgnoreCase);
+
+        _matchers = new List<Matcher>();
+        if (matcherSpecs != null)
+        {
+            foreach (var s in matcherSpecs)
+            {
+                var p = s.Split('\t');
+                if (p.Length < 6) continue;
+                _matchers.Add(new Matcher { ClientId = p[0], Name = p[2], PathContains = p[3], ParentName = p[4], CmdlineContains = p[5] });
+            }
+        }
+
+        LoadLearned();
+        if (_learned.Count == 0 && learnedSpecs != null)
+        {
+            foreach (var s in learnedSpecs)
+            {
+                var p = s.Split('\t');
+                if (p.Length < 6) continue;
+                _learned.Add(new Learned { Action = p[0], ClientId = p[1], Group = p[2], Name = p[3], PathContains = p[4], ParentName = p[5] });
+            }
+        }
+
+        var all = new HashSet<string>(_workNames, StringComparer.OrdinalIgnoreCase);
+        foreach (var n in _personalNames) all.Add(n);
+        if (all.Count == 0) { Log("guard: нет активных клиентов, WMI-подписка не создана"); return; }
+
+        var parts = new List<string>();
+        foreach (var n in all) parts.Add("ProcessName='" + n.Replace("'", "''") + ".exe'");
+        string wql = "SELECT * FROM Win32_ProcessStartTrace WHERE " + string.Join(" OR ", parts);
+        try
+        {
+            _watcher = new ManagementEventWatcher(new WqlEventQuery(wql));
+            _watcher.EventArrived += OnProcessStart;
+            _watcher.Start();
+            Log("WMI subscription active (" + all.Count + " process names)");
+        }
+        catch (Exception ex) { Log("ERROR: WMI subscription failed: " + ex.Message); }
+
+        CheckInitialState();
+    }
+
+    // Признаки процесса из Win32_Process (только при совпадении имени).
+    private static void ResolveProcess(int pid, out string path, out string parentName, out string cmdline)
+    {
+        path = ""; parentName = ""; cmdline = "";
+        try
+        {
+            using (var s = new ManagementObjectSearcher("SELECT ExecutablePath,ParentProcessId,CommandLine FROM Win32_Process WHERE ProcessId=" + pid))
+            using (var col = s.Get())
+            {
+                foreach (ManagementObject mo in col)
+                {
+                    path = Convert.ToString(mo["ExecutablePath"] ?? "");
+                    cmdline = Convert.ToString(mo["CommandLine"] ?? "");
+                    int ppid = 0;
+                    int.TryParse(Convert.ToString(mo["ParentProcessId"] ?? "0"), out ppid);
+                    if (ppid > 0) parentName = GetProcessNameById(ppid);
+                    break;
+                }
+            }
+        }
+        catch { }
+    }
+
+    private static string GetProcessNameById(int pid)
+    {
+        try
+        {
+            using (var s = new ManagementObjectSearcher("SELECT Name FROM Win32_Process WHERE ProcessId=" + pid))
+            using (var col = s.Get())
+            {
+                foreach (ManagementObject mo in col) return GetBaseName(Convert.ToString(mo["Name"] ?? ""));
+            }
+        }
+        catch { }
+        return "";
+    }
+
+    private static bool FieldMatch(string constraint, string value, bool isContains)
+    {
+        if (string.IsNullOrEmpty(constraint)) return true;
+        if (value == null) value = "";
+        if (isContains) return value.IndexOf(constraint, StringComparison.OrdinalIgnoreCase) >= 0;
+        return string.Equals(value, constraint, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool MatcherMatches(Matcher m, string name, string path, string parentName, string cmdline)
+    {
+        if (!string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase)) return false;
+        return FieldMatch(m.PathContains, path, true)
+            && FieldMatch(m.ParentName, parentName, false)
+            && FieldMatch(m.CmdlineContains, cmdline, true);
+    }
+
+    private static bool LearnedMatches(Learned r, string name, string path, string parentName)
+    {
+        if (!string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase)) return false;
+        return FieldMatch(r.PathContains, path, true) && FieldMatch(r.ParentName, parentName, false);
+    }
+
+    // Атрибуция личного процесса: "ignore" | "personal" | "ambiguous".
+    private static string Attribute(int pid, string name)
+    {
+        string path, parentName, cmdline;
+        ResolveProcess(pid, out path, out parentName, out cmdline);
+        foreach (var r in _learned) if (r.Action == "ignore" && LearnedMatches(r, name, path, parentName)) return "ignore";
+        foreach (var r in _learned) if (r.Action == "monitor" && LearnedMatches(r, name, path, parentName)) return "personal";
+        foreach (var m in _matchers) if (MatcherMatches(m, name, path, parentName, cmdline)) return "personal";
+        return "ambiguous";
+    }
+
+    private static bool IsRunning(string processName)
+    {
+        try { return Process.GetProcessesByName(processName).Length > 0; }
+        catch { return false; }
+    }
+
+    private static bool WorkRunning()
+    {
+        foreach (var n in _workNames) if (IsRunning(n)) return true;
+        return false;
     }
 
     private static void OnProcessStart(object sender, EventArrivedEventArgs e)
     {
         try
         {
-            string procName = Convert.ToString(e.NewEvent.Properties["ProcessName"].Value);
-            int    pid      = Convert.ToInt32(e.NewEvent.Properties["ProcessID"].Value);
+            string name = GetBaseName(Convert.ToString(e.NewEvent.Properties["ProcessName"].Value));
+            int pid = Convert.ToInt32(e.NewEvent.Properties["ProcessID"].Value);
 
-            string baseName = procName;
-            if (baseName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-                baseName = baseName.Substring(0, baseName.Length - 4);
-
-            bool inG1 = ContainsIgnoreCase(Group1, baseName);
-            bool inG2 = ContainsIgnoreCase(Group2, baseName);
-
-            if (inG1)
+            if (_workNames.Contains(name))
             {
-                string other = FindFirstRunning(Group2);
-                if (other != null) KillAndWarn(procName, pid, other);
+                Log("start: " + name + " (pid=" + pid + ")");
+                CheckInitialState();
+                return;
             }
-            else if (inG2)
+            if (_personalNames.Contains(name))
             {
-                string other = FindFirstRunning(Group1);
-                if (other != null) KillAndWarn(procName, pid, other);
+                Log("start: " + name + " (pid=" + pid + ")");
+                if (WorkRunning()) HandlePersonal(pid, name);
+                CheckInitialState();
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) { Log("ERROR in event handler: " + ex.Message); }
+    }
+
+    // Личный процесс при активной рабочей группе: убить (конфликт) либо kill-first для неоднозначного.
+    private static void HandlePersonal(int pid, string name)
+    {
+        string attr = Attribute(pid, name);
+        if (attr == "ignore") { Log("learned-ignore: '" + name + "' (pid=" + pid + ")"); return; }
+        if (attr == "ambiguous") { KillFirstAmbiguous(pid, name); return; }
+        KillAndWarn(pid, name);
+    }
+
+    private static void KillFirstAmbiguous(int pid, string name)
+    {
+        lock (_reportInProgress)
         {
-            Logger.Write("guard handler error: " + ex.Message);
+            if (_reportInProgress.Contains(pid)) return;
+            _reportInProgress.Add(pid);
         }
-    }
-
-    private static bool ContainsIgnoreCase(string[] arr, string v)
-    {
-        foreach (var a in arr)
-            if (string.Equals(a, v, StringComparison.OrdinalIgnoreCase)) return true;
-        return false;
-    }
-
-    private static string FindFirstRunning(string[] group)
-    {
-        foreach (var n in group)
+        try
         {
-            try { if (Process.GetProcessesByName(n).Length > 0) return n; }
-            catch { }
+            string path, parentName, cmdline;
+            ResolveProcess(pid, out path, out parentName, out cmdline);
+            bool killed = KillTree(pid);
+            if (!killed) { Log("kill-first: could not kill ambiguous '" + name + "' pid=" + pid); return; }
+            Log("conflict: victim='" + name + "' (pid=" + pid + ") [ambiguous, kill-first]");
+            LogStat(name);
+            WritePending(pid, name, path, parentName);
+            ShowWarningAsync(name + " (неоднозначное ядро)");
         }
-        return null;
+        finally { lock (_reportInProgress) { _reportInProgress.Remove(pid); } }
     }
 
-    private static void KillAndWarn(string victimExe, int victimPid, string conflictName)
+    private static string JsonEsc(string s)
     {
-        string victimBase = Path.GetFileNameWithoutExtension(victimExe);
-        Logger.Write("conflict: victim='" + victimExe + "' (pid=" + victimPid +
-                     "), conflict-with='" + conflictName + "'");
-        Logger.WriteStats(victimBase, conflictName);
-
-        KillTree(victimPid);
-
-        Thread.Sleep(150);
-        bool alive = false;
-        try { alive = (Process.GetProcessById(victimPid) != null); } catch { }
-
-        if (alive)
-            Logger.Write("warning: pid " + victimPid + " still alive after taskkill");
-        else
-            Logger.Write("pid " + victimPid + " terminated");
-
-        string msg = "Cannot run '" + victimBase + "' and '" + conflictName +
-                     "' at the same time. '" + victimBase + "' was closed.";
-        ShowWarningAsync(msg);
-        Logger.Write("warning shown: " + msg);
+        if (s == null) return "";
+        var sb = new StringBuilder();
+        foreach (char c in s)
+        {
+            switch (c)
+            {
+                case '"': sb.Append("\\\""); break;
+                case '\\': sb.Append("\\\\"); break;
+                case '\b': sb.Append("\\b"); break;
+                case '\f': sb.Append("\\f"); break;
+                case '\n': sb.Append("\\n"); break;
+                case '\r': sb.Append("\\r"); break;
+                case '\t': sb.Append("\\t"); break;
+                default:
+                    if (c < 32) sb.Append("\\u").Append(((int)c).ToString("x4"));
+                    else sb.Append(c);
+                    break;
+            }
+        }
+        return sb.ToString();
     }
 
-    private static void KillTree(int pid)
+    private static void WritePending(int pid, string name, string path, string parentName)
     {
         try
         {
-            ProcessStartInfo psi = new ProcessStartInfo("taskkill", "/F /T /PID " + pid);
-            psi.CreateNoWindow         = true;
-            psi.UseShellExecute        = false;
-            psi.RedirectStandardOutput = true;
-            psi.RedirectStandardError  = true;
-
-            Process p = Process.Start(psi);
-            p.StandardOutput.ReadToEnd();
-            p.StandardError.ReadToEnd();
-
-            if (p.WaitForExit(3000))
-                Logger.Write("taskkill exit=" + p.ExitCode + " (0=success)");
-            else
-                Logger.Write("taskkill timeout");
+            lock (_fileLock)
+            {
+                if (File.Exists(_pendingPath)) return; // одно решение за раз
+                string folder = "";
+                try { if (!string.IsNullOrEmpty(path)) folder = Path.GetDirectoryName(path); } catch { }
+                string json = "{\n"
+                    + "  \"name\": \"" + JsonEsc(name) + "\",\n"
+                    + "  \"pid\": " + pid + ",\n"
+                    + "  \"path\": \"" + JsonEsc(path) + "\",\n"
+                    + "  \"folder\": \"" + JsonEsc(folder) + "\",\n"
+                    + "  \"parentName\": \"" + JsonEsc(parentName) + "\",\n"
+                    + "  \"time\": \"" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\"\n"
+                    + "}\n";
+                File.WriteAllText(_pendingPath, json, new UTF8Encoding(true));
+                Log("pending-decision записан для '" + name + "' (pid=" + pid + ")");
+            }
         }
-        catch (Exception ex)
-        {
-            Logger.Write("taskkill failed: " + ex.Message);
-        }
+        catch (Exception ex) { Log("ERROR: не удалось записать pending-decision: " + ex.Message); }
     }
 
-    private static void ShowWarningAsync(string text)
+    private static void CheckInitialState()
     {
-        lock (WarnLock)
+        try
         {
-            if ((DateTime.Now - LastWarning).TotalSeconds < 2) return;
-            LastWarning = DateTime.Now;
+            if (!WorkRunning()) return;
+            foreach (var name in _personalNames)
+            {
+                Process[] procs;
+                try { procs = Process.GetProcessesByName(name); } catch { continue; }
+                foreach (var proc in procs)
+                {
+                    int pid = proc.Id;
+                    proc.Dispose();
+                    HandlePersonal(pid, name);
+                }
+            }
         }
+        catch (Exception ex) { Log("ERROR in initial check: " + ex.Message); }
+    }
 
-        Thread t = new Thread(() =>
+    private static void KillAndWarn(int pid, string name)
+    {
+        lock (_reportInProgress)
+        {
+            if (_reportInProgress.Contains(pid)) return;
+            _reportInProgress.Add(pid);
+        }
+        try
+        {
+            bool killed = KillTree(pid);
+            if (!killed) { Log("ERROR: could not kill '" + name + "' pid=" + pid); return; }
+            Log("conflict: victim='" + name + "' (pid=" + pid + ")");
+            LogStat(name);
+            ShowWarningAsync(name);
+        }
+        finally { lock (_reportInProgress) { _reportInProgress.Remove(pid); } }
+    }
+
+    private static bool KillTree(int pid)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo("taskkill.exe", "/F /T /PID " + pid)
+            {
+                CreateNoWindow = true, UseShellExecute = false,
+                RedirectStandardOutput = true, RedirectStandardError = true
+            };
+            using (var p = Process.Start(psi))
+            {
+                p.WaitForExit(5000);
+                return p.HasExited && p.ExitCode == 0;
+            }
+        }
+        catch { return false; }
+    }
+
+    private static void ShowWarningAsync(string victimName)
+    {
+        var t = new Thread(() =>
         {
             try
             {
-                MessageBox.Show(text, "AppArbiter",
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                string msg = "Обнаружен конфликт рабочей и личной сети." + Environment.NewLine + Environment.NewLine
+                    + "Закрыто: " + victimName + Environment.NewLine + Environment.NewLine
+                    + "Если конфликт повторится — перезапустите рабочий клиент.";
+                MessageBox.Show(msg, "AppArbiter", MessageBoxButtons.OK, MessageBoxIcon.Warning,
+                    MessageBoxDefaultButton.Button1, (MessageBoxOptions)0x40000);
             }
             catch { }
         });
@@ -287,329 +552,171 @@ public static class ProcessGuard
         t.IsBackground = true;
         t.Start();
     }
-
-    private static void CheckInitialState()
-    {
-        List<Tuple<Process, int>> running = new List<Tuple<Process, int>>();
-        foreach (var n in Group1)
-            foreach (var p in Process.GetProcessesByName(n))
-                running.Add(Tuple.Create(p, 1));
-        foreach (var n in Group2)
-            foreach (var p in Process.GetProcessesByName(n))
-                running.Add(Tuple.Create(p, 2));
-
-        bool has1 = false, has2 = false;
-        foreach (var r in running) { if (r.Item2 == 1) has1 = true; else has2 = true; }
-        if (!(has1 && has2)) return;
-
-        Tuple<Process, int> youngest = running[0];
-        DateTime youngestTime = DateTime.MinValue;
-        foreach (var r in running)
-        {
-            try
-            {
-                DateTime t = r.Item1.StartTime;
-                if (t > youngestTime) { youngestTime = t; youngest = r; }
-            }
-            catch { }
-        }
-
-        Logger.Write("initial conflict: killing '" + youngest.Item1.ProcessName +
-                     "' (pid=" + youngest.Item1.Id + ")");
-        KillTree(youngest.Item1.Id);
-    }
 }
 
 public static class ServiceManager
 {
     private class Rule
     {
-        public string   App;
-        public string   Service;
-        public bool     WasRunning;
-        public bool     ServiceMissing;
-        public DateTime NextRetryAt;
-        public DateTime AppStoppedAt;
-        public DateTime AppStartedAt;
+        public string AppName;
+        public string ServiceName;
+        public bool WasRunning;
+        public DateTime LastChangeTime;
+        public bool PendingStop;
+        public bool PendingStart;
     }
 
-    private enum SvcState
+    private static List<Rule> _rules = new List<Rule>();
+    private static int _graceSec;
+    private static int _stopDelaySec;
+    private static int _appStartSettleSec;
+    private static volatile bool _running;
+    private static readonly object _lock = new object();
+
+    public static void Start(string[] appNames, string[] serviceNames, int graceSec, int stopDelaySec, int appStartSettleSec)
     {
-        Running, Stopped,
-        StartPending, StopPending, ContinuePending,
-        Paused, PausedPending,
-        Missing, Error
+        _graceSec = graceSec;
+        _stopDelaySec = stopDelaySec;
+        _appStartSettleSec = appStartSettleSec;
+        _rules = new List<Rule>();
+        for (int i = 0; i < appNames.Length && i < serviceNames.Length; i++)
+        {
+            bool running = IsProcessRunning(appNames[i]);
+            _rules.Add(new Rule
+            {
+                AppName = appNames[i],
+                ServiceName = serviceNames[i],
+                WasRunning = running,
+                LastChangeTime = DateTime.MinValue,
+                PendingStop = false,
+                PendingStart = running
+            });
+            ProcessGuard.Log("service rule: " + appNames[i] + " -> " + serviceNames[i]
+                + " (initially " + (running ? "running" : "stopped") + ")");
+        }
+        _running = true;
+        var t = new Thread(PollLoop);
+        t.IsBackground = true;
+        t.Start();
+        ProcessGuard.Log("ServiceManager started (grace=" + graceSec + "s, stopDelay=" + stopDelaySec + "s, appStartSettle=" + appStartSettleSec + "s)");
     }
 
-    private static List<Rule> Rules;
-    private static Thread LoopThread;
-    private static volatile bool StopRequested;
+    public static void Stop() { _running = false; }
 
-    private const int PollIntervalMs = 1000;
-
-    private static int StopDelayMs    = 2000;
-    private static int AppStartSettle = 1000;
-    private static int StartupGraceMs = 10000;
-
-    private static readonly TimeSpan MissingServiceRetry = TimeSpan.FromMinutes(5);
-
-    public static void Start(string[] apps, string[] services,
-                             int graceSec, int stopDelaySec, int appStartSettleSec)
+    private static bool IsProcessRunning(string name)
     {
-        StartupGraceMs = graceSec          * 1000;
-        StopDelayMs    = stopDelaySec      * 1000;
-        AppStartSettle = appStartSettleSec * 1000;
-
-        Rules = new List<Rule>();
-        for (int i = 0; i < apps.Length && i < services.Length; i++)
-        {
-            Rule r = new Rule { App = apps[i], Service = services[i] };
-
-            SvcState st = GetServiceState(r.Service);
-            if (st == SvcState.Missing)
-            {
-                r.ServiceMissing = true;
-                r.NextRetryAt    = DateTime.Now + MissingServiceRetry;
-                Logger.Write("rule disabled: service '" + r.Service +
-                             "' is not installed (" + r.App + "->" + r.Service + ")");
-            }
-            else if (st == SvcState.Error)
-            {
-                Logger.Write("warning: service '" + r.Service +
-                             "' status query failed at startup (" + r.App + "->" + r.Service + ")");
-            }
-
-            Rules.Add(r);
-        }
-
-        foreach (var r in Rules)
-        {
-            bool appRunning = Process.GetProcessesByName(r.App).Length > 0;
-            r.WasRunning   = appRunning;
-            r.AppStartedAt = appRunning ? DateTime.Now      : DateTime.MaxValue;
-            r.AppStoppedAt = appRunning ? DateTime.MaxValue : DateTime.Now;
-
-            Logger.Write("initial: app='" + r.App + "' running=" + appRunning +
-                         (r.ServiceMissing ? ", service '" + r.Service + "' missing" : "") +
-                         ", service state left as-is (grace period)");
-        }
-
-        string rulesList = string.Join(", ", Rules.ConvertAll(r =>
-            r.App + "->" + r.Service + (r.ServiceMissing ? " [missing]" : "")).ToArray());
-
-        Logger.Write("service manager started (grace=" + graceSec + "s, stopDelay=" +
-                     stopDelaySec + "s, settle=" + appStartSettleSec + "s). Rules: " + rulesList);
-
-        StopRequested = false;
-        LoopThread = new Thread(Loop) { IsBackground = true };
-        LoopThread.Start();
+        try { return Process.GetProcessesByName(name).Length > 0; }
+        catch { return false; }
     }
 
-    public static void Stop()
+    private static void PollLoop()
     {
-        StopRequested = true;
-    }
-
-    private static SvcState GetServiceState(string serviceName)
-    {
-        try
+        while (_running)
         {
-            using (var sc = new ServiceController(serviceName))
-            {
-                switch (sc.Status)
-                {
-                    case ServiceControllerStatus.Running:         return SvcState.Running;
-                    case ServiceControllerStatus.Stopped:         return SvcState.Stopped;
-                    case ServiceControllerStatus.StartPending:    return SvcState.StartPending;
-                    case ServiceControllerStatus.StopPending:     return SvcState.StopPending;
-                    case ServiceControllerStatus.ContinuePending: return SvcState.ContinuePending;
-                    case ServiceControllerStatus.Paused:          return SvcState.Paused;
-                    case ServiceControllerStatus.PausePending:    return SvcState.PausedPending;
-                }
-                return SvcState.Error;
-            }
-        }
-        catch (InvalidOperationException ex)
-        {
-            string msg = ex.Message ?? "";
-            if (msg.IndexOf("was not found", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                msg.IndexOf("not found",     StringComparison.OrdinalIgnoreCase) >= 0 ||
-                msg.IndexOf("не найдена",    StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                return SvcState.Missing;
-            }
-            return SvcState.Error;
-        }
-        catch
-        {
-            return SvcState.Error;
-        }
-    }
-
-    private static void Loop()
-    {
-        DateTime startedAt = DateTime.Now;
-        bool graceLogged = false;
-
-        while (!StopRequested)
-        {
-            bool inGrace = (DateTime.Now - startedAt).TotalMilliseconds < StartupGraceMs;
-
-            if (!inGrace && !graceLogged)
-            {
-                Logger.Write("startup grace period ended, entering normal operation");
-                graceLogged = true;
-            }
-
             try
             {
-                foreach (var r in Rules)
+                lock (_lock)
                 {
-                    // Служба помечена как отсутствующая — периодически перепроверяем
-                    if (r.ServiceMissing)
+                    foreach (var rule in _rules)
                     {
-                        if (DateTime.Now < r.NextRetryAt) continue;
-
-                        SvcState stRetry = GetServiceState(r.Service);
-                        if (stRetry == SvcState.Missing)
+                        bool isRunning = IsProcessRunning(rule.AppName);
+                        if (isRunning != rule.WasRunning)
                         {
-                            r.NextRetryAt = DateTime.Now + MissingServiceRetry;
-                            continue;
-                        }
-
-                        Logger.Write("service '" + r.Service + "' became available — rule re-enabled (" +
-                                     r.App + "->" + r.Service + ")");
-                        r.ServiceMissing = false;
-                    }
-
-                    bool running = Process.GetProcessesByName(r.App).Length > 0;
-
-                    if (running && !r.WasRunning)
-                    {
-                        r.WasRunning   = true;
-                        r.AppStartedAt = DateTime.Now;
-                        r.AppStoppedAt = DateTime.MaxValue;
-                        Logger.Write("app '" + r.App + "' detected as started");
-                    }
-                    else if (!running && r.WasRunning)
-                    {
-                        r.WasRunning   = false;
-                        r.AppStoppedAt = DateTime.Now;
-                        r.AppStartedAt = DateTime.MaxValue;
-                        Logger.Write("app '" + r.App + "' detected as stopped");
-                    }
-
-                    if (inGrace) continue;
-
-                    if (running)
-                    {
-                        if ((DateTime.Now - r.AppStartedAt).TotalMilliseconds >= AppStartSettle)
-                        {
-                            SvcState st = GetServiceState(r.Service);
-
-                            if (st == SvcState.Missing)
+                            rule.WasRunning = isRunning;
+                            rule.LastChangeTime = DateTime.Now;
+                            if (isRunning)
                             {
-                                Logger.Write("service '" + r.Service + "' disappeared — rule disabled");
-                                r.ServiceMissing = true;
-                                r.NextRetryAt    = DateTime.Now + MissingServiceRetry;
-                                continue;
+                                rule.PendingStart = true;
+                                rule.PendingStop = false;
+                                ProcessGuard.Log("service: " + rule.AppName + " started, will start " + rule.ServiceName + " in " + _appStartSettleSec + "s");
                             }
-
-                            if (st != SvcState.Running &&
-                                st != SvcState.StartPending &&
-                                st != SvcState.ContinuePending)
+                            else
                             {
-                                StartService(r.Service);
+                                rule.PendingStop = true;
+                                rule.PendingStart = false;
+                                ProcessGuard.Log("service: " + rule.AppName + " exited, will stop " + rule.ServiceName + " in " + _stopDelaySec + "s");
                             }
                         }
-                    }
-                    else
-                    {
-                        if ((DateTime.Now - r.AppStoppedAt).TotalMilliseconds >= StopDelayMs)
+                        if (rule.PendingStart && (DateTime.Now - rule.LastChangeTime).TotalSeconds >= _appStartSettleSec)
                         {
-                            SvcState st = GetServiceState(r.Service);
-
-                            if (st == SvcState.Missing)
+                            rule.PendingStart = false;
+                            ControlService(rule.ServiceName, true);
+                        }
+                        if (rule.PendingStop && (DateTime.Now - rule.LastChangeTime).TotalSeconds >= _stopDelaySec)
+                        {
+                            rule.PendingStop = false;
+                            if (_graceSec > 0)
                             {
-                                Logger.Write("service '" + r.Service + "' disappeared — rule disabled");
-                                r.ServiceMissing = true;
-                                r.NextRetryAt    = DateTime.Now + MissingServiceRetry;
-                                continue;
+                                ProcessGuard.Log("service: grace period " + _graceSec + "s before stopping " + rule.ServiceName);
+                                Thread.Sleep(_graceSec * 1000);
+                                if (IsProcessRunning(rule.AppName))
+                                {
+                                    ProcessGuard.Log("service: " + rule.AppName + " restarted during grace, cancelling stop of " + rule.ServiceName);
+                                    rule.WasRunning = true;
+                                    rule.PendingStart = true;
+                                    rule.LastChangeTime = DateTime.Now;
+                                    continue;
+                                }
                             }
-
-                            if (st == SvcState.Running)
-                                StopService(r.Service, "app closed");
+                            ControlService(rule.ServiceName, false);
                         }
                     }
                 }
             }
-            catch (Exception ex)
-            {
-                Logger.Write("service loop error: " + ex.Message);
-            }
-
-            Thread.Sleep(PollIntervalMs);
+            catch (Exception ex) { ProcessGuard.Log("ERROR in ServiceManager: " + ex.Message); }
+            Thread.Sleep(1000);
         }
     }
 
-    private static void StartService(string serviceName)
+    private static void ControlService(string serviceName, bool start)
     {
         try
         {
             using (var sc = new ServiceController(serviceName))
             {
-                sc.Start();
-                Logger.Write("service '" + serviceName + "' start requested (app running)");
+                if (start)
+                {
+                    if (sc.Status == ServiceControllerStatus.Running || sc.Status == ServiceControllerStatus.StartPending)
+                    {
+                        ProcessGuard.Log("service: " + serviceName + " already running");
+                        return;
+                    }
+                    sc.Start();
+                    sc.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(15));
+                    ProcessGuard.Log("service: " + serviceName + " started");
+                }
+                else
+                {
+                    if (sc.Status == ServiceControllerStatus.Stopped || sc.Status == ServiceControllerStatus.StopPending)
+                    {
+                        ProcessGuard.Log("service: " + serviceName + " already stopped");
+                        return;
+                    }
+                    sc.Stop();
+                    sc.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(15));
+                    ProcessGuard.Log("service: " + serviceName + " stopped");
+                }
             }
         }
         catch (Exception ex)
         {
-            Logger.Write("service start failed for '" + serviceName + "': " + ex.Message);
-        }
-    }
-
-    public static void StopService(string serviceName, string reason)
-    {
-        try
-        {
-            using (var sc = new ServiceController(serviceName))
-            {
-                sc.Stop();
-                try { sc.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(15)); }
-                catch { }
-                Logger.Write("service '" + serviceName + "' stop requested (" + reason + ")");
-            }
-        }
-        catch (Exception ex)
-        {
-            Logger.Write("service stop failed for '" + serviceName + "': " + ex.Message);
+            ProcessGuard.Log("ERROR: service " + serviceName + " " + (start ? "start" : "stop") + " failed: " + ex.Message);
         }
     }
 }
-'@
+'@ -ReferencedAssemblies @('System.Management', 'System.Windows.Forms', 'System.ServiceProcess')
 
-Add-Type -TypeDefinition $csharp -ReferencedAssemblies @(
-    'System.Management',
-    'System.Windows.Forms',
-    'System.ServiceProcess'
-)
+foreach ($m in $cfg.Logs) { [ProcessGuard]::Log($m) }
 
-[Logger]::LogPath   = $LogFile
-[Logger]::StatsPath = $StatsFile
-if ($ConfigLoadError) { [Logger]::Write($ConfigLoadError) }
-[Logger]::Write("AppArbiter v$AppVersion started. config: StartupGraceSec=" + $ConfigGraceSec)
+[ProcessGuard]::Start([string[]]$cfg.WorkNames, [string[]]$cfg.PersonalNames, [string[]]$cfg.MatcherSpecs, [string[]]$cfg.LearnedSpecs, $PendingPath, $LearnedPath)
+[ServiceManager]::Start([string[]]$cfg.ServiceApps, [string[]]$cfg.ServiceNames, $ConfigGraceSec, 2, 1)
 
-[ProcessGuard]::Start($Group1, $Group2)
-
-$appNames     = @($ServiceRules | ForEach-Object { $_.App })
-$serviceNames = @($ServiceRules | ForEach-Object { $_.Service })
-[ServiceManager]::Start($appNames, $serviceNames, $ConfigGraceSec, 2, 1)
+[ProcessGuard]::Log("AppArbiter $AppVersion started (event-driven; active: $($cfg.ActiveLabels -join ', '); services: $($cfg.ServiceNames -join ', '))")
 
 try {
     while ($true) { Start-Sleep -Seconds 60 }
-}
-finally {
-    [ProcessGuard]::Stop()
+} finally {
     [ServiceManager]::Stop()
     $mutex.ReleaseMutex()
+    $mutex.Dispose()
 }

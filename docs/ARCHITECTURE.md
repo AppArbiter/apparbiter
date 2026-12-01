@@ -31,6 +31,7 @@ C:\Tools\AppArbiter\
 ├── Install-AppArbiter.ps1   ← установщик задачи (от админа)
 ├── TrayIcon.ps1             ← иконка в трее + меню
 ├── Install-Tray.ps1         ← автозапуск трея через ярлык в Startup
+├── clients.catalog.json     ← read-only каталог клиентов (процессы/ядра/службы)
 └── README.md                ← пользовательская документация
 ```
 
@@ -40,7 +41,9 @@ C:\ProgramData\AppArbiter\
 ├── monitor.log       ← лог (UTF-8 BOM, ротация при 1 MB → monitor-<stamp>.log)
 ├── stats.log         ← статистика срабатываний (append-only)
 ├── tray.log          ← ошибки трея (UTF-8 BOM, не ротируется)
-└── config.json       ← настройки (StartupGraceSec)
+├── config.json       ← настройки: активные клиенты, группы, grace, learnedRules
+├── learned-rules.txt ← кэш обученных правил для монитора (action/clientId/group/name/path/parent)
+└── pending-decision.json ← вопрос по неоднозначному ядру (монитор пишет, трей отвечает)
 ```
 
 **Задача Планировщика:** `AppArbiterMonitor`
@@ -64,11 +67,11 @@ C:\ProgramData\AppArbiter\
 │   → MessageBox + лог + статистика           │
 ├─────────────────────────────────────────────┤
 │  ServiceManager (C#, polling 1s)            │
-│   → наблюдение Happ/ngateclient/FlClashX    │
+│   → наблюдение GUI активных клиентов        │
 │   → ServiceController.Start() / .Stop()     │
 │   → обработка отсутствующих служб           │
 ├─────────────────────────────────────────────┤
-│  Logger (C#, thread-safe)                   │
+│  ProcessGuard.Log (C#, thread-safe)         │
 │   → monitor.log (UTF-8 BOM)                 │
 │   → stats.log (append-only)                 │
 └─────────────────────────────────────────────┘
@@ -76,7 +79,9 @@ C:\ProgramData\AppArbiter\
 
 ### 3.2. `ProcessGuard` — проверка конфликтов
 
-- Подписка на `Win32_ProcessStartTrace` через `ManagementEventWatcher` по всем именам из `$Group1` и `$Group2`.
+- Подписка на `Win32_ProcessStartTrace` через `ManagementEventWatcher` по именам процессов **активных** клиентов (рабочая + личная группы из конфигурации).
+- **Атрибуция личного процесса** — не по одному имени, а матчером `name + pathContains + parentName + cmdlineContains` (каталог клиентов). Общие ядра (`xray`, `sing-box`, `mihomo`, `openvpn`) различаются по пути/родителю. Признаки берутся из `Win32_Process` только при совпадении имени.
+- **Неоднозначное ядро** (имя активного личного клиента, но ни один матчер не подошёл и нет обученного правила): kill-first — `taskkill /F /T`, запись `conflict` в лог/статистику и `pending-decision.json`; трей спрашивает «мониторить клиента / не реагировать на чужой exe», ответ сохраняется в `config.json.learnedRules` и `learned-rules.txt`. Обученные правила монитор перечитывает из `learned-rules.txt` на каждом событии.
 - **Обработчик срабатывает в потоке WMI** (не в основном цикле PowerShell) — реакция < 5 мс.
 - При старте процесса:
   - определяет его группу;
@@ -88,7 +93,7 @@ C:\ProgramData\AppArbiter\
 
 ### 3.3. `ServiceManager` — синхронизация служб
 
-**Таблица `$ServiceRules`** — независимые пары «приложение → служба»:
+**Пары «приложение → служба»** берутся из каталога клиентов для активных клиентов (поле `service`); логика синхронизации прежняя. Пример дефолтных пар:
 ```powershell
 @{ App = 'Happ';        Service = 'HappService' }
 @{ App = 'ngateclient'; Service = 'ngatetunservice' }
@@ -99,7 +104,7 @@ C:\ProgramData\AppArbiter\
 - Каждое правило проверяет свой `App` через `Process.GetProcessesByName`.
 - **Переход «запустилось»** (`WasRunning=false → true`) → через `AppStartSettle` (1 сек) проверяет состояние службы и при необходимости вызывает `ServiceController.Start()`.
 - **Переход «остановилось»** (`WasRunning=true → false`) → через `StopDelay` (2 сек) при необходимости вызывает `ServiceController.Stop()` с `WaitForStatus`.
-- Внутри одной группы (`$Group2`) приложения независимы: `Happ` тянет только `HappService`, `FlClashX` — только `FlClashHelperService`.
+- Внутри личной группы приложения независимы: `Happ` тянет только `HappService`, `FlClashX` — только `FlClashHelperService`.
 - **Grace period** (`StartupGraceSec` из config.json, default 10): первые N секунд после старта монитора службы не трогаются (только наблюдение) — защита от сброса Wi-Fi при рестарте.
 - **Отсутствующие службы** (v1.2): если `ServiceController.Status` бросает `InvalidOperationException` «not found / не найдена», правило помечается `ServiceMissing`, пишется одна строка в лог, дальнейшие проверки пропускаются. Раз в **5 минут** — перепроверка, если служба появилась — правило реактивируется.
 
@@ -119,15 +124,30 @@ C:\ProgramData\AppArbiter\
 
 ### 3.5. Конфигурация
 
-`C:\ProgramData\AppArbiter\config.json`:
+Два слоя: read-only каталог `clients.catalog.json` (в установочной папке) + пользовательский `C:\ProgramData\AppArbiter\config.json`. Монитор при старте объединяет их (`Resolve-AppConfig`): активные клиенты → группы → имена процессов/матчеры/службы.
+
+`config.json` (схема v1):
 ```json
 {
-  "StartupGraceSec": 10
+  "schemaVersion": 1,
+  "startupGraceSec": 10,
+  "activeClients": ["ngate", "iva", "onyx", "citrix", "happ", "flclash"],
+  "groups": [
+    { "id": "work", "label": "Рабочие", "members": ["ngate", "iva", "onyx", "citrix"] },
+    { "id": "personal", "label": "Личные", "members": ["happ", "flclash"] }
+  ],
+  "clientOverrides": {},
+  "learnedRules": []
 }
 ```
-- Читается монитором при старте.
-- Редактируется из трея (**ПКМ → Настройки → Grace period**).
+- `activeClients` — только эти клиенты наблюдаются (WQL-подписка и службы). Неактивные не трогаются.
+- `groups` — ровно 2 (`work`/`personal`); членство переопределяет `defaultGroup` каталога.
+- `clientOverrides.<id>` — правка `match`/`service`/`label` без изменения каталога.
+- `learnedRules` — обученные правила разрешения неоднозначных ядер (`action: monitor|ignore`, сигнатура `name`+`pathContains`+`parentName`).
+- Обратная совместимость: старый `config.json` только с `StartupGraceSec` → дефолтный набор (v1.3 + Citrix) и дефолтные группы.
+- Grace редактируется из трея (**ПКМ → Настройки → Grace period**); трей сохраняет полный конфиг, не затирая остальные поля.
 - Установщик выдаёт группе `Users` право `Modify` на папку, чтобы трей (без админ-прав) мог писать.
+- Нормативное поведение — `openspec/specs/client-configuration/`, `process-conflict-guard/`, `service-sync/`.
 
 ---
 
@@ -272,29 +292,26 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force
 
 ## 6. Конфигурация
 
-### 6.1. Группы и службы (в `AppArbiter.ps1`)
+### 6.1. Группы и службы (каталог + config.json)
 
-```powershell
-$Group1 = @('IVA Connect', 'ngateclient', 'Onyx')
-$Group2 = @('Happ', 'xray', 'FlClashX', 'FlClashCore')
-
-$ServiceRules = @(
-    @{ App = 'Happ';        Service = 'HappService' },
-    @{ App = 'ngateclient'; Service = 'ngatetunservice' },
-    @{ App = 'FlClashX';    Service = 'FlClashHelperService' }
-)
-```
+Группы и службы больше не зашиты в скрипт. Источник — `clients.catalog.json` (каталог клиентов: `id`, `label`, `defaultGroup`, `match[]`, `service`) и `config.json` (`activeClients`, `groups`, `clientOverrides`). Дефолтный набор: work = NGate, IVA Connect, Onyx, Citrix; personal = Happ, FlClash.
 
 **Правила:**
-- В группах — **имена процессов без `.exe`** (то, что показывает `Get-Process`).
-- Службы **не должны** дублироваться в `$Group1/$Group2` — они управляются только через `ServiceManager`.
+- Матчеры — **имена процессов без `.exe`** плюс необязательные `pathContains`/`parentName`/`cmdlineContains` для общих ядер.
+- Службы управляются только через `ServiceManager` (пары из каталога для активных клиентов), не дублируются в группах.
 - Внутри одной группы программы могут работать параллельно. Ограничение — только между группами.
+- Наблюдаются только активные клиенты (`activeClients`); неактивные не попадают ни в подписку, ни в цикл служб.
 
 ### 6.2. `config.json`
 
-| Ключ | Тип | Диапазон | Default | Описание |
-|---|---|---|---|---|
-| `StartupGraceSec` | int | 0–600 | 10 | Пауза после старта монитора, в течение которой службы не трогаются |
+| Ключ | Тип | Default | Описание |
+|---|---|---|---|
+| `schemaVersion` | int | 1 | Версия схемы конфига |
+| `startupGraceSec` (legacy `StartupGraceSec`) | int 0–600 | 10 | Пауза после старта монитора, службы не трогаются |
+| `activeClients` | string[] | v1.3-набор + Citrix | Наблюдаемые клиенты (id из каталога) |
+| `groups` | object[] | work/personal | Ровно 2 группы; `members` ⊆ `activeClients` |
+| `clientOverrides` | object | {} | Правка `match`/`service`/`label` клиента |
+| `learnedRules` | object[] | [] | Обученные правила неоднозначных ядер |
 
 Редактируется через трей (ПКМ → Настройки → Grace period) или вручную (ПКМ → Настройки → Открыть config.json).
 
@@ -384,8 +401,8 @@ $ServiceRules = @(
 
 ## 9. Что можно улучшить (бэклог)
 
-### 9.1. Универсальная конфигурация через JSON
-Текущая структура `$Group1`, `$Group2`, `$ServiceRules` жёстко задана в скрипте. Планируемое расширение:
+### 9.1. Универсальная конфигурация через JSON — частично реализовано в 1.4
+Базовая JSON-конфигурация реализована в 1.4: каталог клиентов + `config.json` (`activeClients`, 2 группы, `clientOverrides`, `learnedRules`), выбор клиентов при установке. Оставшееся ниже — задел на будущее (N групп, профили):
 
 ```json
 {
@@ -493,11 +510,26 @@ $ServiceRules = @(
 - [ ] `monitor.log` читается без `-Encoding`, русский текст (если попадёт) — не кракозябры.
 - [ ] Ротация при >1 MB.
 
+### 11.7. Конфигурация клиентов (1.4)
+- [ ] Дефолтный набор: NGate + Happ → конфликт, Happ убит; Citrix в рабочей группе.
+- [ ] Неактивный клиент (убрать `happ` из `activeClients`) → его процессы не наблюдаются и не убиваются.
+- [ ] Общий `xray`: ядро Happ (parent=Happ) атрибутируется как личное и убивается при конфликте без вопроса; чужой `xray` из другой папки → kill-first + вопрос в трее.
+- [ ] Ответ «мониторить» → правило в `learnedRules`, повторного вопроса для той же сигнатуры нет; ответ «не реагировать» → чужой exe больше не убивается.
+- [ ] Перенос клиента в другую группу (`groups`) меняет сторону конфликта.
+- [ ] `clientOverrides` меняет имя процесса/службы без правки каталога.
+- [ ] Старый `config.json` только с `StartupGraceSec` → дефолтный набор, без ошибок.
+- [ ] Смена grace в трее не затирает `activeClients`/`groups`/`learnedRules`.
+
+### 11.8. Неоднозначные ядра / обучение (1.4)
+- [ ] Без трея: kill-first применяется, вопрос ждёт в `pending-decision.json` до запуска трея.
+- [ ] Несколько неоднозначных событий → вопросы по одному (очередь).
+- [ ] Процесс умер к моменту ответа → правило всё равно сохраняется.
+
 ---
 
 ## 12. Контакты и передача
 
-**Текущий статус:** стабильная версия 1.3, эксплуатируется.
+**Текущий статус:** версия 1.4 (конфигурируемые клиенты, обучение неоднозначных ядер); 1.3 эксплуатировалась.
 **Что передаётся:**
 - 4 скрипта `.ps1` + README.md, USER_INSTRUCTIONS.md, CHANGELOG.md, AGENTS.md.
 - Этот документ — карта архитектуры, решений и бэклога.
@@ -505,7 +537,7 @@ $ServiceRules = @(
 - План развития — раздел 9.
 
 **Точки для дальнейшей разработки:**
-1. Универсальная JSON-конфигурация (9.1) + GUI-редактор (9.2) — основа для масштабирования.
+1. GUI-редактор конфигурации (9.2) и N групп/профили (9.1) — масштабирование поверх готовой JSON-конфигурации 1.4.
 2. Режим «Router VPN Guard» (9.3) — новая функциональность.
 3. Компиляция в `.exe` (9.4) — оптимизация ресурсов, если понадобится на терминальных серверах.
 
