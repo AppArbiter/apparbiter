@@ -187,7 +187,7 @@ function Select-Clients($clients, [string]$title, [string[]]$preselect, [bool]$u
     return ,$c
 }
 
-# Двухшаговый интерактивный выбор (item 3)
+# Трёхшаговый интерактивный выбор (item 3): VPN-клиенты, рабочая группа, ярлыки-лаунчеры
 function Resolve-InteractiveSelection($cat, [bool]$useGui) {
     $personalClients = @($cat | Where-Object { $_.defaultGroup -ne 'work' })
     $workClients = @($cat | Where-Object { $_.defaultGroup -eq 'work' })
