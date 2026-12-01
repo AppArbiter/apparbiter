@@ -1,4 +1,4 @@
-﻿# AppArbiter 1.4
+﻿# AppArbiter 1.5
 
 Монитор, который не даёт одновременно работать программам из двух групп. Плюс автоматическое управление связанными службами Windows, иконка в трее и статистика срабатываний.
 
@@ -7,17 +7,24 @@
 
 Набор клиентов и их распределение по группам задаются в `config.json` (каталог — `clients.catalog.json`). По умолчанию — набор выше.
 
+Короткое руководство: [docs/QUICKSTART.md](docs/QUICKSTART.md). Единый установщик: `AppArbiterSetup.ps1`.
+
 Связанные службы:
 - `Happ.exe` → `HappService`
 - `ngateclient.exe` → `ngatetunservice`
 - `FlClashX.exe` → `FlClashHelperService`
+
+## Что нового в 1.5
+
+- Единый установщик `AppArbiterSetup.ps1`: Install / Uninstall / Update / Status / Configure, интерактивное меню и тихий режим (`-Action Install -Clients default -Silent`).
+- Установка с выбором клиентов в два шага: VPN-клиенты (личная группа), затем рабочая группа (по умолчанию все; можно отдельные или ничего).
+- Короткое руководство `docs/QUICKSTART.md`. `Install-AppArbiter.ps1` / `Install-Tray.ps1` сохранены как обёртки.
 
 ## Что нового в 1.4
 
 - Отслеживаемые клиенты конфигурируются: `config.json` (`activeClients`, группы `work`/`personal`, `clientOverrides`) + каталог `clients.catalog.json` (39 клиентов). Наблюдаются только активные клиенты.
 - Общие ядра VPN (`xray`, `sing-box`, `mihomo`, `openvpn`) различаются по пути/родителю, а не только по имени. Неопознанный процесс сначала убивается, затем трей спрашивает «мониторить клиента / не реагировать на чужой exe»; выбор запоминается (`learnedRules`).
 - Citrix добавлен в рабочую группу.
-- Единый установщик и короткое руководство (`docs/QUICKSTART.md`) — в следующем релизе.
 
 ## Что нового в 1.3
 
@@ -37,9 +44,10 @@
 | Файл | Назначение |
 |---|---|
 | `AppArbiter.ps1` | Основной монитор |
-| `Install-AppArbiter.ps1` | Установка/переустановка задачи в Планировщике |
+| `AppArbiterSetup.ps1` | Единый установщик (Install/Uninstall/Update/Status/Configure) |
+| `Install-AppArbiter.ps1` | Обёртка над Setup: установка монитора |
 | `TrayIcon.ps1` | Иконка в трее + меню управления |
-| `Install-Tray.ps1` | Автозапуск трея при входе |
+| `Install-Tray.ps1` | Обёртка над Setup: автозапуск трея |
 | `README.md` | Этот файл |
 
 Все файлы должны лежать в `C:\Tools\AppArbiter\`.
@@ -49,6 +57,8 @@
 Windows 10/11, PowerShell 5.1, права администратора для установки.
 
 ## Установка
+
+Рекомендуется единый установщик (от администратора): `.\AppArbiterSetup.ps1` → меню **Install** (выбор клиентов в два шага). Тихо: `.\AppArbiterSetup.ps1 -Action Install -Clients default -Silent`. Ниже — раздельный способ.
 
 1. Скопируйте все файлы в `C:\Tools\AppArbiter\`. Сохраняйте `.ps1` как **UTF-8 with BOM**.
 
@@ -75,7 +85,7 @@ Windows 10/11, PowerShell 5.1, права администратора для у
 
 Меню (ПКМ):
 
-- Заголовок **AppArbiter 1.4** (полужирный) и текущий статус
+- Заголовок **AppArbiter 1.5** (полужирный) и текущий статус
 - Показать лог / Открыть папку / Очистить лог
 - **Очистить статистику**
 - **Настройки** (подменю: grace period и «Открыть config.json»)

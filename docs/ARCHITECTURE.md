@@ -1,6 +1,6 @@
 # AppArbiter — техническое описание для передачи в разработку
 
-**Версия:** 1.3
+**Версия:** 1.5
 **Платформа:** Windows 10/11
 **Стек:** PowerShell 5.1 + C# (inline через `Add-Type`)
 
@@ -30,8 +30,10 @@ C:\Tools\AppArbiter\
 ├── AppArbiter.ps1           ← основной монитор (запускается задачей Планировщика)
 ├── Install-AppArbiter.ps1   ← установщик задачи (от админа)
 ├── TrayIcon.ps1             ← иконка в трее + меню
-├── Install-Tray.ps1         ← автозапуск трея через ярлык в Startup
+├── Install-Tray.ps1         ← обёртка: автозапуск трея через ярлык в Startup
+├── AppArbiterSetup.ps1      ← единый установщик (Install/Uninstall/Update/Status/Configure)
 ├── clients.catalog.json     ← read-only каталог клиентов (процессы/ядра/службы)
+├── docs/QUICKSTART.md       ← короткое руководство
 └── README.md                ← пользовательская документация
 ```
 
@@ -219,6 +221,10 @@ AppArbiter 1.3                     [заголовок, bold, disabled]
 
 ## 5. Установка и обновление
 
+### 5.0. Единый установщик `AppArbiterSetup.ps1`
+
+Рекомендуемая точка входа (от администратора): `.\AppArbiterSetup.ps1` — меню Install/Update/Configure/Status/Uninstall. Тихо: `.\AppArbiterSetup.ps1 -Action Install -Clients default -Silent`. Install ведёт выбор клиентов в два шага (VPN-клиенты, затем рабочая группа) и пишет `config.json`. `Install-AppArbiter.ps1`/`Install-Tray.ps1` — обёртки над Setup. Коротко: `docs/QUICKSTART.md`.
+
 ### 5.1. Установка с нуля
 
 ```powershell
@@ -238,7 +244,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File C:\Tools
 2. Выдаёт группе `Users` право `Modify` на папку (для config.json и stats.log).
 3. Останавливает прежнюю задачу `AppArbiterMonitor`.
 4. Убивает прежние процессы `powershell.exe` с `*AppArbiter.ps1*` в `CommandLine`.
-5. Копирует `AppArbiter.ps1` в `C:\ProgramData\AppArbiter\`.
+5. Копирует `AppArbiter.ps1`, `TrayIcon.ps1`, `clients.catalog.json` в `C:\ProgramData\AppArbiter\`.
 6. Регистрирует задачу `AppArbiterMonitor`:
    - `-Execute 'powershell.exe'`
    - `-Argument '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "..."`
@@ -525,11 +531,19 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force
 - [ ] Несколько неоднозначных событий → вопросы по одному (очередь).
 - [ ] Процесс умер к моменту ответа → правило всё равно сохраняется.
 
+### 11.9. Единый установщик (1.5)
+- [ ] `AppArbiterSetup.ps1` без параметров → меню; Install от админа, выбор в два шага.
+- [ ] Шаг 2 по умолчанию все рабочие; «ничего» → установка проходит, пустой набор.
+- [ ] `-Action Install -Clients default -Silent` → без вопросов, дефолтный набор в config.json.
+- [ ] Uninstall → задача/ярлык/процессы удалены; опция сохраняет конфиг/логи.
+- [ ] Update → файлы обновлены, config.json сохранён, монитор перезапущен.
+- [ ] Status → задача, процессы, службы активных клиентов.
+
 ---
 
 ## 12. Контакты и передача
 
-**Текущий статус:** версия 1.4 (конфигурируемые клиенты, обучение неоднозначных ядер); 1.3 эксплуатировалась.
+**Текущий статус:** версия 1.5 (единый установщик, выбор клиентов при установке, QUICKSTART); 1.4 — конфигурируемые клиенты и обучение неоднозначных ядер.
 **Что передаётся:**
 - 4 скрипта `.ps1` + README.md, USER_INSTRUCTIONS.md, CHANGELOG.md, AGENTS.md.
 - Этот документ — карта архитектуры, решений и бэклога.

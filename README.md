@@ -4,12 +4,15 @@ Windows-утилита, которая не даёт одновременно р
 
 Реакция на конфликт — по WMI-событию старта процесса (< 5 мс): новый процесс из противоположной группы убивается через `taskkill /F /T`, пользователю показывается предупреждение, событие пишется в лог и статистику. Параллельно монитор синхронизирует связанные службы Windows (`ServiceController`), а трей показывает состояние и даёт меню управления.
 
-**Текущая версия:** 1.4
+**Текущая версия:** 1.5
 **Платформа:** Windows 10/11, PowerShell 5.1 (несовместимо с PS7 из-за `System.Management`)
-**Состав:** `AppArbiter.ps1`, `Install-AppArbiter.ps1`, `TrayIcon.ps1`, `Install-Tray.ps1`, `clients.catalog.json`, `README.md`, `USER_INSTRUCTIONS.md`, `CHANGELOG.md`
+**Состав:** `AppArbiter.ps1`, `AppArbiterSetup.ps1`, `Install-AppArbiter.ps1`, `TrayIcon.ps1`, `Install-Tray.ps1`, `clients.catalog.json`, `README.md`, `USER_INSTRUCTIONS.md`, `CHANGELOG.md`
+
+**Быстрый старт:** `AppArbiterSetup.ps1` (меню: Install/Update/Configure/Status/Uninstall) — см. [docs/QUICKSTART.md](docs/QUICKSTART.md).
 
 ## Документация
 
+- [docs/QUICKSTART.md](docs/QUICKSTART.md) — короткое руководство (установка/запуск/настройка/удаление).
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — архитектура, ключевые решения, известные ограничения, бэклог, regression checklist.
 - [CHANGELOG.md](CHANGELOG.md) — история версий.
 - [USER_INSTRUCTIONS.md](USER_INSTRUCTIONS.md) — инструкция пользователю.

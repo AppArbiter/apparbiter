@@ -1,0 +1,503 @@
+﻿#Requires -Version 5.0
+<#
+    AppArbiterSetup.ps1 — единая точка входа (PowerShell 5.1, UTF-8 BOM).
+    Действия: Install / Uninstall / Update / Status / Configure.
+    Без параметров — интерактивное меню. Install/Uninstall/Update требуют админа.
+    Пример тихой установки: AppArbiterSetup.ps1 -Action Install -Clients default -Silent
+#>
+param(
+    [ValidateSet('', 'Install', 'Uninstall', 'Update', 'Status', 'Configure')]
+    [string]$Action = '',
+    [string]$Clients = '',
+    [switch]$Silent,
+    [switch]$Gui,
+    [switch]$TrayOnly,
+    [switch]$KeepData
+)
+
+$ErrorActionPreference = 'Stop'
+$AppVersion = '1.5'
+$AppName    = 'AppArbiter'
+$TaskName   = 'AppArbiterMonitor'
+$InstallDir = $PSScriptRoot
+$DataDir    = Join-Path $env:ProgramData 'AppArbiter'
+$CatalogSrc = Join-Path $InstallDir 'clients.catalog.json'
+$DefaultActive = @('ngate', 'iva', 'onyx', 'citrix', 'happ', 'flclash')
+$RuntimeFiles  = @('AppArbiter.ps1', 'TrayIcon.ps1', 'clients.catalog.json')
+
+# ---------- вывод ----------
+function Show-Title([string]$t) {
+    Write-Host ''
+    Write-Host ("=== {0} ===" -f $t) -ForegroundColor Cyan
+}
+function Show-Ok([string]$t)   { Write-Host ("  [ok] {0}" -f $t) -ForegroundColor Green }
+function Show-Warn([string]$t) { Write-Host ("  [!] {0}" -f $t) -ForegroundColor Yellow }
+function Show-Err([string]$t)  { Write-Host ("  [x] {0}" -f $t) -ForegroundColor Red }
+function Show-Info([string]$t) { Write-Host ("  {0}" -f $t) }
+
+# ---------- проверки ----------
+function Test-Admin {
+    $id = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+    $pr = New-Object System.Security.Principal.WindowsPrincipal($id)
+    return $pr.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+function Assert-Admin([string]$act) {
+    if (-not (Test-Admin)) {
+        throw "Действие '$act' требует запуска от администратора. Откройте PowerShell 'От имени администратора'."
+    }
+}
+
+# ---------- каталог и конфиг ----------
+function Get-Catalog {
+    if (-not (Test-Path $CatalogSrc)) { throw "Не найден каталог: $CatalogSrc" }
+    return (Get-Content $CatalogSrc -Raw -Encoding UTF8 | ConvertFrom-Json).clients
+}
+function Get-ExistingConfig {
+    $p = Join-Path $DataDir 'config.json'
+    if (Test-Path $p) {
+        try { return (Get-Content $p -Raw -Encoding UTF8 | ConvertFrom-Json) }
+        catch { Show-Warn "Не удалось прочитать текущий config.json: $($_.Exception.Message)" }
+    }
+    return $null
+}
+function Get-ClientGroup($cat, [string]$id) {
+    $c = $cat | Where-Object { $_.id -eq $id } | Select-Object -First 1
+    if ($null -eq $c) { return 'personal' }
+    if ($c.defaultGroup -eq 'work') { return 'work' }
+    return 'personal'
+}
+
+# Разбор -Clients в выбор: @{ active; work; personal }
+function Resolve-ClientParam([string]$spec, $cat) {
+    $ids = @()
+    if ($spec -eq 'default' -or $spec -eq '') { $ids = $DefaultActive }
+    elseif ($spec -eq 'all') { $ids = @($cat | ForEach-Object { $_.id }) }
+    else { $ids = @($spec -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
+    # только известные каталогу id
+    $known = @($cat | ForEach-Object { $_.id })
+    $ids = @($ids | Where-Object { $known -contains $_ } | Select-Object -Unique)
+    $work = @($ids | Where-Object { (Get-ClientGroup $cat $_) -eq 'work' })
+    $personal = @($ids | Where-Object { (Get-ClientGroup $cat $_) -eq 'personal' })
+    return @{ active = $ids; work = $work; personal = $personal }
+}
+
+# ---------- выбор клиентов: GUI (CheckedListBox) ----------
+function Select-ClientsGui($clients, [string]$title, [string[]]$preselect) {
+    try {
+        Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
+        Add-Type -AssemblyName System.Drawing -ErrorAction Stop
+    } catch { return $null }
+    $form = New-Object System.Windows.Forms.Form
+    $form.Text = $title
+    $form.StartPosition = 'CenterScreen'
+    $form.FormBorderStyle = 'FixedDialog'
+    $form.MaximizeBox = $false
+    $form.MinimizeBox = $false
+    $form.ClientSize = New-Object System.Drawing.Size(460, 420)
+    $list = New-Object System.Windows.Forms.CheckedListBox
+    $list.CheckOnClick = $true
+    $list.Location = New-Object System.Drawing.Point(12, 12)
+    $list.Size = New-Object System.Drawing.Size(436, 320)
+    foreach ($c in $clients) {
+        $label = "{0}  ({1})" -f $c.label, $c.id
+        if ($c.confidence -and $c.confidence -ne 'verified') { $label += "  [уточнить]" }
+        $idx = $list.Items.Add($label)
+        if ($preselect -contains $c.id) { $list.SetItemChecked($idx, $true) }
+    }
+    $ok = New-Object System.Windows.Forms.Button
+    $ok.Text = 'ОК'
+    $ok.DialogResult = [System.Windows.Forms.DialogResult]::OK
+    $ok.Location = New-Object System.Drawing.Point(280, 350)
+    $cancel = New-Object System.Windows.Forms.Button
+    $cancel.Text = 'Отмена'
+    $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
+    $cancel.Location = New-Object System.Drawing.Point(360, 350)
+    $hint = New-Object System.Windows.Forms.Label
+    $hint.Text = 'Отметьте клиентов для мониторинга'
+    $hint.Location = New-Object System.Drawing.Point(12, 355)
+    $hint.Size = New-Object System.Drawing.Size(260, 20)
+    $form.Controls.AddRange(@($list, $ok, $cancel, $hint))
+    $form.AcceptButton = $ok
+    $form.CancelButton = $cancel
+    $res = $form.ShowDialog()
+    if ($res -ne [System.Windows.Forms.DialogResult]::OK) { $form.Dispose(); return $null }
+    $picked = @()
+    for ($i = 0; $i -lt $list.Items.Count; $i++) {
+        if ($list.GetItemChecked($i)) { $picked += $clients[$i].id }
+    }
+    $form.Dispose()
+    return ,$picked
+}
+
+# ---------- выбор клиентов: консоль ----------
+function Select-ClientsConsole($clients, [string]$title, [string[]]$preselect) {
+    Show-Title $title
+    for ($i = 0; $i -lt $clients.Count; $i++) {
+        $mark = ' '
+        if ($preselect -contains $clients[$i].id) { $mark = 'x' }
+        $conf = ''
+        if ($clients[$i].confidence -and $clients[$i].confidence -ne 'verified') { $conf = ' [уточнить]' }
+        Show-Info ("[{0}] [{1}] {2} ({3}){4}" -f ($i + 1), $mark, $clients[$i].label, $clients[$i].id, $conf)
+    }
+    Show-Info "Введите номера через запятую, 'all', 'none' или Enter — оставить отмеченные [x]."
+    $ans = Read-Host 'Выбор'
+    if ($null -eq $ans) { $ans = '' }
+    $ans = $ans.Trim()
+    if ($ans -eq '') { return ,@($preselect) }
+    if ($ans -eq 'all') { return ,@($clients | ForEach-Object { $_.id }) }
+    if ($ans -eq 'none') { return ,@() }
+    $picked = @()
+    foreach ($n in ($ans -split ',')) {
+        $k = 0
+        if ([int]::TryParse($n.Trim(), [ref]$k)) {
+            if ($k -ge 1 -and $k -le $clients.Count) { $picked += $clients[$k - 1].id }
+        }
+    }
+    return ,@($picked | Select-Object -Unique)
+}
+
+function Select-Clients($clients, [string]$title, [string[]]$preselect, [bool]$useGui) {
+    if ($useGui) {
+        $g = Select-ClientsGui $clients $title $preselect
+        if ($null -ne $g) { return ,$g }
+        Show-Warn 'GUI недоступен — переключаюсь на консольный выбор.'
+    }
+    $c = Select-ClientsConsole $clients $title $preselect
+    return ,$c
+}
+
+# Двухшаговый интерактивный выбор (item 3)
+function Resolve-InteractiveSelection($cat, [bool]$useGui) {
+    $personalClients = @($cat | Where-Object { $_.defaultGroup -ne 'work' })
+    $workClients = @($cat | Where-Object { $_.defaultGroup -eq 'work' })
+    $defPersonal = @($DefaultActive | Where-Object { (Get-ClientGroup $cat $_) -eq 'personal' })
+    $defWork = @($workClients | ForEach-Object { $_.id })
+
+    Show-Title 'Шаг 1 из 2 — VPN-клиенты (личная группа)'
+    Show-Info 'Какие VPN/прокси-клиенты мониторить. Общие ядра (xray/sing-box/mihomo) различаются по пути/родителю.'
+    $personal = Select-Clients $personalClients 'Личная группа — VPN-клиенты' $defPersonal $useGui
+
+    Show-Title 'Шаг 2 из 2 — рабочая группа (NGate, IVA, Onyx, Citrix)'
+    Show-Info 'По умолчанию выбраны все. Можно выбрать отдельные или ничего (свой конфиг загрузите позже).'
+    $work = Select-Clients $workClients 'Рабочая группа' $defWork $useGui
+
+    $active = @(@($personal) + @($work) | Select-Object -Unique)
+    return @{ active = $active; work = @($work); personal = @($personal) }
+}
+
+# Сборка config.json (сохраняет learnedRules/clientOverrides/grace)
+function Build-Config($selection, $existing) {
+    $grace = 10
+    $overrides = @{}
+    $learned = @()
+    if ($null -ne $existing) {
+        if ($existing.PSObject.Properties.Name -contains 'startupGraceSec') { $grace = [int]$existing.startupGraceSec }
+        elseif ($existing.PSObject.Properties.Name -contains 'StartupGraceSec') { $grace = [int]$existing.StartupGraceSec }
+        if ($existing.PSObject.Properties.Name -contains 'clientOverrides' -and $existing.clientOverrides) { $overrides = $existing.clientOverrides }
+        if ($existing.PSObject.Properties.Name -contains 'learnedRules' -and $existing.learnedRules) { $learned = @($existing.learnedRules) }
+    }
+    $groups = @(
+        @{ id = 'work'; label = 'Рабочие'; members = @($selection.work) },
+        @{ id = 'personal'; label = 'Личные'; members = @($selection.personal) }
+    )
+    return [ordered]@{
+        schemaVersion   = 1
+        startupGraceSec = $grace
+        activeClients   = @($selection.active)
+        groups          = $groups
+        clientOverrides = $overrides
+        learnedRules    = $learned
+    }
+}
+function Save-Config($cfg) {
+    if (-not (Test-Path $DataDir)) { New-Item -Path $DataDir -ItemType Directory -Force | Out-Null }
+    $p = Join-Path $DataDir 'config.json'
+    $cfg | ConvertTo-Json -Depth 12 | Set-Content -Path $p -Encoding UTF8
+    Show-Ok "config.json записан: $p (активных клиентов: $(@($cfg.activeClients).Count))"
+}
+
+# ---------- процессы / задача / ярлык ----------
+function Stop-MonitorProcesses {
+    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*AppArbiter.ps1*' } |
+        ForEach-Object {
+            Show-Info ("Останавливаю монитор PID {0}" -f $_.ProcessId)
+            Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+        }
+}
+function Stop-TrayProcesses {
+    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*TrayIcon.ps1*' } |
+        ForEach-Object {
+            Show-Info ("Останавливаю трей PID {0}" -f $_.ProcessId)
+            Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+        }
+}
+function Set-DataAcl {
+    if (-not (Test-Path $DataDir)) { New-Item -Path $DataDir -ItemType Directory -Force | Out-Null }
+    try {
+        $usersSid = New-Object System.Security.Principal.SecurityIdentifier(
+            [System.Security.Principal.WellKnownSidType]::BuiltinUsersSid, $null)
+        $acl = Get-Acl $DataDir
+        $rule = New-Object System.Security.AccessControl.FileSystemAccessRule(
+            $usersSid, 'Modify', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
+        $acl.AddAccessRule($rule)
+        Set-Acl -Path $DataDir -AclObject $acl
+        Show-Ok "ACL: Users modify на $DataDir"
+    } catch { Show-Warn "Не удалось выдать ACL: $($_.Exception.Message)" }
+}
+function Copy-RuntimeFiles {
+    foreach ($f in $RuntimeFiles) {
+        $src = Join-Path $InstallDir $f
+        if (-not (Test-Path $src)) { throw "Не найден файл: $src. Положите установщик рядом с файлами приложения." }
+        Copy-Item $src (Join-Path $DataDir $f) -Force
+    }
+    Show-Ok "Файлы скопированы в $DataDir"
+}
+function Register-MonitorTask {
+    $destScript = Join-Path $DataDir 'AppArbiter.ps1'
+    $action = New-ScheduledTaskAction -Execute 'powershell.exe' `
+        -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$destScript`""
+    $trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
+    $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" `
+        -LogonType Interactive -RunLevel Highest
+    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+        -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+    Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger `
+        -Principal $principal -Settings $settings -Force | Out-Null
+    Show-Ok "Задача '$TaskName' зарегистрирована (RunLevel Highest)"
+}
+function New-TrayShortcut {
+    param([string]$Dir = $DataDir)
+    $trayScript = Join-Path $Dir 'TrayIcon.ps1'
+    $startupDir = [Environment]::GetFolderPath('Startup')
+    $lnkPath = Join-Path $startupDir "$AppName Tray.lnk"
+    $ws = New-Object -ComObject WScript.Shell
+    $lnk = $ws.CreateShortcut($lnkPath)
+    $lnk.TargetPath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+    $lnk.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$trayScript`""
+    $lnk.WorkingDirectory = $Dir
+    $lnk.WindowStyle = 7
+    $lnk.Description = "$AppName — tray icon"
+    $lnk.Save()
+    Show-Ok "Ярлык трея: $lnkPath"
+}
+function Start-TrayNow {
+    param([string]$Dir = $DataDir)
+    $trayScript = Join-Path $Dir 'TrayIcon.ps1'
+    Start-Process -FilePath 'powershell.exe' `
+        -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$trayScript`"" | Out-Null
+    Show-Ok 'Трей запущен'
+}
+
+# ---------- действия ----------
+function Invoke-Install {
+    Show-Title 'Установка AppArbiter'
+    if ($TrayOnly) {
+        # только трей: ярлык на исходный TrayIcon.ps1, без админа и копирования в ProgramData
+        $traySrc = Join-Path $InstallDir 'TrayIcon.ps1'
+        if (-not (Test-Path $traySrc)) { throw "Не найден $traySrc. Положите Install-Tray.ps1 рядом с TrayIcon.ps1." }
+        New-TrayShortcut $InstallDir
+        Start-TrayNow $InstallDir
+        Show-Ok 'Готово (только трей). Трей запустится автоматически при следующем входе.'
+        return
+    }
+    Assert-Admin 'Install'
+    $cat = Get-Catalog
+    # выбор клиентов
+    $selection = $null
+    if ($Clients -ne '') {
+        $selection = Resolve-ClientParam $Clients $cat
+        Show-Info ("Набор клиентов: {0}" -f ($selection.active -join ', '))
+    } elseif ($Silent) {
+        $selection = Resolve-ClientParam 'default' $cat
+    } else {
+        $useGui = $true
+        if ($Gui) { $useGui = $true }
+        $selection = Resolve-InteractiveSelection $cat $useGui
+    }
+    if (@($selection.active).Count -eq 0) {
+        Show-Warn 'Не выбрано ни одного клиента. Установка продолжится; конфиг можно дозагрузить позже (Configure).'
+    }
+    if ($Clients -eq 'all' -or (@($selection.active).Count -gt 15)) {
+        Show-Warn 'Выбрано много клиентов: общие ядра (xray/sing-box/mihomo) могут совпадать по имени. Неопознанные процессы сначала убиваются, затем трей спросит решение.'
+    }
+
+    Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    Stop-MonitorProcesses
+    Start-Sleep -Milliseconds 500
+    Set-DataAcl
+    Copy-RuntimeFiles
+    $existing = Get-ExistingConfig
+    $cfg = Build-Config $selection $existing
+    Save-Config $cfg
+    Register-MonitorTask
+    New-TrayShortcut
+    Start-ScheduledTask -TaskName $TaskName
+    Start-Sleep -Seconds 3
+    $state = (Get-ScheduledTask -TaskName $TaskName).State
+    Show-Info "Состояние задачи: $state"
+    if ($state -ne 'Running') {
+        Show-Warn 'Задача не запущена. Диагностика:'
+        Get-ScheduledTaskInfo -TaskName $TaskName | Format-List | Out-String | Write-Host
+    } else {
+        Show-Ok 'AppArbiter активен.'
+    }
+    if (-not $Silent) { Start-TrayNow }
+    Show-Info "Конфиг: $(Join-Path $DataDir 'config.json')"
+    Show-Info "Логи:   $(Join-Path $DataDir 'monitor.log'), stats.log, tray.log"
+}
+
+function Invoke-Uninstall {
+    Assert-Admin 'Uninstall'
+    Show-Title 'Удаление AppArbiter'
+    if (-not $Silent) {
+        $ans = Read-Host 'Удалить задачу, ярлык и процессы AppArbiter? (y/N)'
+        if ($ans -notmatch '^(y|yes|д|да)$') { Show-Info 'Отменено.'; return }
+    }
+    Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
+    Stop-MonitorProcesses
+    Stop-TrayProcesses
+    $lnk = Join-Path ([Environment]::GetFolderPath('Startup')) "$AppName Tray.lnk"
+    if (Test-Path $lnk) { Remove-Item $lnk -Force; Show-Ok 'Ярлык трея удалён' }
+    $keep = $KeepData
+    if (-not $Silent -and -not $KeepData) {
+        $k = Read-Host 'Сохранить конфиг и логи (config.json, *.log)? (y/N)'
+        if ($k -match '^(y|yes|д|да)$') { $keep = $true }
+    }
+    if (Test-Path $DataDir) {
+        if ($keep) {
+            foreach ($f in $RuntimeFiles) {
+                $p = Join-Path $DataDir $f
+                if (Test-Path $p) { Remove-Item $p -Force }
+            }
+            Show-Ok "Скрипты удалены; конфиг и логи сохранены в $DataDir"
+        } else {
+            Remove-Item $DataDir -Recurse -Force
+            Show-Ok "Папка удалена: $DataDir"
+        }
+    }
+    Show-Ok 'Удаление завершено.'
+    Show-Info "Исходную папку установщика ($InstallDir) можно удалить вручную."
+}
+
+function Invoke-Update {
+    Assert-Admin 'Update'
+    Show-Title 'Обновление AppArbiter'
+    Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    Stop-MonitorProcesses
+    Stop-TrayProcesses
+    Start-Sleep -Milliseconds 500
+    Set-DataAcl
+    Copy-RuntimeFiles
+    Show-Ok 'Файлы обновлены; config.json сохранён'
+    Register-MonitorTask
+    Start-ScheduledTask -TaskName $TaskName
+    New-TrayShortcut
+    if (-not $Silent) { Start-TrayNow }
+    Show-Ok 'Обновление завершено, монитор перезапущен.'
+}
+
+function Invoke-Status {
+    Show-Title 'Состояние AppArbiter'
+    $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    if ($task) { Show-Info "Задача '$TaskName': $($task.State)" } else { Show-Warn "Задача '$TaskName' не зарегистрирована" }
+    $mon = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -like '*AppArbiter.ps1*' })
+    $tray = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -like '*TrayIcon.ps1*' })
+    Show-Info "Процессы монитора: $($mon.Count); трея: $($tray.Count)"
+    $cfg = Get-ExistingConfig
+    if ($cfg) {
+        $active = @()
+        if ($cfg.PSObject.Properties.Name -contains 'activeClients') { $active = @($cfg.activeClients) }
+        Show-Info "Активные клиенты ($($active.Count)): $($active -join ', ')"
+        if ($active.Count -gt 0 -and (Test-Path $CatalogSrc)) {
+            $cat = Get-Catalog
+            $svc = @($cat | Where-Object { $active -contains $_.id -and $_.service })
+            foreach ($s in $svc) {
+                $st = (Get-Service -Name $s.service -ErrorAction SilentlyContinue)
+                if ($st) { Show-Info ("служба {0}: {1}" -f $s.service, $st.Status) }
+                else { Show-Info ("служба {0}: не установлена" -f $s.service) }
+            }
+        }
+    } else { Show-Warn 'config.json не найден' }
+    Show-Info "Папка данных: $DataDir"
+    Show-Info "Логи: monitor.log, stats.log, tray.log"
+}
+
+function Invoke-Configure {
+    Assert-Admin 'Configure'
+    Show-Title 'Настройка клиентов'
+    $cat = Get-Catalog
+    $existing = Get-ExistingConfig
+    $selection = $null
+    if ($Clients -ne '') {
+        $selection = Resolve-ClientParam $Clients $cat
+    } elseif ($Silent) {
+        $selection = Resolve-ClientParam 'default' $cat
+    } else {
+        $pre = @()
+        if ($existing -and $existing.PSObject.Properties.Name -contains 'activeClients') { $pre = @($existing.activeClients) }
+        $personalClients = @($cat | Where-Object { $_.defaultGroup -ne 'work' })
+        $workClients = @($cat | Where-Object { $_.defaultGroup -eq 'work' })
+        $prePersonal = @($pre | Where-Object { (Get-ClientGroup $cat $_) -eq 'personal' })
+        $preWork = @($pre | Where-Object { (Get-ClientGroup $cat $_) -eq 'work' })
+        $personal = Select-Clients $personalClients 'Личная группа — VPN-клиенты' $prePersonal $true
+        $work = Select-Clients $workClients 'Рабочая группа' $preWork $true
+        $selection = @{ active = @(@($personal) + @($work) | Select-Object -Unique); work = @($work); personal = @($personal) }
+    }
+    $cfg = Build-Config $selection $existing
+    Save-Config $cfg
+    if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
+        Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+        Stop-MonitorProcesses
+        Start-Sleep -Milliseconds 500
+        Start-ScheduledTask -TaskName $TaskName
+        Show-Ok 'Монитор перезапущен с новым набором клиентов.'
+    } else { Show-Warn 'Задача не зарегистрирована — запустите Install.' }
+}
+
+# ---------- меню ----------
+function Show-Menu {
+    Write-Host ''
+    Write-Host ("  {0} {1} — единый установщик" -f $AppName, $AppVersion) -ForegroundColor Cyan
+    Write-Host '  ----------------------------------------'
+    Write-Host '  [1] Install    — установить (выбор клиентов)' -ForegroundColor Green
+    Write-Host '  [2] Update     — обновить файлы, перезапустить'
+    Write-Host '  [3] Configure  — выбрать отслеживаемых клиентов'
+    Write-Host '  [4] Status     — состояние задачи/процессов/служб'
+    Write-Host '  [5] Uninstall  — удалить' -ForegroundColor Yellow
+    Write-Host '  [0] Выход'
+    Write-Host ''
+    $c = Read-Host 'Выберите действие'
+    switch ($c) {
+        '1' { Invoke-Install }
+        '2' { Invoke-Update }
+        '3' { Invoke-Configure }
+        '4' { Invoke-Status }
+        '5' { Invoke-Uninstall }
+        '0' { Show-Info 'Выход.' }
+        default { Show-Warn 'Неизвестный пункт.' }
+    }
+}
+
+# ---------- вход ----------
+try {
+    if ($Action -eq '') {
+        if ($Silent) { throw 'Для -Silent укажите -Action.' }
+        Show-Menu
+    } else {
+        switch ($Action) {
+            'Install'   { Invoke-Install }
+            'Uninstall' { Invoke-Uninstall }
+            'Update'    { Invoke-Update }
+            'Status'    { Invoke-Status }
+            'Configure' { Invoke-Configure }
+        }
+    }
+} catch {
+    Show-Err $_.Exception.Message
+    exit 1
+}

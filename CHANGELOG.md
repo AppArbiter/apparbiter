@@ -3,6 +3,21 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.5] — 2026-12-01
+
+### Добавлено
+- **Единый установщик `AppArbiterSetup.ps1`:** действия Install / Uninstall / Update / Status / Configure; без параметров — цветное интерактивное меню, с параметрами — тихий режим (`-Action Install -Clients default -Silent`). Install/Uninstall/Update требуют администратора.
+- **Выбор клиентов при установке в два шага:** шаг 1 — VPN-клиенты (личная группа: все / отдельные / дефолтный набор), шаг 2 — рабочая группа (по умолчанию все; отдельные или ничего). Пикер WinForms `CheckedListBox` с консольным fallback. Выбор пишется в `config.json` (`activeClients` + `groups`), `learnedRules` сохраняются.
+- **`docs/QUICKSTART.md`** — короткое руководство; ссылки из README и USER_INSTRUCTIONS.
+
+### Изменено
+- `Install-AppArbiter.ps1` и `Install-Tray.ps1` — тонкие обёртки над `AppArbiterSetup.ps1` (обратная совместимость). Установка копирует в `C:\ProgramData\AppArbiter` также `TrayIcon.ps1` и `clients.catalog.json`; трей и монитор работают из папки данных.
+- Uninstall: подтверждение и опция сохранить конфиг/логи; Update: перезапись файлов с сохранением `config.json` и перезапуском.
+
+### Проверено
+- Синтаксис всех `*.ps1` и PSScriptAnalyzer (профиль Windows PowerShell 5.1) — находок нет (`tools/check-ps.ps1`). Логика выбора клиентов и сборки `config.json` прогнана в pwsh (дефолтный/полный/кастомный наборы, сохранение `learnedRules`).
+- Regression на Windows (установка/выбор/удаление, §11.9) — прогон на хосте пользователя.
+
 ## [1.4] — 2026-12-01
 
 Конфигурируемые клиенты и обучение неоднозначных ядер (OpenSpec change `config-driven-client-guard`); первый релиз по spec-driven workflow.
