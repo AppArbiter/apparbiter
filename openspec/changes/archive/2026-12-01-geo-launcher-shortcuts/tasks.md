@@ -29,4 +29,4 @@
 
 ## 5. Дистрибутив
 
-- [ ] 5.1 Пересобрать `apparbiter-dist` с `Start-WorkApp.ps1` в корне; обновить навык `apparbiter-distribution`.
+- [x] 5.1 Пересобрать `apparbiter-dist` с `Start-WorkApp.ps1` в корне; обновить навык `apparbiter-distribution`.
