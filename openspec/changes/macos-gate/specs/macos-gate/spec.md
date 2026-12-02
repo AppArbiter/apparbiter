@@ -1,0 +1,199 @@
+## ADDED Requirements
+
+### Requirement: Platform and runtime
+
+The system SHALL работать на macOS как POSIX-скрипт `/bin/sh`, используя только встроенные средства системы, и SHALL NOT требовать прав администратора, подписи кода, нотаризации или установки зависимостей.
+
+#### Scenario: Stock macOS
+
+- **WHEN** запуск на macOS 13 и новее
+- **THEN** используются `/bin/sh` и `/usr/bin/curl`; `jq`, `python3`, Homebrew и Xcode Command Line Tools не требуются
+
+#### Scenario: No admin rights
+
+- **WHEN** установка, запуск или удаление
+- **THEN** `sudo` не запрашивается и права администратора не нужны
+
+#### Scenario: Shell compatibility
+
+- **WHEN** скрипт выполняется
+- **THEN** не используются возможности bash 4+ (ассоциативные массивы, `mapfile`), а все URL и аргументы с `?`, `*`, `[` закавычены — иначе zsh завершается с `no matches found`
+
+### Requirement: Geo probe on macOS
+
+The system SHALL опрашивать те же три сервиса гео-IP, что и `geo-launcher`, последовательно, с форсом IPv4 и таймаутом 2 с на запрос, и разбирать ответы без внешних JSON-зависимостей.
+
+#### Scenario: Service set
+
+- **WHEN** выполняется проверка
+- **THEN** используются сервисы:
+  ```
+  https://cloudflare.com/cdn-cgi/trace   -> строка loc=RU (текст key=value)
+  https://api.ipapi.is/                  -> JSON, поле country (полное имя, напр. Russia)
+  https://ipinfo.io/country              -> plain-text ISO-код (RU)
+  ```
+
+#### Scenario: IPv4 forcing
+
+- **WHEN** запрос выполняется
+- **THEN** используется `/usr/bin/curl -4 --max-time 2`; IPv6 не используется
+
+#### Scenario: Timeout
+
+- **WHEN** сервис не ответил за 2 с или вернул ошибку
+- **THEN** этот сервис считается «нет ответа», опрос продолжается
+
+#### Scenario: JSON without jq
+
+- **WHEN** разбирается JSON-ответ `api.ipapi.is`
+- **THEN** страна извлекается встроенным `osascript -l JavaScript`; при его недоступности применяется текстовый разбор, а при неудаче разбора сервис считается «нет ответа»
+
+### Requirement: Shared decision matrix
+
+The system SHALL применять матрицу вердиктов `geo-launcher` (`ru`, `nonru`, `mixed`, `noanswer`) без изменения семантики.
+
+#### Scenario: Verdicts identical
+
+- **WHEN** вычисляется вердикт
+- **THEN** все ответившие RU → `ru` и запуск; все не-RU → `nonru` и блокировка; разнобой → `mixed`; ни одного ответа → `noanswer`
+
+#### Scenario: Fail-closed
+
+- **WHEN** вердикт `mixed` или `noanswer`
+- **THEN** показывается явный вопрос о ручной проверке выключенного VPN на роутере, и программа не запускается без явного подтверждения пользователя
+
+### Requirement: Native dialogs
+
+The system SHALL показывать диалоги через `osascript display dialog`, перечисляя значения всех трёх сервисов в предупреждениях, и SHALL NOT запускать программу при отказе пользователя.
+
+#### Scenario: Success auto-close
+
+- **WHEN** вердикт `ru`
+- **THEN** показывается сообщение «Регион RU, запускаю %name%» с `giving up after 3`; по истечении 3 с или по нажатию кнопки программа запускается
+
+#### Scenario: Warning shows all values
+
+- **WHEN** вердикт `nonru`, `mixed` или `noanswer`
+- **THEN** в тексте перечислены значения всех трёх сервисов, включая «нет ответа»
+
+#### Scenario: Manual check question
+
+- **WHEN** вердикт `mixed` или `noanswer`
+- **THEN** диалог содержит вопрос «Нет ответа от сервисов проверки гео-ip. Перед запуском %name% проверьте вручную, что vpn на роутере выключен» с кнопками запуска и отмены
+
+#### Scenario: Refusal blocks launch
+
+- **WHEN** пользователь выбрал отмену в любом диалоге
+- **THEN** программа не запускается, в лог пишется `action=cancel`
+
+### Requirement: Program launch
+
+The system SHALL запускать целевое приложение через `open -b <bundle id>` с fallback на `open -a "<имя>"`, и SHALL NOT запускать его при вердикте, не разрешающем запуск.
+
+#### Scenario: Launch by bundle id
+
+- **WHEN** запуск разрешён и bundle id известен
+- **THEN** выполняется `open -b <bundle id>`
+
+#### Scenario: Fallback by name
+
+- **WHEN** bundle id неизвестен или `open -b` завершился ошибкой
+- **THEN** выполняется `open -a "<имя>"`, результат пишется в лог
+
+### Requirement: Local app wrappers
+
+The system SHALL создавать `.app`-обёртки локально на машине пользователя, чтобы они не получали атрибут `com.apple.quarantine`, и SHALL NOT снимать атрибут quarantine с загруженных файлов.
+
+#### Scenario: Created locally
+
+- **WHEN** `install-gate.sh` создаёт обёртку
+- **THEN** бандл собран на месте, атрибут `com.apple.quarantine` отсутствует, Gatekeeper при запуске не вызывается
+
+#### Scenario: No quarantine stripping
+
+- **WHEN** распространение и установка
+- **THEN** команда `xattr -dr com.apple.quarantine` к загруженной сборке не применяется
+
+#### Scenario: Wrapper content
+
+- **WHEN** обёртка создана
+- **THEN** бандл содержит `Contents/Info.plist`, исполняемый скрипт в `Contents/MacOS/`, вызывающий `gate.sh` с идентификатором приложения, иконку целевой программы в `Contents/Resources/` и `LSUIElement` для скрытия из Dock
+
+#### Scenario: Locations
+
+- **WHEN** выбираются места размещения
+- **THEN** по умолчанию только рабочий стол; дополнительно доступен `~/Applications`
+
+#### Scenario: Existing files untouched
+
+- **WHEN** файл с таким именем уже существует в месте размещения
+- **THEN** он не перезаписывается без согласия пользователя
+
+### Requirement: Work app discovery
+
+The system SHALL искать рабочее ПО в `/Applications` и `~/Applications` по bundle id и имени, предлагать NGate и IVA Connect, исключать Citrix, и пропускать ненайденное без прерывания установки.
+
+#### Scenario: Found
+
+- **WHEN** приложение найдено
+- **THEN** оно предлагается для создания обёртки
+
+#### Scenario: Not found
+
+- **WHEN** приложение не найдено
+- **THEN** выводится сообщение, оно пропускается, установка продолжается
+
+#### Scenario: Work apps only
+
+- **WHEN** формируется список кандидатов
+- **THEN** в нём только рабочее ПО; VPN-клиенты и личные приложения не предлагаются, Citrix исключён
+
+### Requirement: Configuration file
+
+The system SHALL хранить выбранные программы в `~/Library/Application Support/AppArbiter/launchers.conf` в плоском построчном формате без JSON.
+
+#### Scenario: Config written
+
+- **WHEN** выбор сохранён
+- **THEN** файл `~/Library/Application Support/AppArbiter/launchers.conf` перезаписан целиком
+
+#### Scenario: Format
+
+- **WHEN** читается конфиг
+- **THEN** каждая строка — `id|label|bundleid|path`, пустые строки и строки с `#` игнорируются
+
+### Requirement: Launcher log
+
+The system SHALL писать результат каждого запуска в `~/Library/Logs/AppArbiter/launcher.log` в UTF-8 без BOM, в формате строк `geo-launcher`.
+
+#### Scenario: Log line format
+
+- **WHEN** запуск завершён (успех, блокировка, override, отмена)
+- **THEN** дописана строка формата:
+  ```
+  2026-12-01 14:30:12 | launcher | app=ngate | verdict=ru | action=launch | services=cf:RU|ipapi:RU|ipinfo:RU
+  ```
+
+#### Scenario: No BOM
+
+- **WHEN** лог создаётся
+- **THEN** файл в UTF-8 без BOM; формат строк совпадает с Windows-версией
+
+#### Scenario: Monitor log absent
+
+- **WHEN** работает macOS-версия
+- **THEN** `monitor.log` и `stats.log` не создаются — сторож процессов на macOS отсутствует
+
+### Requirement: Install and uninstall
+
+The system SHALL распространяться как скрипт, запускаемый из Terminal, устанавливать обёртки без прав администратора и удалять только собственные артефакты.
+
+#### Scenario: Run from Terminal
+
+- **WHEN** пользователь следует инструкции
+- **THEN** предлагается запуск `sh install-gate.sh` из Terminal; двойной клик по скрипту в Finder не предлагается, так как этот путь вызывает Gatekeeper
+
+#### Scenario: Uninstall scope
+
+- **WHEN** выполняется удаление
+- **THEN** удаляются только обёртки с идентификатором AppArbiter, конфиг и лог; сторонние приложения и их файлы не затрагиваются
