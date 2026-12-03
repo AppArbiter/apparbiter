@@ -69,7 +69,7 @@ The system SHALL показывать диалоги через `osascript displ
 #### Scenario: Success auto-close
 
 - **WHEN** вердикт `ru`
-- **THEN** показывается сообщение «Регион RU, запускаю %name%» с `giving up after 3`; по истечении 3 с или по нажатию кнопки программа запускается
+- **THEN** показывается сообщение «Регион RU — запускаю %name%» с `giving up after 3`; по истечении 3 с или по нажатию кнопки программа запускается
 
 #### Scenario: Warning shows all values
 
@@ -79,7 +79,7 @@ The system SHALL показывать диалоги через `osascript displ
 #### Scenario: Manual check question
 
 - **WHEN** вердикт `mixed` или `noanswer`
-- **THEN** диалог содержит вопрос «Нет ответа от сервисов проверки гео-ip. Перед запуском %name% проверьте вручную, что vpn на роутере выключен» с кнопками запуска и отмены
+- **THEN** диалог содержит текст «Нет ответа от сервисов проверки гео-IP.» и вопрос «Перед запуском '%name%' проверьте вручную, что VPN на роутере выключен. Проверено: VPN выключен — запустить %name%?» с кнопками запуска и отмены
 
 #### Scenario: Refusal blocks launch
 
@@ -106,7 +106,7 @@ The system SHALL создавать `.app`-обёртки локально на 
 
 #### Scenario: Created locally
 
-- **WHEN** `install-gate.sh` создаёт обёртку
+- **WHEN** `install-AppArbiterGate.sh` создаёт обёртку
 - **THEN** бандл собран на месте, атрибут `com.apple.quarantine` отсутствует, Gatekeeper при запуске не вызывается
 
 #### Scenario: No quarantine stripping
@@ -117,7 +117,7 @@ The system SHALL создавать `.app`-обёртки локально на 
 #### Scenario: Wrapper content
 
 - **WHEN** обёртка создана
-- **THEN** бандл содержит `Contents/Info.plist`, исполняемый скрипт в `Contents/MacOS/`, вызывающий `gate.sh` с идентификатором приложения, иконку целевой программы в `Contents/Resources/` и `LSUIElement` для скрытия из Dock
+- **THEN** бандл содержит `Contents/Info.plist`, исполняемый скрипт в `Contents/MacOS/`, вызывающий `AppArbiterGate.sh` с идентификатором приложения, иконку целевой программы в `Contents/Resources/` и `LSUIElement` для скрытия из Dock
 
 #### Scenario: Locations
 
@@ -171,8 +171,13 @@ The system SHALL писать результат каждого запуска �
 - **WHEN** запуск завершён (успех, блокировка, override, отмена)
 - **THEN** дописана строка формата:
   ```
-  2026-12-01 14:30:12 | launcher | app=ngate | verdict=ru | action=launch | services=cf:RU|ipapi:RU|ipinfo:RU
+  [launcher] 2026-12-01 14:30:12 app=ngate verdict=ru services=cf:RU|ipapi:RU|ipinfo:RU action=launch
   ```
+
+#### Scenario: Action values
+
+- **WHEN** пишется результат
+- **THEN** `action` принимает те же значения, что и Windows-лаунчер: `launch` (вердикт `ru`), `override` (пользователь запустил при `nonru`), `manual` (подтверждена ручная проверка при `mixed`/`noanswer`), `cancel` (отказ), `error` (ошибка запуска или чтения конфига), `noexe` (приложение не найдено)
 
 #### Scenario: No BOM
 
@@ -191,7 +196,7 @@ The system SHALL распространяться как скрипт, запу�
 #### Scenario: Run from Terminal
 
 - **WHEN** пользователь следует инструкции
-- **THEN** предлагается запуск `sh install-gate.sh` из Terminal; двойной клик по скрипту в Finder не предлагается, так как этот путь вызывает Gatekeeper
+- **THEN** предлагается запуск `sh install-AppArbiterGate.sh` из Terminal; двойной клик по скрипту в Finder не предлагается, так как этот путь вызывает Gatekeeper
 
 #### Scenario: Uninstall scope
 

@@ -95,7 +95,7 @@ set, Gatekeeper is never triggered».
 | `%ProgramData%\AppArbiter\launcher.log` | `~/Library/Logs/AppArbiter/launcher.log` |
 | UTF-8 **с BOM** | UTF-8 **без BOM** — BOM нужен только из-за ANSI-чтения в PowerShell 5.1 |
 | `launchers.json` | `launchers.conf`, плоский |
-| Шаг 3 установщика | `install-gate.sh`, без админа |
+| Шаг 3 установщика | `install-AppArbiterGate.sh`, без админа |
 | Запуск exe по пути | `open -b <bundle id>`, fallback `open -a "<Name>"` |
 
 ## 7. Каталог рабочего ПО под Mac

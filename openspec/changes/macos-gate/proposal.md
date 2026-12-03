@@ -9,7 +9,7 @@ Gate не требует ни привилегий, ни перехвата — 
 
 ## What Changes
 
-Новая возможность `macos-gate`: POSIX-скрипт `gate.sh` и установщик `install-gate.sh`,
+Новая возможность `macos-gate`: POSIX-скрипт `AppArbiterGate.sh` и установщик `install-AppArbiterGate.sh`,
 создающий `.app`-обёртки локально на машине пользователя.
 
 - Те же три сервиса гео-IP, форс IPv4, таймаут 2 с, та же матрица вердиктов.
