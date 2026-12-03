@@ -18,7 +18,7 @@ The system SHALL хранить пользовательские настрой�
 
 ### Requirement: Active client selection
 
-The system SHALL наблюдать только клиентов из `activeClients`: неактивные клиенты SHALL NOT попадать ни в WQL-подписку, ни в цикл служб; выбор активных клиентов SHALL поддерживаться при установке и изменением конфига в рантайме.
+The system SHALL наблюдать только клиентов из `activeClients`: неактивные клиенты SHALL NOT попадать ни в WQL-подписку, ни в цикл служб; выбор активных клиентов SHALL поддерживаться при установке и изменении конфига в рантайме.
 
 #### Scenario: Inactive client ignored
 
