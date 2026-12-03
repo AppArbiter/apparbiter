@@ -3,6 +3,44 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [macos-1.0] — 2026-12-03
+
+Первая версия для macOS. Реализован **только Gate** — проверка страны перед запуском
+рабочего ПО. Версия macOS независима от версии Windows.
+
+### Добавлено
+- `macos/AppArbiterGate.sh` — ядро Gate на POSIX `sh`: проба трёх сервисов
+  (`cloudflare.com/cdn-cgi/trace`, `api.ipapi.is`, `ipinfo.io/country`) через `curl -4 --max-time 2`,
+  матрица вердиктов `ru` / `nonru` / `mixed` / `noanswer`, диалоги `osascript`, запуск через `open`.
+  Разнобой и отсутствие ответа требуют явного подтверждения ручной проверки VPN — без него запуск не выполняется.
+- `macos/install-AppArbiterGate.sh` — поиск NGate и IVA Connect в `/Applications` и `~/Applications`,
+  сборка самодостаточных `.app`-обёрток (ядро внутри бандла, маркер `AppArbiterGate.marker`,
+  bundle id `com.apparbiter.gate.*`, `LSUIElement`, иконка целевого приложения).
+  Обёртки собираются локально, поэтому Gatekeeper их не блокирует; права администратора не нужны.
+  Citrix под macOS не поддерживается и в список не включён.
+- `macos/uninstall-AppArbiterGate.sh` — удаляет только свои обёртки (по маркеру или bundle id),
+  `launchers.conf` и `launcher.log`. Исходные приложения не трогает.
+- `macos/QUICKSTART.md` — требования, запуск из Terminal, границы защиты.
+- `tools/check-sh.sh` — синтаксис `sh`/`bash`/`zsh` и запрет конструкций bash 4+ (на macOS bash 3.2).
+- `macos/tests/gate-test.sh` (59 проверок) и `macos/tests/install-test.sh` (35 проверок) —
+  логика гоняется на Linux с заглушками `curl`/`osascript`/`open` и фейковыми бандлами.
+- `macos/tests/macos-smoke.sh` — проверки, требующие Darwin (наличие системных утилит,
+  синтаксис в `zsh` и `bash 3.2`); на Linux пропускается.
+- `.github/workflows/macos.yml` — CI на `macos-latest` и `ubuntu-latest`.
+
+### Изменено
+- Формат строки лога macOS совпадает с Windows: `[launcher] <дата> app=… verdict=… services=… action=…`,
+  но файл — UTF-8 **без** BOM. `monitor.log` и `stats.log` на macOS не создаются.
+- `README.md` — сценарий использования на удалёнке, раздел про macOS, границы защиты.
+- `AGENTS.md` — проект описан как две платформы; добавлены правила для `sh` и строки таблицы
+  для `AppArbiterSetup.ps1`, `Start-WorkApp.ps1`, каталога и файлов macOS.
+
+### Известные ограничения
+- Сторожа процессов на macOS нет: Endpoint Security требует подписи и notarization.
+- Не проверено на реальной macOS: диалоги `osascript`, разбор JSON через JXA, `open -b/-a`,
+  Gatekeeper, `plutil`, фактические bundle id NGate и IVA Connect. Проверка — в CI на macOS-раннере.
+- VPN на роутере с российским выходом и split-routing гео-проверка не отличает.
+
 ## [1.9.1] — 2026-12-03
 
 Вычитка русского текста и исправление подстановки в диалогах лаунчера. Поведение проверок не менялось.

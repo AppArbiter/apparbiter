@@ -592,6 +592,20 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force
 - [ ] `Update` на установке «только ярлыки» → задача монитора не появилась, ярлык трея не создан.
 - [ ] `Status` → строка «Компоненты: сторож процессов — …; проверка страны — …».
 
+### 11.12. macOS Gate (macos-1.0) — только на macOS 13+
+- [ ] `sh macos/install-AppArbiterGate.sh` из Terminal → найдены NGate и/или IVA Connect; Citrix не предлагается.
+- [ ] Обёртка создана в выбранном месте (`~/Desktop` по умолчанию или `~/Applications`); внутри `Contents/Resources/` лежат `AppArbiterGate.sh` и `AppArbiterGate.marker`.
+- [ ] Двойной клик по обёртке при выключенном VPN → приложение запустилось, диалог закрылся сам через 3 с; в `~/Library/Logs/AppArbiter/launcher.log` строка `[launcher] … verdict=ru … action=launch`.
+- [ ] VPN включён (выход не RU) → запуск заблокирован, диалог с кнопками; «Отмена» → `action=cancel`, приложение не запущено.
+- [ ] «Всё равно запустить» при не-RU → `action=override`, приложение запущено.
+- [ ] Отключить сеть → `services=cf:none|ipapi:none|ipinfo:none`, `verdict=noanswer`, вопрос о ручной проверке; без подтверждения запуска нет (`action=cancel`).
+- [ ] Подменить ответ одного сервиса на другую страну → `verdict=mixed`, вопрос о ручной проверке, `action=manual` после подтверждения.
+- [ ] Обёртка работает после удаления исходной папки с файлами проекта (ядро внутри бандла).
+- [ ] Gatekeeper не показывает предупреждение для созданной обёртки (собрана локально, без quarantine).
+- [ ] `monitor.log` и `stats.log` на macOS не созданы.
+- [ ] `sh macos/uninstall-AppArbiterGate.sh` → удалены только свои обёртки, `launchers.conf` и `launcher.log`; исходные NGate/IVA Connect на месте.
+- [ ] `sh macos/tests/macos-smoke.sh` → все системные утилиты найдены, `zsh -n` и `bash -n` чистые.
+
 ## 12. Ярлыки-лаунчеры `Start-WorkApp.ps1` (1.8)
 
 ### 12.1. Зачем
@@ -660,11 +674,81 @@ VPN на роутере невидим для монитора: на ПК нет
 
 ---
 
-## 13. Контакты и передача
+## 13. macOS: AppArbiterGate (macos-1.0)
+
+### 13.1. Почему только Gate
+
+Сторож процессов на macOS нереализуем без подписи Developer ID и notarization:
+Endpoint Security framework требует entitlement `com.apple.developer.endpoint-security.client`,
+который Apple выдаёт под конкретный Team ID, а `eslogger` требует root и Full Disk Access.
+`NSWorkspace`-уведомления не видят приложения с `LSUIElement`, а опрос `ps` не даёт реакции
+за приемлемое время и обрезает имя процесса до 31 символа. Поэтому на macOS перенесён
+только Gate — проверка страны перед запуском, которая не требует ни подписи, ни привилегий.
+
+### 13.2. Язык и совместимость
+
+POSIX `sh` (`/bin/sh`), а не bash и не zsh: `/bin/sh` есть в stock macOS, bash там версии 3.2
+(лицензия GPLv3 мешает Apple обновлять его), zsh — интерактивная оболочка с иным поведением
+глоббинга. `tools/check-sh.sh` запрещает конструкции bash 4+ (`declare -A`, `mapfile`,
+`readarray`, `[[`, `${var,,}`, `${var^^}`) и гоняет синтаксис в `sh`, `bash` и `zsh`, если он есть.
+Файлы `.sh` — UTF-8 **без** BOM, LF (в отличие от `.ps1`).
+
+### 13.3. Самодостаточные обёртки
+
+Установщик собирает `.app`-бандл, внутри которого лежит копия ядра
+(`Contents/Resources/AppArbiterGate.sh`) и маркер `AppArbiterGate.marker`.
+Runner в `Contents/MacOS/` вызывает ядро из своего бандла, а не из папки проекта, —
+обёртка продолжает работать после удаления исходников. Bundle id `com.apparbiter.gate.<id>`,
+`LSUIElement` (обёртка не появляется в Dock), иконка берётся у целевого приложения.
+
+Обёртки создаются локально, поэтому атрибут `com.apple.quarantine` на них не попадает
+и Gatekeeper их не проверяет. Снимать quarantine с загруженных файлов запрещено.
+Установщик нужно запускать из Terminal: скрипт, запущенный из Terminal, Gatekeeper не проверяет.
+
+### 13.4. Чтение `Info.plist`
+
+`plutil -extract <key> raw` — основной путь; `plutil` есть только на macOS. Для прогонов
+на Linux и на случай отсутствия `plutil` есть awk-fallback по XML. Особенность: `<key>`
+и `<string>` могут быть на одной строке, поэтому fallback сначала ищет значение в текущей
+строке и только потом переходит к следующей.
+
+### 13.5. Пути и лог
+
+- Данные: `~/Library/Application Support/AppArbiter/launchers.conf`.
+- Лог: `~/Library/Logs/AppArbiter/launcher.log`, UTF-8 без BOM.
+- Формат строки совпадает с Windows (§7): `[launcher] <YYYY-MM-DD HH:MM:SS> app=… verdict=… services=… action=…`;
+  `action` ∈ `launch|override|manual|cancel|error|noexe`, дополнительное поле `reason="…"`.
+- `monitor.log` и `stats.log` не создаются: сторожа на macOS нет.
+
+### 13.6. Проверяемость без Mac
+
+Все внешние вызовы вынесены в переопределяемые переменные (`APPARBITER_CURL`,
+`APPARBITER_OSASCRIPT`, `APPARBITER_OPEN`, `APPARBITER_DATA_DIR`, `APPARBITER_LOG_DIR`,
+`APPARBITER_CONF`, `APPARBITER_GATE_SOURCED`). Установщик и деинсталлятор дополнительно
+переопределяют `APPARBITER_SEARCH_DIRS` (где искать целевое ПО), `APPARBITER_DESKTOP`,
+`APPARBITER_USERAPPS`; деинсталлятор сканирует `APPARBITER_WRAPPER_DIRS` (где лежат обёртки),
+а не каталоги поиска целей. Это позволяет гонять 94 проверки логики на Linux с заглушками:
+`macos/tests/gate-test.sh` (59) и `macos/tests/install-test.sh` (35).
+Требующее Darwin вынесено в `macos/tests/macos-smoke.sh` (на Linux пропускается)
+и в CI-job `macos` (`.github/workflows/macos.yml`, `macos-latest`).
+`display dialog` в smoke не вызывается: модальный диалог заблокировал бы раннер.
+
+### 13.7. Что не проверено
+
+Диалоги `osascript`, разбор JSON через JXA, `open -b/-a`, реальный Gatekeeper, `plutil`,
+фактические bundle id и пути внутри бандлов NGate и IVA Connect, работа NGate на Apple Silicon
+(FAQ вендора заявляет только MacOS X 10.9–12.5 x64). Всё это проверяется в CI на macOS-раннере
+после публикации репозитория. IP раннера не российский, поэтому вердикты гео-пробы в CI
+будут `nonru`, а не `ru`.
+
+---
+
+## 14. Контакты и передача
 
 **Текущий статус:** версия 1.9.1 (вычитка русского текста; исправлена подстановка имени программы в диалогах лаунчера и согласование с числительным в статистике трея); 1.9 — установщик: экран-знакомство и выбор состава — только сторож, только проверка страны или всё вместе); 1.8 — опциональные ярлыки-лаунчеры с проверкой страны выходного IP против VPN на роутере; 1.7 — восстановление WMI-подписки после сна/гибернации; 1.6 — v2rayN в дефолтном наборе личного VPN; 1.5 — единый установщик, выбор клиентов при установке, QUICKSTART; 1.4 — конфигурируемые клиенты и обучение неоднозначных ядер.
 **Что передаётся:**
-- 5 скриптов `.ps1` + README.md, USER_INSTRUCTIONS.md, CHANGELOG.md, AGENTS.md.
+- 6 скриптов `.ps1` + `clients.catalog.json` + README.md, USER_INSTRUCTIONS.md, CHANGELOG.md, AGENTS.md.
+- macOS: `macos/AppArbiterGate.sh`, установщик и деинсталлятор обёрток, `macos/QUICKSTART.md`, тесты и CI.
 - Этот документ — карта архитектуры, решений и бэклога.
 - Все известные ограничения — раздел 8.
 - План развития — раздел 9.

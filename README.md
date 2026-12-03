@@ -8,15 +8,69 @@ Windows-утилита, которая не даёт одновременно р
 
 Установщик начинается с короткого знакомства: что делает программа и от чего защищает каждый из двух компонентов, а от чего нет. Дальше — выбор состава: оба компонента, только сторож процессов или только ярлыки с проверкой страны (`-Components all|guard|launcher`).
 
-**Текущая версия:** 1.9.1
-**Платформа:** Windows 10/11, PowerShell 5.1 (несовместимо с PS7 из-за `System.Management`)
-**Состав:** `AppArbiter.ps1`, `AppArbiterSetup.ps1`, `Start-WorkApp.ps1`, `Install-AppArbiter.ps1`, `TrayIcon.ps1`, `Install-Tray.ps1`, `clients.catalog.json`, `README.md`, `USER_INSTRUCTIONS.md`, `CHANGELOG.md`
+## Сценарий: удалёнка и два VPN
 
-**Быстрый старт:** `AppArbiterSetup.ps1` (меню: Install/Update/Configure/Status/Uninstall) — см. [docs/QUICKSTART.md](docs/QUICKSTART.md).
+Сотрудник работает из дома. На одном компьютере стоят и рабочий контур (CryptoPro NGate,
+IVA Connect), и личный VPN (Happ, FlClash, v2rayN). В течение дня он переключается между
+ними: утром подключился к рабочему VPN, в обед отключил его и включил личный, вечером
+вернулся к рабочему.
+
+Проблема в том, что переключение руками ненадёжно. Клиент личного VPN умеет поднимать
+туннель сам — после перезагрузки, при автозапуске, по клику в трее. Если он окажется
+включён одновременно с рабочим контуром, для работодателя это инцидент информационной
+безопасности: трафик корпоративного контура может уйти в личный туннель. Разбирательство
+будет неприятным независимо от того, кто именно нажал не ту кнопку.
+
+AppArbiter закрывает этот случай двумя компонентами:
+
+- **Сторож процессов (Watch)** следит за стартом процессов на этом компьютере. Как только
+  личное ПО запускается рядом с рабочим — или рабочее рядом с уже включённым личным —
+  личное закрывается, а пользователь получает предупреждение. Жертвой всегда становится
+  личное ПО: рабочее AppArbiter не трогает. Дополнительно монитор останавливает и запускает
+  связанные службы Windows, чтобы клиент не поднял туннель в обход своего интерфейса.
+- **Проверка страны перед запуском (Gate)** — ярлыки, которые перед стартом рабочего ПО
+  спрашивают три внешних сервиса о стране выходного IP. Если выход не российский, запуск
+  блокируется. Это нужно против VPN **на роутере**: на компьютере нет ни процесса,
+  ни адаптера, ни маршрута, и сторож такой VPN не видит.
+
+Чего AppArbiter **не** делает — и это важно понимать до установки:
+
+- сторож не видит VPN на роутере и VPN, поднятый на другом устройстве;
+- проверка страны срабатывает только в момент запуска по ярлыку: VPN, включённый уже
+  во время работы, она не поймает, как и запуск рабочего ПО мимо ярлыка;
+- split-routing и VPN с российским выходом гео-проверка принципиально не отличает;
+- это не средство защиты от намеренных действий пользователя и не замена политикам
+  работодателя: кто хочет обойти защиту, обойдёт её.
+
+Подробные границы защиты — в [USER_INSTRUCTIONS.md](USER_INSTRUCTIONS.md).
+
+**Текущая версия:** 1.9.1 (Windows), macos-1.0 (macOS, только Gate)
+**Платформа:** Windows 10/11, PowerShell 5.1 (несовместимо с PS7 из-за `System.Management`); macOS 13+ — только Gate, `/bin/sh`
+**Состав Windows:** `AppArbiter.ps1`, `AppArbiterSetup.ps1`, `Start-WorkApp.ps1`, `Install-AppArbiter.ps1`, `TrayIcon.ps1`, `Install-Tray.ps1`, `clients.catalog.json`, `README.md`, `USER_INSTRUCTIONS.md`, `CHANGELOG.md`
+**Состав macOS:** `macos/AppArbiterGate.sh`, `macos/install-AppArbiterGate.sh`, `macos/uninstall-AppArbiterGate.sh`, `macos/QUICKSTART.md`
+
+**Быстрый старт:** Windows — `AppArbiterSetup.ps1` (меню: Install/Update/Configure/Status/Uninstall), см. [docs/QUICKSTART.md](docs/QUICKSTART.md). macOS — `sh macos/install-AppArbiterGate.sh`, см. [macos/QUICKSTART.md](macos/QUICKSTART.md).
+
+## macOS
+
+На macOS реализован **только Gate** — проверка страны перед запуском рабочего ПО.
+Сторожа процессов там нет: Endpoint Security требует подписи и notarization, а без неё
+система не даст следить за процессами. Поэтому на Mac AppArbiter закрывает только случай
+«VPN на роутере уже включён, а вы запускаете рабочее ПО».
+
+Установщик создаёт самодостаточные `.app`-обёртки рядом с найденным рабочим ПО
+(NGate, IVA Connect) — на рабочем столе или в `~/Applications`. Обёртка собирается
+локально, поэтому Gatekeeper её не блокирует, права администратора не нужны.
+Запускать установщик нужно **из Terminal**, а не двойным кликом.
+
+Проверка логики (94 проверки) гоняется на Linux с заглушками `curl`/`osascript`/`open`;
+реальные диалоги macOS и Gatekeeper проверяются в CI на macOS-раннере
+(`.github/workflows/macos.yml`).
 
 ## Документация
 
-- [docs/QUICKSTART.md](docs/QUICKSTART.md) — короткое руководство (установка/запуск/настройка/удаление).
+- [docs/QUICKSTART.md](docs/QUICKSTART.md) — короткое руководство по Windows (установка/запуск/настройка/удаление).
+- [macos/QUICKSTART.md](macos/QUICKSTART.md) — короткое руководство по macOS (только Gate).
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — архитектура, ключевые решения, известные ограничения, бэклог, regression checklist.
 - [CHANGELOG.md](CHANGELOG.md) — история версий.
 - [USER_INSTRUCTIONS.md](USER_INSTRUCTIONS.md) — инструкция пользователю.
@@ -30,4 +84,9 @@ Windows-утилита, которая не даёт одновременно р
 
 ## Проверка
 
-`pwsh tools/check-ps.ps1` — синтаксис всех `*.ps1` и PSScriptAnalyzer с профилем Windows PowerShell 5.1. Запускается на Linux, Windows для проверки не нужен.
+- `pwsh -NoProfile -File tools/check-ps.ps1` — синтаксис всех `*.ps1` и PSScriptAnalyzer с профилем Windows PowerShell 5.1.
+- `sh tools/check-sh.sh` — синтаксис `*.sh` в `sh`/`bash`/`zsh` и запрет конструкций bash 4+ (на macOS bash 3.2).
+- `sh macos/tests/gate-test.sh` и `sh macos/tests/install-test.sh` — 94 проверки логики Gate с заглушками внешних команд.
+
+Всё перечисленное запускается на Linux; Windows и macOS для этих проверок не нужны.
+Функциональная проверка — на Windows 10/11 x64 с PowerShell 5.1 и на macOS 13+.

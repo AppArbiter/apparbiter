@@ -14,7 +14,7 @@
 
 - [ ] 2.1 Диалоги через `osascript display dialog`: успех с `giving up after 3`, предупреждения со значениями трёх сервисов, вопрос ручной проверки, отмена
 - [ ] 2.2 Запуск `open -b <bundle id>` с fallback `open -a "<имя>"`, логирование результата
-- [ ] 2.3 Генерация `.app`-обёртки: `Info.plist`, скрипт в `Contents/MacOS/`, `LSUIElement`, иконка целевого приложения
+- [x] 2.3 Генерация `.app`-обёртки: `Info.plist`, скрипт в `Contents/MacOS/`, `LSUIElement`, иконка целевого приложения (структура бандла проверена харнессом на фейковых `.app`; валидность на macOS не проверена)
 - [ ] 2.4 Проверить отсутствие `com.apple.quarantine` у созданной обёртки и отсутствие промпта Gatekeeper
 
 ## 3. Установка и удаление
@@ -26,18 +26,18 @@
 
 ## 4. Проверка на macOS-раннере
 
-- [ ] 4.1 Workflow GitHub Actions `macos-latest`: харнесс логики + смоук обвязки (диалоги в headless не проверить — зафиксировать, что именно покрыто)
+- [x] 4.1 Workflow GitHub Actions `macos-latest`: харнесс логики + смоук обвязки (`.github/workflows/macos.yml`, jobs `macos` и `linux`; `display dialog` в смоук не вызывается — модальный диалог заблокировал бы раннер)
 - [ ] 4.2 Прогнать и приложить вывод; непроверенное явно перечислить
 - [ ] 4.3 Проверить JXA-разбор JSON на раннере
 
 ## 5. Документация и выпуск
 
-- [ ] 5.1 `macos/QUICKSTART.md` по-русски: запуск из Terminal, не двойным кликом
-- [ ] 5.2 Обновить `AGENTS.md`: область проекта — Windows + macOS (только Gate)
-- [ ] 5.3 `CHANGELOG.md`: секция `## [macos-1.0]`; Windows-версия остаётся `1.9`
-- [ ] 5.4 `README.md`: раздел о macOS-версии и её границах
-- [ ] 5.5 `docs/ARCHITECTURE.md`: раздел о macOS, разделение проверки, regression checklist
-- [ ] 5.6 `openspec validate macos-gate --strict` — зелёный
+- [x] 5.1 `macos/QUICKSTART.md` по-русски: запуск из Terminal, не двойным кликом
+- [x] 5.2 Обновить `AGENTS.md`: область проекта — Windows + macOS (только Gate); заодно исправлено устаревшее «четыре `.ps1`» (их 6) и `$Group1/$Group2` (удалены)
+- [x] 5.3 `CHANGELOG.md`: секция `## [macos-1.0]`; Windows-версия остаётся `1.9.1`
+- [x] 5.4 `README.md`: раздел о macOS-версии и её границах; добавлен сценарий использования на удалёнке
+- [x] 5.5 `docs/ARCHITECTURE.md`: §13 о macOS, §11.12 regression checklist, разделение проверки
+- [x] 5.6 `openspec validate macos-gate --strict` — зелёный
 - [ ] 5.7 Archive/sync дельты в `openspec/specs/macos-gate/`
 
 ## 6. Публикация (отдельное подтверждение, вне реализации)

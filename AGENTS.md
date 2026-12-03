@@ -2,8 +2,15 @@
 
 ## Что это за проект
 
-Windows-утилита на PowerShell 5.1 + inline C# (`Add-Type`). Исходники — четыре `.ps1` в корне:
-`AppArbiter.ps1` (монитор), `Install-AppArbiter.ps1`, `TrayIcon.ps1`, `Install-Tray.ps1`.
+Две платформы, один продукт:
+
+- **Windows** — утилита на PowerShell 5.1 + inline C# (`Add-Type`). Шесть `.ps1` в корне:
+  `AppArbiter.ps1` (монитор), `AppArbiterSetup.ps1` (установщик/меню), `Start-WorkApp.ps1`
+  (лаунчер с проверкой страны), `Install-AppArbiter.ps1`, `TrayIcon.ps1`, `Install-Tray.ps1`.
+  Каталог клиентов — `clients.catalog.json` (read-only).
+- **macOS** — только Gate (проверка страны перед запуском), POSIX `sh` в `macos/`.
+  Сторожа процессов на macOS нет и не планируется: Endpoint Security требует подписи
+  и notarization. Версия macOS живёт отдельно (`G_VERSION` в `macos/AppArbiterGate.sh`).
 
 - **Нормативное поведение** — `openspec/specs/` (OpenSpec, spec-anchored): источник истины по тому, что система делает.
 - **Архитектура, решения, ограничения, бэклог и regression checklist** — `docs/ARCHITECTURE.md`.
@@ -11,11 +18,13 @@ Windows-утилита на PowerShell 5.1 + inline C# (`Add-Type`). Исход�
 ## Жёсткие ограничения
 
 - **PowerShell 5.1, не 7.** Скрипты используют `System.Management` (WMI-события) и WinForms; в PS7 не работают. Не «модернизировать» под PS7 и не заменять WMI на `Register-ObjectEvent` без явного решения.
-- **Только Windows.** Проверка и запуск — на Windows 10/11 x64 с PowerShell 5.1. В Linux-ВМ разработки PowerShell нет: код пишется здесь, тестируется пользователем на хосте.
+- **Windows-код — только Windows.** Проверка и запуск `.ps1` — на Windows 10/11 x64 с PowerShell 5.1. В Linux-ВМ разработки Windows PowerShell нет: код пишется здесь, функционально тестируется пользователем на хосте. `pwsh` 7 в ВМ — только для линтера и AST, не для проверки поведения.
+- **macOS-код — POSIX `sh`, не bash.** `/bin/sh` есть в stock macOS, bash там 3.2. Запрещены конструкции bash 4+ (`declare -A`, `mapfile`, `[[`, `${var,,}`); проверяет `tools/check-sh.sh`. Файлы `.sh` — UTF-8 **без** BOM, LF. Реальные `osascript`/`open`/`plutil`/Gatekeeper в ВМ не проверить: логика гоняется с заглушками, macOS-специфика — в CI на macOS-раннере.
+- **Снятие `com.apple.quarantine` запрещено.** Обёртки `.app` собираются локально установщиком, поэтому quarantine на них не попадает; скачанные бандлы так «лечить» нельзя.
 - **Кодировка `.ps1` — UTF-8 with BOM.** Без BOM PowerShell 5.1 читает файл как ANSI и ломает кириллицу. После любой правки проверять BOM.
 - **Логи — UTF-8 BOM**, формат строк фиксирован в `docs/ARCHITECTURE.md` §7 и `openspec/specs/logging-and-stats/`; трей парсит их регулярками. Менять формат — только синхронно в мониторе и трее.
 - **Мутексы** `Global\AppArbiterMonitor_v1` / `Global\AppArbiterTray_v1` — общий контракт монитора и трея. Переименование только парой.
-- **Службы не дублировать в `$Group1/$Group2`** — ими управляет только `ServiceManager` через `ServiceController`.
+- **Службы не дублировать в списках процессов** (`groups.work` / `groups.personal` в `config.json`) — ими управляет только `ServiceManager` через `ServiceController`. Массивы `$Group1/$Group2` из ранних версий удалены; конфиг теперь `activeClients` + `groups` + `clientOverrides` поверх каталога.
 
 ## Что где менять
 
@@ -25,6 +34,12 @@ Windows-утилита на PowerShell 5.1 + inline C# (`Add-Type`). Исход�
 | `TrayIcon.ps1` | NotifyIcon, меню, статистика, balloon | парсинг `stats.log` / `monitor.log` |
 | `Install-AppArbiter.ps1` | папка ProgramData, ACL, задача Планировщика | имя задачи и параметры запуска |
 | `Install-Tray.ps1` | ярлык в Startup | — |
+| `AppArbiterSetup.ps1` | меню Install/Update/Configure/Status/Uninstall, GUI и консоль, выбор компонентов и клиентов | паритет текстов GUI и консоли (общие константы), границы защиты |
+| `Start-WorkApp.ps1` | гео-проба трёх сервисов, матрица вердиктов, запуск рабочего ПО | формат строки `[launcher]` в логе |
+| `clients.catalog.json` | справочник клиентов (read-only) | править нельзя: затирается при Update; переопределения — в `clientOverrides` |
+| `macos/AppArbiterGate.sh` | ядро Gate: проба, матрица, диалоги, лог, запуск | формат строки `[launcher]`, версия `macos-1.0` |
+| `macos/install-AppArbiterGate.sh` | сборка самодостаточных `.app`-обёрток, `launchers.conf` | маркер `AppArbiterGate.marker`, bundle id `com.apparbiter.gate.*` |
+| `macos/uninstall-AppArbiterGate.sh` | удаление только своих обёрток | исходные приложения не трогать |
 
 ## Спецификации (OpenSpec)
 
@@ -39,17 +54,19 @@ Windows-утилита на PowerShell 5.1 + inline C# (`Add-Type`). Исход�
 
 ## Проверка перед отдачей
 
-1. Основная проверка — в VM, Windows не нужен: `pwsh tools/check-ps.ps1`. Парсит все `*.ps1` и гоняет PSScriptAnalyzer с `PSScriptAnalyzerSettings.psd1` (профиль совместимости Windows PowerShell 5.1). Код возврата 0 — чисто, 1 — есть находки, отдавать нельзя. pwsh 7 стоит локально (`~/.local/bin/pwsh`), проверяемый код при этом остаётся 5.1.
+1. Основная проверка Windows-кода — в VM, Windows не нужен: `pwsh -NoProfile -File tools/check-ps.ps1`. Парсит все `*.ps1` и гоняет PSScriptAnalyzer с `PSScriptAnalyzerSettings.psd1` (профиль совместимости Windows PowerShell 5.1). Код возврата 0 — чисто, 1 — есть находки, отдавать нельзя. pwsh 7 стоит локально (`~/.local/bin/pwsh`), проверяемый код при этом остаётся 5.1.
 2. Синтаксис на Windows (финальная проверка на хосте): `powershell -NoProfile -Command "[void][System.Management.Automation.Language.Parser]::ParseFile('...',[ref]$null,[ref]$errs); $errs"`.
 3. BOM: первые три байта файла — `EF BB BF`.
 4. Regression checklist — `docs/ARCHITECTURE.md` §11; результат прикладывать в формате «пункт → факт/вывод из `monitor.log`».
 5. Любая правка поведения проходит через OpenSpec: дельта в `openspec/changes/<id>/specs/`, после реализации — archive/sync в `openspec/specs/`. Архитектурные решения и regression checklist обновляются в `docs/ARCHITECTURE.md`.
 6. `openspec validate` — зелёный по затронутым спекам/изменениям.
+7. macOS-код: `sh tools/check-sh.sh` (синтаксис + запрет bash 4+), `sh macos/tests/gate-test.sh` и `sh macos/tests/install-test.sh` (94 проверки логики с заглушками). `macos/tests/macos-smoke.sh` — только на Darwin, на Linux пропускается.
+8. BOM у `.sh` быть не должно (в отличие от `.ps1`); переводы строк — LF.
 
 ## Версии и история
 
 - Каждое изменение поведения — запись в `CHANGELOG.md` + повышение версии. Формат — Keep a Changelog, секции «Добавлено / Изменено / Исправлено / Удалено»; до выпуска изменения копятся в `## [Не выпущено]`.
-- Версия живёт в `$AppVersion` в `AppArbiter.ps1` и `TrayIcon.ps1` и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md` — менять синхронно (grep по номеру, а не только заголовок: макеты меню и примеры в устранении неполадок тоже содержат версию).
+- Версия Windows живёт в `$AppVersion` в `AppArbiter.ps1`, `TrayIcon.ps1` и `AppArbiterSetup.ps1` и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`, `docs/QUICKSTART.md` — менять синхронно. Версия macOS (`macos-1.0`) независима и живёт в `G_VERSION` в `macos/AppArbiterGate.sh` (grep по номеру, а не только заголовок: макеты меню и примеры в устранении неполадок тоже содержат версию).
 - SemVer: 1.x — обратно совместимые изменения; ломающее изменение контракта (имя мутекса, формат лога, ключ config) — 2.0.
 - Коммит, меняющий поведение, содержит bump версии, запись в CHANGELOG и archive/sync OpenSpec в том же коммите. `git commit` и `git push` — отдельными вызовами.
 

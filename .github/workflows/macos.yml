@@ -1,0 +1,73 @@
+name: macOS Gate
+
+# Проверка macOS-версии AppArbiter Gate на стандартном macOS-раннере.
+# Публичный репозиторий + standard runner = бесплатно.
+# Локально (Linux) гоняются gate-test, install-test и check-sh; здесь добавляется
+# то, что возможно только на macOS: JXA, plutil, zsh, bash 3.2, quarantine, гео-проба.
+
+on:
+  push:
+    branches: [master, main]
+    paths:
+      - 'macos/**'
+      - 'tools/check-sh.sh'
+      - '.github/workflows/macos.yml'
+  pull_request:
+    paths:
+      - 'macos/**'
+      - 'tools/check-sh.sh'
+      - '.github/workflows/macos.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: Gate на macOS
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Версия macOS и shell
+        run: |
+          sw_vers
+          uname -m
+          /bin/bash --version | head -1
+          /bin/zsh --version
+
+      - name: Синтаксис и переносимость
+        run: sh tools/check-sh.sh
+
+      - name: Логика Gate (заглушки curl/osascript/open)
+        run: sh macos/tests/gate-test.sh
+
+      - name: Установка и удаление на фейковых бандлах
+        run: sh macos/tests/install-test.sh
+
+      - name: macOS-специфичные проверки
+        run: sh macos/tests/macos-smoke.sh
+
+      - name: Реальная проба трёх сервисов
+        run: |
+          echo '--- cloudflare trace ---'
+          /usr/bin/curl -4 -s --max-time 5 'https://cloudflare.com/cdn-cgi/trace' || echo 'нет ответа'
+          echo '--- ipapi.is ---'
+          /usr/bin/curl -4 -s --max-time 5 'https://api.ipapi.is/' | head -c 400 || echo 'нет ответа'
+          echo
+          echo '--- ipinfo.io/country ---'
+          /usr/bin/curl -4 -s --max-time 5 'https://ipinfo.io/country' || echo 'нет ответа'
+
+  linux:
+    name: Логика Gate на Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Синтаксис и переносимость
+        run: sh tools/check-sh.sh
+      - name: Логика Gate
+        run: sh macos/tests/gate-test.sh
+      - name: Установка и удаление
+        run: sh macos/tests/install-test.sh
