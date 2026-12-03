@@ -1,0 +1,88 @@
+## MODIFIED Requirements
+
+### Requirement: Icon states
+
+Трей SHALL показывать цветную иконку: зелёную, если открывается мутекс монитора `Global\AppArbiterMonitor_v1` (монитор работает); красную, если монитор остановлен, но задача зарегистрирована; оранжевую, если задача `AppArbiterMonitor` не найдена. Статус SHALL определяться через `Mutex.OpenExisting`, а не через `CommandLine`.
+
+#### Scenario: Monitor running
+
+- **WHEN** мутекс монитора открывается
+- **THEN** иконка зелёная
+
+#### Scenario: Task missing
+
+- **WHEN** задача Планировщика отсутствует
+- **THEN** иконка оранжевая
+
+### Requirement: Context menu
+
+Трей SHALL предоставлять меню ПКМ: заголовок с версией (bold, disabled), строка статуса, действия с логом (показать / открыть папку / очистить лог / очистить статистику), динамическое подменю «Настройки» (grace period radio 0/3/4/5/6/7/8/9/10/11/12/15/20/30 + «Открыть config.json»), UAC-операции монитора (перезапустить / остановить / запустить), «Статистика», «Статус приложений», «Выход». Подменю «Настройки» SHALL содержать placeholder-элемент, чтобы стрелка была видна сразу.
+
+#### Scenario: Settings arrow
+
+- **WHEN** меню открыто
+- **THEN** стрелка подменю «Настройки» видна без наведения
+
+#### Scenario: Open config
+
+- **WHEN** нажат «Открыть config.json»
+- **THEN** `notepad.exe` открывает файл
+
+### Requirement: UAC operations
+
+Трей SHALL выполнять start/stop/restart через `Start-Process powershell -Verb RunAs` (UAC — запрос повышения прав Windows).
+
+#### Scenario: Restart monitor
+
+- **WHEN** нажат «Перезапустить монитор»
+- **THEN** монитор перезапускается через elevated powershell (UAC)
+
+### Requirement: Statistics window
+
+Трей SHALL показывать `MessageBox` с выровненными по правому краю счётчиками (сегодня / 7 / 30 / всего) и строкой «Чаще всего закрывалось: <процесс> (<N> раз)».
+
+#### Scenario: Statistics
+
+- **WHEN** нажата «Статистика»
+- **THEN** числа выровнены по правому краю (колонка чисел — 8 символов), последняя строка называет самый часто закрывавшийся процесс и число его закрытий
+
+### Requirement: Balloon notifications
+
+Трей SHALL читать `monitor.log` раз в 2 секунды (`Get-LogTail`) и показывать новые строки `conflict:` как `BalloonTip` с дедупликацией через `HashSet` (лимит 500 записей).
+
+#### Scenario: Conflict balloon
+
+- **WHEN** появляется новая строка `conflict:`
+- **THEN** balloon показывается один раз
+
+### Requirement: Grace period editing
+
+Трей SHALL позволять менять `StartupGraceSec` из подменю «Настройки» и записывать `config.json`; трей без админ-прав может писать, так как группе `Users` выдано `Modify` на папку. Смена значения SHALL запрашивать перезапуск монитора.
+
+#### Scenario: Change grace
+
+- **WHEN** пользователь выбирает новое значение grace
+- **THEN** `config.json` обновляется и запрашивается перезапуск
+
+### Requirement: Tray single instance
+
+Трей SHALL удерживать мутекс `Global\AppArbiterTray_v1` для единственного экземпляра трея.
+
+#### Scenario: Second tray
+
+- **WHEN** стартует второй экземпляр трея
+- **THEN** он завершается (мутекс уже удерживается)
+
+### Requirement: Ambiguous process decision prompt
+
+Трей SHALL при появлении `pending-decision.json` показывать уведомление и диалог с двумя вариантами — «мониторить этого клиента» и «не реагировать на чужой exe» (с именем exe, путём и родителем); выбор SHALL записываться в `config.json.learnedRules`, файл решения SHALL удаляться; при нескольких ожидающих решениях SHALL обрабатывать их по одному.
+
+#### Scenario: Prompt shown
+
+- **WHEN** монитор записал `pending-decision.json`, трей запущен
+- **THEN** трей показывает уведомление и диалог «мониторить клиента / не реагировать на чужой exe» с деталями процесса
+
+#### Scenario: Decision recorded
+
+- **WHEN** пользователь выбрал вариант в диалоге
+- **THEN** правило сохраняется в `config.json.learnedRules`, `pending-decision.json` удаляется, диалог закрывается
