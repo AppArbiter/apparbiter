@@ -1,0 +1,264 @@
+#!/bin/sh
+# install-AppArbiterGate.sh — создание .app-обёрток для рабочего ПО (macOS).
+# Запускать из Terminal: sh install-AppArbiterGate.sh
+# Двойной клик по скрипту в Finder не использовать: этот путь вызывает Gatekeeper.
+#
+# Права администратора не нужны. Обёртки собираются ЛОКАЛЬНО, поэтому не получают
+# com.apple.quarantine и не вызывают промпт Gatekeeper. Снимать quarantine
+# с загруженных файлов запрещено — этот скрипт создаёт бандлы на месте.
+#
+# Рабочее ПО: NGate и IVA Connect. Citrix исключён. VPN-клиенты не предлагаются.
+
+G_VERSION='macos-1.0'
+G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}"
+G_LOG_DIR="${APPARBITER_LOG_DIR:-$HOME/Library/Logs/AppArbiter}"
+G_CONF="$G_DATA_DIR/launchers.conf"
+G_SELF_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+G_CORE="$G_SELF_DIR/AppArbiterGate.sh"
+G_DESKTOP="${APPARBITER_DESKTOP:-$HOME/Desktop}"
+G_USERAPPS="${APPARBITER_USERAPPS:-$HOME/Applications}"
+G_SEARCH_DIRS="${APPARBITER_SEARCH_DIRS:-/Applications:$HOME/Applications}"
+
+say()  { printf '%s\n' "$1"; }
+warn() { printf 'Внимание: %s\n' "$1" >&2; }
+
+if [ ! -f "$G_CORE" ]; then
+    warn "не найден AppArbiterGate.sh рядом с установщиком ($G_CORE)"
+    exit 1
+fi
+
+# ---------- поиск рабочего ПО ----------
+# Ищем по имени бандла (без регистра) и по bundle id. Ненайденное пропускаем.
+gate_find_app() {
+    _fa_pat=$1
+    _fa_oldifs=$IFS
+    IFS=':'
+    for _fa_dir in $G_SEARCH_DIRS; do
+        IFS=$_fa_oldifs
+        [ -d "$_fa_dir" ] || continue
+        for _fa_app in "$_fa_dir"/*.app; do
+            [ -d "$_fa_app" ] || continue
+            _fa_name=$(basename "$_fa_app" .app)
+            _fa_lower=$(printf '%s' "$_fa_name" | tr '[:upper:]' '[:lower:]')
+            case "$_fa_lower" in
+                *"$_fa_pat"*)
+                    printf '%s' "$_fa_app"
+                    return 0
+                    ;;
+            esac
+        done
+        IFS=':'
+    done
+    IFS=$_fa_oldifs
+    return 1
+}
+
+# Значение ключа из Info.plist. plutil есть на stock macOS; awk-fallback нужен,
+# если plutil недоступен или plist в XML-формате (и для прогонов на Linux).
+gate_plist_value() {
+    _pv_plist=$1
+    _pv_key=$2
+    [ -f "$_pv_plist" ] || return 1
+    if command -v plutil >/dev/null 2>&1; then
+        _pv_v=$(plutil -extract "$_pv_key" raw "$_pv_plist" 2>/dev/null)
+        if [ -n "$_pv_v" ]; then
+            printf '%s' "$_pv_v"
+            return 0
+        fi
+    fi
+    awk -v k="$_pv_key" '
+        index($0, "<key>" k "</key>") {
+            if (match($0, /<string>[^<]*<\/string>/)) {
+                print substr($0, RSTART+8, RLENGTH-17); exit
+            }
+            found=1; next
+        }
+        found && match($0, /<string>[^<]*<\/string>/) {
+            print substr($0, RSTART+8, RLENGTH-17); exit
+        }
+    ' "$_pv_plist"
+}
+
+gate_bundle_id() {
+    gate_plist_value "$1/Contents/Info.plist" CFBundleIdentifier
+}
+
+gate_target_icon() {
+    _ti_plist="$1/Contents/Info.plist"
+    [ -f "$_ti_plist" ] || return 1
+    _ti_name=$(gate_plist_value "$_ti_plist" CFBundleIconFile)
+    [ -n "$_ti_name" ] || return 1
+    case "$_ti_name" in
+        *.icns) : ;;
+        *) _ti_name="$_ti_name.icns" ;;
+    esac
+    _ti_path="$1/Contents/Resources/$_ti_name"
+    [ -f "$_ti_path" ] || return 1
+    printf '%s' "$_ti_path"
+}
+
+# ---------- создание обёртки ----------
+# gate_make_wrapper <id> <label> <target.app> <место размещения>
+gate_make_wrapper() {
+    _w_id=$1
+    _w_label=$2
+    _w_target=$3
+    _w_dest=$4
+    _w_name="AppArbiter Gate — $_w_label"
+    _w_bundle="$_w_dest/$_w_name.app"
+
+    if [ -e "$_w_bundle" ]; then
+        printf 'Уже существует: %s\n' "$_w_bundle"
+        printf 'Перезаписать? [y/N] '
+        read -r _w_ans
+        case "$_w_ans" in
+            y|Y|д|Д) : ;;
+            *) say '  пропущено, существующий файл не тронут'; return 2 ;;
+        esac
+        rm -rf "$_w_bundle"
+    fi
+
+    mkdir -p "$_w_bundle/Contents/MacOS" "$_w_bundle/Contents/Resources" || return 1
+
+    _w_bid=$(gate_bundle_id "$_w_target")
+    [ -n "$_w_bid" ] || _w_bid=''
+
+    cat > "$_w_bundle/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>$_w_name</string>
+    <key>CFBundleDisplayName</key>
+    <string>$_w_name</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.apparbiter.gate.$_w_id</string>
+    <key>CFBundleVersion</key>
+    <string>$G_VERSION</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0</string>
+    <key>CFBundleExecutable</key>
+    <string>AppArbiterGate</string>
+    <key>CFBundleIconFile</key>
+    <string>app</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+</dict>
+</plist>
+PLIST
+
+    # Обёртка самодостаточна: ядро лежит внутри бандла, путь установки не важен.
+    cp "$G_CORE" "$_w_bundle/Contents/Resources/AppArbiterGate.sh" || return 1
+    printf '%s\n' "$G_VERSION" > "$_w_bundle/Contents/Resources/AppArbiterGate.marker"
+
+    cat > "$_w_bundle/Contents/MacOS/AppArbiterGate" <<'RUNNER'
+#!/bin/sh
+HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+exec /bin/sh "$HERE/../Resources/AppArbiterGate.sh" "$APPARBITER_GATE_ID"
+RUNNER
+    # Идентификатор зашивается в исполняемый файл обёртки.
+    sed "s/\"\$APPARBITER_GATE_ID\"/'$_w_id'/" "$_w_bundle/Contents/MacOS/AppArbiterGate" > "$_w_bundle/Contents/MacOS/.tmp" && \
+        mv "$_w_bundle/Contents/MacOS/.tmp" "$_w_bundle/Contents/MacOS/AppArbiterGate"
+    chmod +x "$_w_bundle/Contents/MacOS/AppArbiterGate"
+
+    _w_icon=$(gate_target_icon "$_w_target")
+    if [ -n "$_w_icon" ]; then
+        cp "$_w_icon" "$_w_bundle/Contents/Resources/app.icns" 2>/dev/null || \
+            warn "не удалось скопировать иконку для $_w_label"
+    fi
+
+    printf '%s|%s|%s|%s\n' "$_w_id" "$_w_label" "$_w_bid" "$_w_target" >> "$G_CONF.new"
+    say "  создана: $_w_bundle"
+    return 0
+}
+
+# ---------- основной поток ----------
+say "AppArbiter Gate $G_VERSION — установка обёрток"
+say ''
+say 'Ищу рабочее ПО в /Applications и ~/Applications…'
+
+mkdir -p "$G_DATA_DIR" || exit 1
+: > "$G_CONF.new"
+
+FOUND=0
+INSTALLED=0
+
+# id|паттерн имени|подпись
+for CAND in 'ngate|ngate|CryptoPro NGate' 'iva|iva|IVA Connect'; do
+    ID=${CAND%%|*}
+    REST=${CAND#*|}
+    PAT=${REST%%|*}
+    LABEL=${REST#*|}
+
+    TARGET=$(gate_find_app "$PAT")
+    if [ -z "$TARGET" ]; then
+        say "  $LABEL — не найдено, пропускаю"
+        continue
+    fi
+    FOUND=$((FOUND + 1))
+    say "  $LABEL — найдено: $TARGET"
+
+    printf 'Создать обёртку для %s? [Y/n] ' "$LABEL"
+    read -r ANS
+    case "$ANS" in
+        n|N|н|Н) say '  пропущено по выбору'; continue ;;
+    esac
+
+    say '  Куда положить обёртку?'
+    say '    1) Рабочий стол (по умолчанию)'
+    say '    2) Рабочий стол и ~/Applications'
+    printf '  Выбор [1/2]: '
+    read -r LOC
+    case "$LOC" in
+        2) DESTS="$G_DESKTOP:$G_USERAPPS" ;;
+        *) DESTS="$G_DESKTOP" ;;
+    esac
+
+    OLDIFS=$IFS
+    IFS=':'
+    for DEST in $DESTS; do
+        IFS=$OLDIFS
+        mkdir -p "$DEST" 2>/dev/null
+        if gate_make_wrapper "$ID" "$LABEL" "$TARGET" "$DEST"; then
+            INSTALLED=$((INSTALLED + 1))
+        fi
+        IFS=':'
+    done
+    IFS=$OLDIFS
+done
+
+say ''
+if [ "$FOUND" -eq 0 ]; then
+    say 'Рабочее ПО не найдено. Установите NGate или IVA Connect и запустите установщик снова.'
+    rm -f "$G_CONF.new"
+    exit 0
+fi
+
+# Конфиг перезаписывается целиком; строки-дубликаты по id убираем (обёртка могла
+# быть создана в двух местах — запись о целевом приложении одна).
+if [ -s "$G_CONF.new" ]; then
+    {
+        printf '# AppArbiter Gate %s — id|label|bundleid|path\n' "$G_VERSION"
+        awk -F'|' '!seen[$1]++' "$G_CONF.new"
+    } > "$G_CONF"
+fi
+rm -f "$G_CONF.new"
+
+say "Готово. Обёрток создано: $INSTALLED"
+say "Конфиг: $G_CONF"
+say ''
+say 'Запускайте рабочее ПО через обёртку «AppArbiter Gate — …», а не напрямую.'
+say 'Gate проверяет страну выходного IP и не даёт запустить программу при не-RU.'
+say ''
+say 'Чего это не закрывает:'
+say '  — VPN, включённый во время работы программы;'
+say '  — запуск в обход обёртки;'
+say '  — VPN с российским выходом и split-routing на роутере.'
+say ''
+say "Удаление: sh $G_SELF_DIR/uninstall-AppArbiterGate.sh"
+exit 0

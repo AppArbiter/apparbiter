@@ -2,13 +2,13 @@
 
 ## 1. Каркас и ядро (проверяемо на Linux)
 
-- [ ] 1.1 Создать поддерево `macos/` с версией `macos-1.0` и README-заглушкой; имена скриптов содержат бренд: `AppArbiterGate.sh`, `install-AppArbiterGate.sh`, `uninstall-AppArbiterGate.sh`
-- [ ] 1.2 `macos/AppArbiterGate.sh`: опрос трёх сервисов через `/usr/bin/curl -4 --max-time 2`, последовательно
-- [ ] 1.3 Нормализация страны к ISO: `loc=` из trace, plain-text ipinfo, JSON ipapi через JXA с текстовым fallback
-- [ ] 1.4 Матрица вердиктов `ru/nonru/mixed/noanswer` — семантика как в `geo-launcher`
-- [ ] 1.5 Плоский конфиг `launchers.conf`: чтение, запись, игнор `#` и пустых строк
-- [ ] 1.6 Лог `~/Library/Logs/AppArbiter/launcher.log`, UTF-8 без BOM, формат строк как на Windows
-- [ ] 1.7 Харнесс `macos/tests/gate-test.sh` + `tools/check-sh.sh`: проба, матрица, конфиг, лог — прогон на Linux
+- [x] 1.1 Создать поддерево `macos/` с версией `macos-1.0` и README-заглушкой; имена скриптов содержат бренд: `AppArbiterGate.sh`, `install-AppArbiterGate.sh`, `uninstall-AppArbiterGate.sh`
+- [x] 1.2 `macos/AppArbiterGate.sh`: опрос трёх сервисов через `/usr/bin/curl -4 --max-time 2`, последовательно
+- [x] 1.3 Нормализация страны к ISO: `loc=` из trace, plain-text ipinfo, JSON ipapi через JXA с текстовым fallback
+- [x] 1.4 Матрица вердиктов `ru/nonru/mixed/noanswer` — семантика как в `geo-launcher`
+- [x] 1.5 Плоский конфиг `launchers.conf`: чтение, запись, игнор `#` и пустых строк
+- [x] 1.6 Лог `~/Library/Logs/AppArbiter/launcher.log`, UTF-8 без BOM, формат строк как на Windows
+- [x] 1.7 Харнесс `macos/tests/gate-test.sh` + `tools/check-sh.sh`: проба, матрица, конфиг, лог — прогон на Linux
 
 ## 2. macOS-обвязка (проверяемо только на macOS)
 
@@ -19,10 +19,10 @@
 
 ## 3. Установка и удаление
 
-- [ ] 3.1 `macos/install-AppArbiterGate.sh`: поиск NGate и IVA Connect в `/Applications` и `~/Applications`, пропуск ненайденного, Citrix исключён
-- [ ] 3.2 Выбор мест размещения: рабочий стол по умолчанию, `~/Applications` опционально; существующие файлы не перезаписывать
-- [ ] 3.3 `macos/uninstall-AppArbiterGate.sh`: удаление только собственных обёрток, конфига и лога
-- [ ] 3.4 Подтвердить: установка и удаление без `sudo`
+- [x] 3.1 `macos/install-AppArbiterGate.sh`: поиск NGate и IVA Connect в `/Applications` и `~/Applications`, пропуск ненайденного, Citrix исключён
+- [x] 3.2 Выбор мест размещения: рабочий стол по умолчанию, `~/Applications` опционально; существующие файлы не перезаписывать
+- [x] 3.3 `macos/uninstall-AppArbiterGate.sh`: удаление только собственных обёрток, конфига и лога
+- [x] 3.4 Подтвердить: установка и удаление без `sudo`
 
 ## 4. Проверка на macOS-раннере
 

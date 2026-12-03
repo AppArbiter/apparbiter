@@ -1,0 +1,118 @@
+#!/bin/sh
+# install-test.sh — проверка install/uninstall на фейковых .app-бандлах.
+# Запускается на Linux и macOS. plutil на Linux отсутствует — bundle id будет
+# пустым, это допустимо: Gate тогда использует fallback open -a.
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+PASS=0
+FAIL=0
+ok()  { PASS=$((PASS + 1)); printf '  ok   %s\n' "$1"; }
+bad() { FAIL=$((FAIL + 1)); printf '  FAIL %s\n' "$1"; }
+assert_eq() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 — ожидалось [$3], получено [$2]"; fi; }
+assert_true() { if [ "$2" = "1" ]; then ok "$1"; else bad "$1"; fi; }
+
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT INT TERM
+APPS="$WORK/Applications"
+DESK="$WORK/Desktop"
+UAPPS="$WORK/UserApplications"
+mkdir -p "$APPS/NGate.app/Contents/Resources" "$APPS/IVA Connect.app/Contents/Resources" \
+         "$APPS/Citrix Workspace.app/Contents" "$DESK" "$UAPPS"
+
+# Фейковые Info.plist целевых приложений
+for N in 'NGate' 'IVA Connect'; do
+    cat > "$APPS/$N.app/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>test.$N</string>
+<key>CFBundleIconFile</key><string>app</string>
+</dict></plist>
+EOF
+    printf 'fake-icns' > "$APPS/$N.app/Contents/Resources/app.icns"
+done
+
+export APPARBITER_DATA_DIR="$WORK/data"
+export APPARBITER_LOG_DIR="$WORK/logs"
+export APPARBITER_DESKTOP="$DESK"
+export APPARBITER_USERAPPS="$UAPPS"
+export APPARBITER_SEARCH_DIRS="$APPS"
+
+printf 'Установка: найдено NGate и IVA Connect, Citrix игнорируется:\n'
+OUT=$(printf '\n1\n\n1\n' | sh "$ROOT/macos/install-AppArbiterGate.sh" 2>&1)
+assert_true 'NGate найдено'      "$(printf '%s' "$OUT" | grep -q 'CryptoPro NGate — найдено' && echo 1 || echo 0)"
+assert_true 'IVA найдено'        "$(printf '%s' "$OUT" | grep -q 'IVA Connect — найдено' && echo 1 || echo 0)"
+assert_true 'Citrix не создан'   "$([ -d "$DESK/AppArbiter Gate — Citrix Workspace.app" ] && echo 0 || echo 1)"
+W1="$DESK/AppArbiter Gate — CryptoPro NGate.app"
+W2="$DESK/AppArbiter Gate — IVA Connect.app"
+assert_true 'обёртка NGate'      "$([ -d "$W1" ] && echo 1 || echo 0)"
+assert_true 'обёртка IVA'        "$([ -d "$W2" ] && echo 1 || echo 0)"
+
+printf '\nСтруктура бандла:\n'
+assert_true 'Info.plist'         "$([ -f "$W1/Contents/Info.plist" ] && echo 1 || echo 0)"
+assert_true 'исполняемый'        "$([ -x "$W1/Contents/MacOS/AppArbiterGate" ] && echo 1 || echo 0)"
+assert_true 'ядро внутри'        "$([ -f "$W1/Contents/Resources/AppArbiterGate.sh" ] && echo 1 || echo 0)"
+assert_true 'маркер'             "$([ -f "$W1/Contents/Resources/AppArbiterGate.marker" ] && echo 1 || echo 0)"
+assert_true 'иконка цели'        "$([ -f "$W1/Contents/Resources/app.icns" ] && echo 1 || echo 0)"
+assert_true 'LSUIElement'        "$(grep -q '<key>LSUIElement</key>' "$W1/Contents/Info.plist" && echo 1 || echo 0)"
+assert_true 'bundle id наш'      "$(grep -q 'com.apparbiter.gate.ngate' "$W1/Contents/Info.plist" && echo 1 || echo 0)"
+assert_true 'id зашит в runner'  "$(grep -q "'ngate'" "$W1/Contents/MacOS/AppArbiterGate" && echo 1 || echo 0)"
+assert_true 'runner синтаксис'   "$(sh -n "$W1/Contents/MacOS/AppArbiterGate" 2>/dev/null && echo 1 || echo 0)"
+assert_true 'ядро синтаксис'     "$(sh -n "$W1/Contents/Resources/AppArbiterGate.sh" 2>/dev/null && echo 1 || echo 0)"
+
+printf '\nКонфиг:\n'
+CONF="$APPARBITER_DATA_DIR/launchers.conf"
+assert_true 'конфиг создан'      "$([ -f "$CONF" ] && echo 1 || echo 0)"
+assert_eq 'строк данных'         "$(grep -vc '^#' "$CONF")" '2'
+assert_true 'путь NGate'         "$(grep -q "^ngate|CryptoPro NGate|.*|$APPS/NGate.app$" "$CONF" && echo 1 || echo 0)"
+assert_true 'пробел в пути IVA'  "$(grep -q "^iva|IVA Connect|.*|$APPS/IVA Connect.app$" "$CONF" && echo 1 || echo 0)"
+assert_true 'Citrix нет в конфиге' "$(grep -qi citrix "$CONF" && echo 0 || echo 1)"
+
+printf '\nПовторная установка: существующее не перезаписывается без согласия:\n'
+BEFORE=$(ls "$W1/Contents/MacOS/AppArbiterGate")
+OUT2=$(printf '\n1\nn\n\n1\nn\n' | sh "$ROOT/macos/install-AppArbiterGate.sh" 2>&1)
+assert_true 'предупреждение'     "$(printf '%s' "$OUT2" | grep -q 'Уже существует' && echo 1 || echo 0)"
+assert_true 'пропущено'          "$(printf '%s' "$OUT2" | grep -q 'существующий файл не тронут' && echo 1 || echo 0)"
+assert_true 'обёртка на месте'   "$([ -d "$W1" ] && echo 1 || echo 0)"
+
+printf '\nВариант «Рабочий стол и ~/Applications»:\n'
+rm -rf "$DESK" "$UAPPS"; mkdir -p "$DESK" "$UAPPS"
+OUT3=$(printf '\n2\n\n2\n' | sh "$ROOT/macos/install-AppArbiterGate.sh" 2>&1)
+assert_true 'NGate на столе'     "$([ -d "$DESK/AppArbiter Gate — CryptoPro NGate.app" ] && echo 1 || echo 0)"
+assert_true 'NGate в ~/Applications' "$([ -d "$UAPPS/AppArbiter Gate — CryptoPro NGate.app" ] && echo 1 || echo 0)"
+assert_eq 'в конфиге одна запись на id' "$(grep -c '^ngate|' "$CONF")" '1'
+
+printf '\nНенайденное ПО пропускается:\n'
+rm -rf "$APPS" "$DESK" "$UAPPS" "$APPARBITER_DATA_DIR"
+mkdir -p "$APPS" "$DESK" "$UAPPS"
+OUT4=$(printf '' | sh "$ROOT/macos/install-AppArbiterGate.sh" 2>&1)
+assert_true 'сообщение о ненайденном' "$(printf '%s' "$OUT4" | grep -q 'Рабочее ПО не найдено' && echo 1 || echo 0)"
+assert_true 'конфиг не создан'   "$([ -f "$CONF" ] && echo 0 || echo 1)"
+
+printf '\nУдаление: только своё:\n'
+mkdir -p "$APPS/NGate.app/Contents/Resources"
+cat > "$APPS/NGate.app/Contents/Info.plist" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>test.ngate</string></dict></plist>
+EOF
+printf '\n1\n' | sh "$ROOT/macos/install-AppArbiterGate.sh" >/dev/null 2>&1
+mkdir -p "$APPARBITER_LOG_DIR"
+printf '[launcher] test\n' > "$APPARBITER_LOG_DIR/launcher.log"
+# чужой .app рядом — трогать нельзя
+mkdir -p "$DESK/Чужое приложение.app/Contents"
+OUT5=$(printf 'y\n' | sh "$ROOT/macos/uninstall-AppArbiterGate.sh" 2>&1)
+assert_true 'обёртка удалена'    "$([ -d "$DESK/AppArbiter Gate — CryptoPro NGate.app" ] && echo 0 || echo 1)"
+assert_true 'чужое приложение цело' "$([ -d "$DESK/Чужое приложение.app" ] && echo 1 || echo 0)"
+assert_true 'исходный NGate цел' "$([ -d "$APPS/NGate.app" ] && echo 1 || echo 0)"
+assert_true 'конфиг удалён'      "$([ -f "$CONF" ] && echo 0 || echo 1)"
+assert_true 'лог удалён'         "$([ -f "$APPARBITER_LOG_DIR/launcher.log" ] && echo 0 || echo 1)"
+
+printf '\nОтмена удаления:\n'
+mkdir -p "$DESK/AppArbiter Gate — CryptoPro NGate.app/Contents/Resources"
+printf 'macos-1.0\n' > "$DESK/AppArbiter Gate — CryptoPro NGate.app/Contents/Resources/AppArbiterGate.marker"
+OUT6=$(printf 'n\n' | sh "$ROOT/macos/uninstall-AppArbiterGate.sh" 2>&1)
+assert_true 'отменено'           "$(printf '%s' "$OUT6" | grep -q 'Отменено' && echo 1 || echo 0)"
+assert_true 'обёртка осталась'   "$([ -d "$DESK/AppArbiter Gate — CryptoPro NGate.app" ] && echo 1 || echo 0)"
+
+printf '\nИТОГ: %s PASS, %s FAIL\n' "$PASS" "$FAIL"
+[ "$FAIL" -eq 0 ] || exit 1
+exit 0

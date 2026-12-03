@@ -1,0 +1,248 @@
+#!/bin/sh
+# gate-test.sh — харнесс логики AppArbiterGate. Запускается на Linux и на macOS.
+# curl/osascript/open подменяются заглушками, поэтому сеть и GUI не нужны.
+# Реальные osascript-диалоги, JXA и open проверяются только на macOS-раннере.
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+PASS=0
+FAIL=0
+
+ok()   { PASS=$((PASS + 1)); printf '  ok   %s\n' "$1"; }
+bad()  { FAIL=$((FAIL + 1)); printf '  FAIL %s\n' "$1"; }
+assert_eq() {
+    if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 — ожидалось [$3], получено [$2]"; fi
+}
+assert_true() {
+    if [ "$2" = "1" ]; then ok "$1"; else bad "$1"; fi
+}
+
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT INT TERM
+STUB="$WORK/bin"
+mkdir -p "$STUB" "$WORK/data" "$WORK/logs"
+
+# ---------- заглушки ----------
+cat > "$STUB/curl" <<'EOF'
+#!/bin/sh
+url=''
+for a in "$@"; do url=$a; done
+case "$url" in
+    *cdn-cgi/trace*) v=${FAKE_CF-} ;;
+    *ipapi.is*)      v=${FAKE_IPAPI-} ;;
+    *ipinfo.io*)     v=${FAKE_IPINFO-} ;;
+    *) v='' ;;
+esac
+[ "$v" = 'FAIL' ] && exit 7
+printf '%s' "$v"
+EOF
+
+cat > "$STUB/osascript" <<'EOF'
+#!/bin/sh
+if [ "$1" = '-l' ] && [ "$2" = 'JavaScript' ]; then
+    body=''
+    for a in "$@"; do body=$a; done
+    case "$body" in
+        '{'*) ;;
+        *) exit 0 ;;
+    esac
+    c=$(printf '%s' "$body" | sed -n 's/.*"country"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | sed -n '1p')
+    i=$(printf '%s' "$body" | sed -n 's/.*"ip"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | sed -n '1p')
+    printf '%s\n%s\n' "$c" "$i"
+    exit 0
+fi
+script=''
+for a in "$@"; do script=$a; done
+printf '%s\n' "$script" >> "$STUB_LOG"
+printf 'button returned:%s, gave up:false\n' "${FAKE_BUTTON-Отмена}"
+EOF
+
+cat > "$STUB/open" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$STUB_LOG"
+[ "${FAKE_OPEN_FAIL-}" = '1' ] && exit 1
+exit 0
+EOF
+chmod +x "$STUB/curl" "$STUB/osascript" "$STUB/open"
+
+export APPARBITER_GATE_SOURCED=1
+export APPARBITER_DATA_DIR="$WORK/data"
+export APPARBITER_LOG_DIR="$WORK/logs"
+export APPARBITER_CONF="$WORK/data/launchers.conf"
+export APPARBITER_CURL="$STUB/curl"
+export APPARBITER_OSASCRIPT="$STUB/osascript"
+export APPARBITER_OPEN="$STUB/open"
+export STUB_LOG="$WORK/calls.log"
+
+. "$ROOT/macos/AppArbiterGate.sh"
+
+printf 'Нормализация страны:\n'
+assert_eq 'пусто'            "$(gate_normalize '')" ''
+assert_eq 'ISO RU'           "$(gate_normalize 'RU')" 'RU'
+assert_eq 'строчные ru'      "$(gate_normalize 'ru')" 'RU'
+assert_eq 'Russia'           "$(gate_normalize 'Russia')" 'RU'
+assert_eq 'Russian Federation' "$(gate_normalize 'Russian Federation')" 'RU'
+assert_eq 'пробелы'          "$(gate_normalize '  ru  ')" 'RU'
+assert_eq 'DE не RU'         "$(gate_normalize 'de')" 'DE'
+assert_eq 'нераспознанное'   "$(gate_normalize 'Somewhere')" 'SOMEWHERE'
+assert_eq 'CRLF срезан'      "$(gate_normalize "$(printf 'RU\r\n')")" 'RU'
+
+printf '\nМатрица вердиктов:\n'
+assert_eq 'все RU'        "$(gate_verdict RU RU RU)" 'ru'
+assert_eq 'все не-RU'     "$(gate_verdict DE DE DE)" 'nonru'
+assert_eq 'разнобой'      "$(gate_verdict RU DE RU)" 'mixed'
+assert_eq 'нет ответов'   "$(gate_verdict '' '' '')" 'noanswer'
+assert_eq 'один RU'       "$(gate_verdict RU '' '')" 'ru'
+assert_eq 'один не-RU'    "$(gate_verdict '' DE '')" 'nonru'
+assert_eq 'RU и пусто'    "$(gate_verdict RU '' DE)" 'mixed'
+assert_eq 'два не-RU'     "$(gate_verdict DE PL '')" 'nonru'
+
+printf '\nФормат строки сервисов:\n'
+assert_eq 'все ответили'  "$(gate_format_services RU RU RU)" 'cf:RU|ipapi:RU|ipinfo:RU'
+assert_eq 'нет ответов'   "$(gate_format_services '' '' '')" 'cf:none|ipapi:none|ipinfo:none'
+assert_eq 'частично'      "$(gate_format_services RU '' DE)" 'cf:RU|ipapi:none|ipinfo:DE'
+
+printf '\nДетали для диалога:\n'
+D=$(gate_service_details RU RU RU 1.2.3.4 5.6.7.8 9.9.9.9)
+assert_true 'IP подставлен' "$(case "$D" in *'cf: RU (IP 1.2.3.4)'*) echo 1;; *) echo 0;; esac)"
+D=$(gate_service_details '' '' '' '' '' '')
+assert_true 'нет ответа x3' "$(case "$D" in *'cf: нет ответа'*'ipapi: нет ответа'*'ipinfo: нет ответа'*) echo 1;; *) echo 0;; esac)"
+
+printf '\nКонфиг launchers.conf:\n'
+cat > "$APPARBITER_CONF" <<'EOF'
+# комментарий
+ngate|CryptoPro NGate|ru.cryptopro.ngate|/Applications/NGate.app
+
+iva|IVA Connect|com.iva.connect|/Applications/IVA Connect.app
+EOF
+gate_config_lookup 'ngate'
+assert_eq 'label'    "$G_LABEL" 'CryptoPro NGate'
+assert_eq 'bundleid' "$G_BUNDLEID" 'ru.cryptopro.ngate'
+assert_eq 'path'     "$G_PATH" '/Applications/NGate.app'
+gate_config_lookup 'iva'
+assert_eq 'пробел в пути' "$G_PATH" '/Applications/IVA Connect.app'
+if gate_config_lookup 'citrix'; then bad 'citrix не должен находиться'; else ok 'citrix отсутствует'; fi
+if gate_config_lookup 'ngate'; then ok 'комментарий и пустая строка пропущены'; else bad 'чтение конфига'; fi
+
+printf '\nЭкранирование AppleScript:\n'
+assert_eq 'кавычка'      "$(gate_as_escape 'скажи "да"')" 'скажи \"да\"'
+assert_eq 'слэш'         "$(gate_as_escape 'a\b')" 'a\\b'
+assert_eq 'перевод строки' "$(gate_as_escape "$(printf 'a\nb')")" 'a" & return & "b'
+
+printf '\nРазбор ответа кнопки:\n'
+assert_eq 'кнопка'    "$(gate_dialog_button 'button returned:Запустить, gave up:false')" 'Запустить'
+assert_eq 'пусто'     "$(gate_dialog_button '')" ''
+
+printf '\nОпрос сервисов (заглушка curl):\n'
+FAKE_CF='fl=1
+ip=1.2.3.4
+loc=RU
+colo=DME'
+FAKE_IPAPI='{"ip":"1.2.3.4","country":"Russia"}'
+FAKE_IPINFO='RU'
+export FAKE_CF FAKE_IPAPI FAKE_IPINFO
+gate_probe 'cf'
+assert_eq 'cf loc'  "$G_COUNTRY" 'RU'
+assert_eq 'cf ip'   "$G_IP" '1.2.3.4'
+gate_probe 'ipapi'
+assert_eq 'ipapi country' "$G_COUNTRY" 'RU'
+gate_probe 'ipinfo'
+assert_eq 'ipinfo text'   "$G_COUNTRY" 'RU'
+
+FAKE_CF='loc=DE
+ip=5.175.248.115'
+FAKE_IPAPI='{"country":"Germany"}'
+FAKE_IPINFO='PL'
+export FAKE_CF FAKE_IPAPI FAKE_IPINFO
+gate_probe 'cf';     C1=$G_COUNTRY
+gate_probe 'ipapi';  C2=$G_COUNTRY
+gate_probe 'ipinfo'; C3=$G_COUNTRY
+assert_eq 'не-RU вердикт' "$(gate_verdict "$C1" "$C2" "$C3")" 'nonru'
+
+FAKE_CF='FAIL'; FAKE_IPAPI='FAIL'; FAKE_IPINFO='FAIL'
+export FAKE_CF FAKE_IPAPI FAKE_IPINFO
+gate_probe 'cf';     C1=$G_COUNTRY
+gate_probe 'ipapi';  C2=$G_COUNTRY
+gate_probe 'ipinfo'; C3=$G_COUNTRY
+assert_eq 'таймаут → noanswer' "$(gate_verdict "$C1" "$C2" "$C3")" 'noanswer'
+
+printf '\nЛог: формат и отсутствие BOM:\n'
+rm -f "$APPARBITER_LOG_DIR/launcher.log"
+gate_log 'ngate' 'ru' 'cf:RU|ipapi:RU|ipinfo:RU' 'launch' ''
+LINE=$(sed -n '1p' "$APPARBITER_LOG_DIR/launcher.log")
+assert_true 'префикс [launcher]' "$(case "$LINE" in '[launcher] '*) echo 1;; *) echo 0;; esac)"
+assert_true 'поля по порядку' "$(case "$LINE" in *' app=ngate verdict=ru services=cf:RU|ipapi:RU|ipinfo:RU action=launch') echo 1;; *) echo 0;; esac)"
+assert_true 'дата YYYY-MM-DD HH:MM:SS' "$(printf '%s' "$LINE" | grep -qE '^\[launcher\] [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} ' && echo 1 || echo 0)"
+assert_true 'без BOM' "$(head -c 3 "$APPARBITER_LOG_DIR/launcher.log" | od -An -tx1 | grep -q 'ef bb bf' && echo 0 || echo 1)"
+assert_true 'monitor.log не создан' "$([ -f "$APPARBITER_LOG_DIR/monitor.log" ] && echo 0 || echo 1)"
+assert_true 'stats.log не создан'   "$([ -f "$APPARBITER_LOG_DIR/stats.log" ] && echo 0 || echo 1)"
+gate_log 'ngate' 'nonru' 'cf:DE|ipapi:DE|ipinfo:DE' 'override' 'reason="тест"'
+assert_true 'extra дописан' "$(sed -n '2p' "$APPARBITER_LOG_DIR/launcher.log" | grep -q 'reason="тест"$' && echo 1 || echo 0)"
+
+printf '\nСквозной поток gate_main:\n'
+mkdir -p "$WORK/Applications/NGate.app"
+cat > "$APPARBITER_CONF" <<EOF
+ngate|CryptoPro NGate|ru.cryptopro.ngate|$WORK/Applications/NGate.app
+EOF
+FAKE_CF='loc=RU
+ip=1.2.3.4'
+FAKE_IPAPI='{"country":"Russia","ip":"1.2.3.4"}'
+FAKE_IPINFO='RU'
+FAKE_BUTTON='Запустить'
+export FAKE_CF FAKE_IPAPI FAKE_IPINFO FAKE_BUTTON
+rm -f "$APPARBITER_LOG_DIR/launcher.log" "$STUB_LOG"
+gate_main 'ngate'
+assert_eq 'ru → launch' "$(sed -n 's/.*action=\([a-z]*\).*/\1/p' "$APPARBITER_LOG_DIR/launcher.log")" 'launch'
+assert_true 'open -b вызван' "$(grep -q -- '-b ru.cryptopro.ngate' "$STUB_LOG" && echo 1 || echo 0)"
+assert_true 'диалог с 3 с'  "$(grep -q 'giving up after 3' "$STUB_LOG" && echo 1 || echo 0)"
+
+FAKE_CF='loc=DE'; FAKE_IPAPI='{"country":"Germany"}'; FAKE_IPINFO='DE'
+FAKE_BUTTON='Отмена'
+export FAKE_CF FAKE_IPAPI FAKE_IPINFO FAKE_BUTTON
+rm -f "$APPARBITER_LOG_DIR/launcher.log" "$STUB_LOG"
+gate_main 'ngate'
+assert_eq 'nonru + отмена → cancel' "$(sed -n 's/.*action=\([a-z]*\).*/\1/p' "$APPARBITER_LOG_DIR/launcher.log")" 'cancel'
+assert_true 'при отмене open не вызван' "$([ -f "$STUB_LOG" ] && grep -q -- '-b ' "$STUB_LOG" && echo 0 || echo 1)"
+
+FAKE_BUTTON='Всё равно запустить'
+export FAKE_BUTTON
+rm -f "$APPARBITER_LOG_DIR/launcher.log" "$STUB_LOG"
+gate_main 'ngate'
+assert_eq 'nonru + согласие → override' "$(sed -n 's/.*action=\([a-z]*\).*/\1/p' "$APPARBITER_LOG_DIR/launcher.log")" 'override'
+
+FAKE_CF='FAIL'; FAKE_IPAPI='FAIL'; FAKE_IPINFO='FAIL'
+FAKE_BUTTON='Запустить'
+export FAKE_CF FAKE_IPAPI FAKE_IPINFO FAKE_BUTTON
+rm -f "$APPARBITER_LOG_DIR/launcher.log" "$STUB_LOG"
+gate_main 'ngate'
+assert_eq 'noanswer + согласие → manual' "$(sed -n 's/.*action=\([a-z]*\).*/\1/p' "$APPARBITER_LOG_DIR/launcher.log")" 'manual'
+assert_true 'текст ручной проверки' "$(grep -q 'Нет ответа от сервисов проверки гео-IP' "$STUB_LOG" && echo 1 || echo 0)"
+
+FAKE_CF='loc=RU'; FAKE_IPAPI='{"country":"Germany"}'; FAKE_IPINFO='RU'
+export FAKE_CF FAKE_IPAPI FAKE_IPINFO
+rm -f "$APPARBITER_LOG_DIR/launcher.log" "$STUB_LOG"
+gate_main 'ngate'
+assert_eq 'mixed + согласие → manual' "$(sed -n 's/.*action=\([a-z]*\).*/\1/p' "$APPARBITER_LOG_DIR/launcher.log")" 'manual'
+assert_true 'текст разнобоя' "$(grep -q 'вернули разные страны' "$STUB_LOG" && echo 1 || echo 0)"
+
+FAKE_CF='loc=RU'; FAKE_IPAPI='{"country":"Russia"}'; FAKE_IPINFO='RU'
+FAKE_OPEN_FAIL=1
+export FAKE_CF FAKE_IPAPI FAKE_IPINFO FAKE_OPEN_FAIL
+rm -f "$APPARBITER_LOG_DIR/launcher.log" "$STUB_LOG"
+gate_main 'ngate'
+assert_eq 'сбой запуска → error' "$(sed -n 's/.*action=\([a-z]*\).*/\1/p' "$APPARBITER_LOG_DIR/launcher.log")" 'error'
+unset FAKE_OPEN_FAIL
+
+rm -f "$APPARBITER_LOG_DIR/launcher.log"
+gate_main 'nosuchapp'
+assert_eq 'нет записи → error' "$(sed -n 's/.*action=\([a-z]*\).*/\1/p' "$APPARBITER_LOG_DIR/launcher.log")" 'error'
+
+cat > "$APPARBITER_CONF" <<EOF
+ngate|CryptoPro NGate|ru.cryptopro.ngate|$WORK/Applications/НетТакого.app
+EOF
+rm -f "$APPARBITER_LOG_DIR/launcher.log"
+gate_main 'ngate'
+assert_eq 'нет приложения → noexe' "$(sed -n 's/.*action=\([a-z]*\).*/\1/p' "$APPARBITER_LOG_DIR/launcher.log")" 'noexe'
+
+printf '\nИТОГ: %s PASS, %s FAIL\n' "$PASS" "$FAIL"
+[ "$FAIL" -eq 0 ] || exit 1
+exit 0
