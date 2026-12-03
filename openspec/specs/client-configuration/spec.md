@@ -4,11 +4,19 @@
 
 Конфигурируемый набор отслеживаемых клиентов: read-only каталог известных VPN-клиентов и рабочих приложений (`clients.catalog.json`) плюс пользовательский `config.json` (активные клиенты, две группы, переопределения, обученные правила). Определяет, какие процессы и службы монитор наблюдает, и как разрешает неоднозначные общие ядра.
 
+**Термины и акторы.**
+
+- **Установщик** поставляет каталог и задаёт активных клиентов при установке; **монитор** читает конфиг при старте и применяет его.
+- **Каталог** (`clients.catalog.json`) — read-only список известных клиентов; **конфиг** (`config.json`) — пользовательские настройки поверх каталога.
+- **Матчер** — набор полей (`name`, `pathContains`, `parentName`, `cmdlineContains`), по которым процесс относится к клиенту.
+- **Override** — пользовательская правка полей каталожной записи (`match`, `service`, `label`).
+- **Общее ядро** — exe, который запускают несколько клиентов; **обученное правило** (`learnedRules`) — сохранённый ответ пользователя о принадлежности такого процесса.
+
 ## Requirements
 
 ### Requirement: Config file and catalog
 
-The system SHALL хранить пользовательские настройки в `C:\ProgramData\AppArbiter\config.json` (схема v1) и поставлять read-only каталог известных клиентов `clients.catalog.json`; при старте монитор SHALL объединять каталог с пользовательскими переопределениями и использовать только активных клиентов.
+Установщик SHALL поставлять read-only каталог известных клиентов `clients.catalog.json`; монитор SHALL хранить пользовательские настройки в `C:\ProgramData\AppArbiter\config.json` (схема v1), при старте объединять каталог с пользовательскими переопределениями и использовать только активных клиентов.
 
 #### Scenario: Merge catalog and config
 
@@ -18,20 +26,25 @@ The system SHALL хранить пользовательские настрой�
 #### Scenario: Legacy config
 
 - **WHEN** `config.json` содержит только `StartupGraceSec` (старый формат)
-- **THEN** активируется дефолтный набор клиентов (эквивалент v1.3 + Citrix) и дефолтные группы work/personal
+- **THEN** активируется текущий дефолтный набор: work — NGate, IVA Connect, Onyx, Citrix; personal — Happ, FlClash, v2rayN (состав см. `process-conflict-guard` → Default group membership) и дефолтные группы work/personal
 
 ### Requirement: Active client selection
 
-The system SHALL наблюдать только клиентов из `activeClients`: неактивные клиенты SHALL NOT попадать ни в WQL-подписку, ни в цикл служб; выбор активных клиентов SHALL поддерживаться при установке и изменении конфига в рантайме.
+Монитор SHALL наблюдать только клиентов из `activeClients`: неактивные клиенты SHALL NOT попадать ни в WQL-подписку (WQL — язык запросов WMI), ни в цикл служб. Установщик SHALL поддерживать выбор активных клиентов при установке и при изменении конфига; новое значение применяется после перезапуска монитора.
 
 #### Scenario: Inactive client ignored
 
 - **WHEN** клиент есть в каталоге, но не в `activeClients`
 - **THEN** его процессы не отслеживаются и его служба не управляется
 
+#### Scenario: Config change needs restart
+
+- **WHEN** `activeClients` изменён в `config.json` во время работы монитора
+- **THEN** монитор продолжает наблюдать прежний набор до перезапуска задачи
+
 ### Requirement: Groups from config
 
-The system SHALL определять ровно две взаимоисключающие группы из `config.json` (`groups[].members`); члены групп SHALL быть подмножеством `activeClients`; клиент вне групп MAY иметь службу, но SHALL NOT участвовать в конфликте групп.
+Монитор SHALL определять ровно две взаимоисключающие группы из `config.json` (`groups[].members`); члены групп SHALL быть подмножеством `activeClients`; клиент вне групп MAY иметь службу, но SHALL NOT участвовать в конфликте групп.
 
 #### Scenario: Two groups
 
@@ -40,7 +53,7 @@ The system SHALL определять ровно две взаимоисключ
 
 ### Requirement: Config validation and fallback
 
-The system SHALL валидировать конфиг (существование id в каталоге, ровно 2 группы, members ⊆ activeClients, диапазон `startupGraceSec` 0–600) и при ошибке SHALL записать причину в `monitor.log` и использовать безопасный дефолтный набор, а не падать.
+Монитор SHALL валидировать конфиг (существование id в каталоге, ровно 2 группы, members ⊆ activeClients, диапазон `startupGraceSec` 0–600) и при ошибке SHALL записать причину в `monitor.log` и использовать безопасный дефолтный набор, а не падать.
 
 #### Scenario: Invalid config
 
@@ -49,7 +62,7 @@ The system SHALL валидировать конфиг (существовани
 
 ### Requirement: Learned rules persistence
 
-The system SHALL хранить обученные правила разрешения неоднозначных ядер в `config.json.learnedRules` (матчер клиента или ignore-правило по сигнатуре name+путь/родитель); монитор SHALL применять их при последующих событиях, а трей SHALL записывать выбор пользователя и удалять `pending-decision.json`.
+Монитор SHALL применять обученные правила разрешения неоднозначных ядер из `config.json.learnedRules` (матчер клиента или ignore-правило по сигнатуре name+путь/родитель) при последующих событиях, а трей SHALL записывать выбор пользователя в `learnedRules` и удалять `pending-decision.json`.
 
 #### Scenario: Persist decision
 

@@ -265,32 +265,50 @@ Set-Service -Name 'HAPP_SERVICE_NAME' -StartupType Disabled
 
 ## Изменение конфигурации
 
-Группы и правила служб — в начале `AppArbiter.ps1`:
+Состав отслеживаемых программ и правила служб задаются в `C:\ProgramData\AppArbiter\config.json`, а не в коде. Каталог известных клиентов `clients.catalog.json` — read-only: он поставляется вместе с программой и перезаписывается при обновлении, поэтому правки в него не вносятся.
 
-```powershell
-$Group1 = @('IVA Connect', 'ngateclient', 'Onyx')
-$Group2 = @('Happ', 'xray', 'FlClashX', 'FlClashCore')
+`config.json` (схема v1):
 
-$ServiceRules = @(
-    @{ App = 'Happ';        Service = 'HappService' },
-    @{ App = 'ngateclient'; Service = 'ngatetunservice' },
-    @{ App = 'FlClashX';    Service = 'FlClashHelperService' }
-)
+```json
+{
+  "schemaVersion": 1,
+  "startupGraceSec": 10,
+  "activeClients": ["ngate", "iva", "onyx", "citrix", "happ", "flclash", "v2rayn"],
+  "groups": [
+    { "id": "work", "label": "Рабочие", "members": ["ngate", "iva", "onyx", "citrix"] },
+    { "id": "personal", "label": "Личные", "members": ["happ", "flclash", "v2rayn"] }
+  ],
+  "clientOverrides": {},
+  "learnedRules": []
+}
 ```
 
-Указываются имена процессов **без `.exe`**. Проверить имя можно так:
+- `activeClients` — какие клиенты наблюдаются. Неактивный клиент не попадает ни в подписку на процессы, ни в цикл служб.
+- `groups` — ровно две взаимоисключающие группы; члены групп должны входить в `activeClients`.
+- `clientOverrides.<id>` — правка полей каталожной записи (`match`, `service`, `label`) без изменения каталога.
+- `learnedRules` — обученные ответы о принадлежности неоднозначных ядер; пишутся треем, вручную не редактируются.
+- `startupGraceSec` — сколько секунд после старта монитора службы не трогаются (0–600).
+
+Имена процессов указываются **без `.exe`**. Проверить имя можно так:
 
 ```powershell
 Get-Process | Where-Object { $_.Path -like '*FlClash*' } | Select-Object ProcessName, Path
 ```
 
-Применить изменения: перезапустить `Install-AppArbiter.ps1` либо вручную:
+Состав клиентов проще менять установщиком:
 
 ```powershell
-Copy-Item C:\Tools\AppArbiter\AppArbiter.ps1 C:\ProgramData\AppArbiter\AppArbiter.ps1 -Force
+powershell -ExecutionPolicy Bypass -File .\AppArbiterSetup.ps1 -Action Configure
+```
+
+Конфиг читается только при старте монитора. После правки вручную перезапустите задачу:
+
+```powershell
 Stop-ScheduledTask  -TaskName 'AppArbiterMonitor'
 Start-ScheduledTask -TaskName 'AppArbiterMonitor'
 ```
+
+Нормативное описание полей и правил — в `openspec/specs/client-configuration/`.
 
 ## Обновление версии
 
@@ -298,7 +316,7 @@ Start-ScheduledTask -TaskName 'AppArbiterMonitor'
 
 Версия видна:
 - в трее — в первой строке меню (**AppArbiter 1.9.1**);
-- в логе — в строке запуска: `AppArbiter v1.9.1 started (config-driven). grace=10 active=6`.
+- в логе — в строке запуска: `AppArbiter 1.9.1 started (event-driven; active: NGate, IVA Connect, …; services: ngatetunservice, …)`.
 
 ## Полезные команды
 
@@ -376,14 +394,14 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force -ErrorAction SilentlyCont
 `(Get-ScheduledTaskInfo -TaskName 'AppArbiterMonitor').LastTaskResult` покажет код. Для деталей — запустить вручную: `powershell -ExecutionPolicy Bypass -File C:\ProgramData\AppArbiter\AppArbiter.ps1`.
 
 **NGate/Happ/FlClash выдают ошибку после остановки службы.**
-Служба не должна убиваться как процесс — только через `ServiceController`. Убедитесь, что в `$Group1`/`$Group2` **нет** имён служб (`happd`, `ngateclienttunservice`, `FlClashHelperService`). Все они управляются через `ServiceManager`.
+Служба не должна убиваться как процесс — только через `ServiceController`. Убедитесь, что в группах `config.json` (`groups[].members`) **нет** имён служб (`happd`, `ngateclienttunservice`, `FlClashHelperService`). Все они управляются через `ServiceManager`.
 
 **Стрелка у пункта «Настройки» пропала.**
 В коде пункта должен быть placeholder-элемент (`$menuSettings.DropDownItems.Add('_')`) до `add_DropDownOpening`. Если его убрать — стрелка снова будет появляться только при наведении.
 
 ## Как это работает
 
-- **`ProcessGuard`** — событийный. Подписан на `Win32_ProcessStartTrace` по всем процессам из `$Group1` / `$Group2`. При старте конфликтующего — убивает его через `taskkill /F /T`, показывает окно, пишет в лог и в статистику. Реакция — единицы миллисекунд.
+- **`ProcessGuard`** — событийный. Подписан на `Win32_ProcessStartTrace` по именам процессов активных клиентов из `config.json`. При старте конфликтующего — убивает его через `taskkill /F /T`, показывает окно, пишет в лог и в статистику. Реакция — единицы миллисекунд.
 - **`ServiceManager`** — опрашивает состояние `Happ.exe` / `xray.exe` / `ngateclient.exe` / `FlClashX.exe` / `FlClashCore.exe` раз в секунду. При старте «главного» приложения запускает связанную службу через `ServiceController.Start()` (если она ещё не запущена). При остановке — ждёт 2 секунды и останавливает службу через `ServiceController.Stop()`. Первые `StartupGraceSec` секунд после старта монитора службы не трогаются.
 - **Настройки** хранятся в `C:\ProgramData\AppArbiter\config.json`, редактируются из трея, применяются при следующем старте монитора.
 - **Статистика** накапливается в `C:\ProgramData\AppArbiter\stats.log` (одна строка на срабатывание). Трей агрегирует по дням при открытии окна.

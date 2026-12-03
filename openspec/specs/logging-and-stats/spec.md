@@ -4,11 +4,17 @@
 
 Потокобезопасное логирование и статистика срабатываний в UTF-8 BOM, пригодные для парсинга треем и чтения PowerShell 5.1 без кракозябр.
 
+**Термины и акторы.**
+
+- **Монитор** (`AppArbiter.ps1`) пишет `monitor.log` и `stats.log`; **трей** (`TrayIcon.ps1`) пишет `tray.log` и считает статистику по `stats.log`.
+- **UTF-8 BOM** — три байта `EF BB BF` в начале файла; без них PowerShell 5.1 читает текст как ANSI и ломает кириллицу.
+- **Самый часто закрывавшийся процесс** — процесс с наибольшим числом завершений в `stats.log`; в окне статистики показывается строкой «Чаще всего закрывалось: …».
+
 ## Requirements
 
 ### Requirement: monitor.log format
 
-The system SHALL писать строки `monitor.log` в формате `YYYY-MM-DD HH:mm:ss.fff  [arb]  <message>`, потокобезопасно (`lock`), создавая UTF-8 BOM при первом создании файла.
+Монитор SHALL писать строки `monitor.log` в формате `YYYY-MM-DD HH:mm:ss.fff  [arb]  <message>`, потокобезопасно (`lock`), создавая UTF-8 BOM при первом создании файла.
 
 #### Scenario: Log line
 
@@ -17,7 +23,7 @@ The system SHALL писать строки `monitor.log` в формате `YYYY
 
 ### Requirement: monitor.log rotation
 
-The system SHALL ротировать `monitor.log` при превышении 1 MB в `monitor-<yyyyMMdd-HHmmss>.log`.
+Монитор SHALL ротировать `monitor.log` при превышении 1 MB в `monitor-<yyyyMMdd-HHmmss>.log`.
 
 #### Scenario: Rotation
 
@@ -26,7 +32,7 @@ The system SHALL ротировать `monitor.log` при превышении 
 
 ### Requirement: stats.log format
 
-The system SHALL добавлять строки конфликтов в `stats.log` в формате `YYYY-MM-DD HH:mm:ss.fff  <victim>  <conflict>`; файл append-only и не ротируется.
+Монитор SHALL добавлять строки конфликтов в `stats.log` в формате `YYYY-MM-DD HH:mm:ss.fff  <victim>  <conflict>`; файл append-only и не ротируется.
 
 #### Scenario: Conflict recorded
 
@@ -35,7 +41,7 @@ The system SHALL добавлять строки конфликтов в `stats.
 
 ### Requirement: Statistics aggregation
 
-The system SHALL считать статистику по `stats.log` (сегодня / 7 дней / 30 дней / всего, top victim); строки без совпадения с `^\d{4}-\d{2}-\d{2}` игнорируются; удаление `stats.log` обнуляет статистику.
+Трей SHALL считать статистику по `stats.log` (сегодня / 7 дней / 30 дней / всего и самый часто закрывавшийся процесс); строки без совпадения с `^\d{4}-\d{2}-\d{2}` игнорируются; удаление `stats.log` обнуляет статистику.
 
 #### Scenario: Parse stats
 
@@ -44,7 +50,7 @@ The system SHALL считать статистику по `stats.log` (сего�
 
 ### Requirement: tray.log format
 
-The system SHALL писать ошибки трея в `tray.log` в формате `YYYY-MM-DD HH:mm:ss.fff  [tray]  <message>` через `Write-TrayLog` (UTF-8 BOM); файл не ротируется, а сбой записи лога SHALL NOT ронять трей.
+Трей SHALL писать ошибки трея в `tray.log` в формате `YYYY-MM-DD HH:mm:ss.fff  [tray]  <message>` через `Write-TrayLog` (UTF-8 BOM); файл не ротируется, а сбой записи лога SHALL NOT ронять трей.
 
 #### Scenario: Tray error
 

@@ -4,11 +4,18 @@
 
 Установка задачи Планировщика и автозапуска трея, обновление и удаление; сохранение кодировки UTF-8 BOM для PowerShell 5.1.
 
+**Термины и акторы.**
+
+- **Установщик** — актор всех требований этой спеки; в коде — `AppArbiterSetup.ps1` (обёртка `Install-AppArbiter.ps1`).
+- **Сторож процессов** и **проверка страны перед запуском** — два компонента продукта, выбираемые при установке (`guard` и `launcher`).
+- **Папка данных** — `C:\ProgramData\AppArbiter`; **папка установщика** — каталог, из которого запускался установщик (удаление её не автоматизировано).
+- **UAC** — запрос повышения прав Windows; **ACL** — список прав доступа к папке.
+
 ## Requirements
 
 ### Requirement: Data folder and ACL
 
-The system SHALL создавать `C:\ProgramData\AppArbiter\` и выдавать группе `Users` право `Modify`, чтобы трей без админ-прав мог писать `config.json` и `stats.log`.
+Установщик SHALL создавать `C:\ProgramData\AppArbiter\` и выдавать группе `Users` право `Modify`, чтобы трей без админ-прав мог писать `config.json` и `stats.log`.
 
 #### Scenario: Install folder
 
@@ -17,7 +24,7 @@ The system SHALL создавать `C:\ProgramData\AppArbiter\` и выдава
 
 ### Requirement: Scheduled task
 
-The system SHALL регистрировать задачу `AppArbiterMonitor` со скрытым запуском `powershell.exe`, `-AtLogOn` для текущего пользователя, `-LogonType Interactive -RunLevel Highest`, без лимита времени и с автоперезапуском, затем запустить её. Перед регистрацией SHALL остановить прежнюю задачу, убить прежние процессы монитора и скопировать `AppArbiter.ps1` в `ProgramData`.
+Установщик SHALL регистрировать задачу `AppArbiterMonitor` со скрытым запуском `powershell.exe`, `-AtLogOn` для текущего пользователя, `-LogonType Interactive -RunLevel Highest`, без лимита времени и с автоперезапуском, затем запустить её. Перед регистрацией SHALL остановить прежнюю задачу, убить прежние процессы монитора и скопировать `AppArbiter.ps1` в `ProgramData`.
 
 #### Scenario: Install task
 
@@ -38,7 +45,7 @@ The system SHALL регистрировать задачу `AppArbiterMonitor` �
 
 ### Requirement: Tray startup shortcut
 
-The system SHALL создавать ярлык `AppArbiter Tray.lnk` в папке Startup: target `powershell.exe`, arguments `-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "<TrayIcon.ps1>"`, WindowStyle Minimized.
+Установщик SHALL создавать ярлык `AppArbiter Tray.lnk` в папке Startup: target `powershell.exe`, arguments `-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "<TrayIcon.ps1>"`, WindowStyle Minimized.
 
 #### Scenario: Install tray
 
@@ -47,7 +54,7 @@ The system SHALL создавать ярлык `AppArbiter Tray.lnk` в папк
 
 ### Requirement: Update
 
-The system SHALL поддерживать обновление повторным запуском `Install-AppArbiter.ps1` (от админа) и перезапуском трея (убить процессы `*TrayIcon.ps1*`, запустить заново).
+Установщик SHALL поддерживать обновление повторным запуском `Install-AppArbiter.ps1` (от админа) и перезапуском трея (убить процессы `*TrayIcon.ps1*`, запустить заново).
 
 #### Scenario: Update
 
@@ -56,21 +63,31 @@ The system SHALL поддерживать обновление повторны�
 
 ### Requirement: Uninstall
 
-The system SHALL поддерживать удаление: удалить ярлык Startup и убить процессы трея; остановить и удалить задачу `AppArbiterMonitor`, убить процессы монитора (от админа); удалить созданные ярлыки лаунчеров с рабочего стола и из меню Пуск; удалить `C:\ProgramData\AppArbiter` и `C:\Tools\AppArbiter`.
+Установщик SHALL поддерживать удаление: удалить ярлык Startup и завершить процессы трея; остановить и удалить задачу `AppArbiterMonitor`, завершить процессы монитора (от админа); удалить созданные ярлыки лаунчеров с рабочего стола и из меню Пуск; удалить папку данных `C:\ProgramData\AppArbiter`. Папку, из которой запускался установщик, SHALL NOT удалять автоматически — только сообщить, что её можно удалить вручную.
 
 #### Scenario: Uninstall
 
-- **WHEN** выполнены шаги удаления
-- **THEN** задача, ярлыки, процессы и папки удалены
+- **WHEN** выполнены шаги удаления без сохранения данных
+- **THEN** задача, ярлыки и процессы удалены, папка данных удалена целиком
 
 #### Scenario: Launcher shortcuts removed
 
 - **WHEN** выполняется удаление
 - **THEN** ярлыки лаунчеров, созданные установщиком, удалены с рабочего стола и из меню Пуск; ярлыки пользователя, созданные не установщиком, не затрагиваются
 
+#### Scenario: Keep data
+
+- **WHEN** удаление запущено с `-KeepData` или пользователь ответил «да» на вопрос «Сохранить конфиг и логи (config.json, *.log)?»
+- **THEN** `config.json` и файлы `*.log` остаются в папке данных, рабочие скрипты и папка `launchers\` удаляются
+
+#### Scenario: Installer folder kept
+
+- **WHEN** удаление завершено
+- **THEN** папка установщика остаётся на месте, выводится сообщение о возможности удалить её вручную
+
 ### Requirement: UTF-8 BOM encoding
 
-The system SHALL хранить все `.ps1` в UTF-8 with BOM (первые три байта `EF BB BF`); без BOM PowerShell 5.1 читает файл как ANSI и ломает кириллицу.
+Скрипты `.ps1` SHALL храниться в UTF-8 with BOM (первые три байта `EF BB BF`); без BOM PowerShell 5.1 читает файл как ANSI и ломает кириллицу.
 
 #### Scenario: BOM check
 
@@ -79,7 +96,7 @@ The system SHALL хранить все `.ps1` в UTF-8 with BOM (первые т
 
 ### Requirement: Unified setup script
 
-The system SHALL предоставлять единый скрипт `AppArbiterSetup.ps1` с действиями `Install`, `Uninstall`, `Update`, `Status`, `Configure` (параметры `-Action/-Clients/-Silent/-Launchers/-LauncherLocations/-Components` и интерактивное меню); действия SHALL наследовать поведение установки/обновления/удаления, описанное в этой спеке; `Install-AppArbiter.ps1` и `Install-Tray.ps1` SHALL сохраняться как обёртки.
+Установщик SHALL предоставлять единый скрипт `AppArbiterSetup.ps1` с действиями `Install`, `Uninstall`, `Update`, `Status`, `Configure` (параметры `-Action/-Clients/-Silent/-Launchers/-LauncherLocations/-Components` и интерактивное меню); действия SHALL наследовать поведение установки/обновления/удаления, описанное в этой спеке; `Install-AppArbiter.ps1` и `Install-Tray.ps1` SHALL сохраняться как обёртки.
 
 #### Scenario: Single entry point
 
@@ -103,7 +120,7 @@ The system SHALL предоставлять единый скрипт `AppArbite
 
 ### Requirement: Install-time client selection
 
-The system SHALL показывать шаги только для выбранных компонентов: сторож — VPN-клиенты личной группы и рабочая группа (по умолчанию все; можно отдельные или ничего), проверка страны — ярлыки-лаунчеры (по умолчанию ничего). Нумерация «Шаг N из M» SHALL соответствовать числу шагов (2 для `guard`, 1 для `launcher`, 3 для `all`); результат шагов сторожа SHALL писаться в `config.json.groups` и `activeClients`; «ничего» SHALL NOT блокировать установку.
+Установщик SHALL показывать шаги только для выбранных компонентов: сторож — VPN-клиенты личной группы и рабочая группа (по умолчанию все; можно отдельные или ничего), проверка страны — ярлыки-лаунчеры (по умолчанию ничего). Нумерация «Шаг N из M» SHALL соответствовать числу шагов (2 для `guard`, 1 для `launcher`, 3 для `all`); результат шагов сторожа SHALL писаться в `config.json.groups` и `activeClients`; «ничего» SHALL NOT блокировать установку.
 
 #### Scenario: Step 1 VPN clients
 
@@ -147,7 +164,7 @@ The system SHALL показывать шаги только для выбран�
 
 ### Requirement: Quick start guide
 
-The system SHALL поставлять краткое руководство `docs/QUICKSTART.md` (цель ≤ ~60 строк), покрывающее установку, выбор клиентов, запуск, настройку, удаление и расположение логов, со ссылками на полные документы.
+Установщик SHALL поставлять краткое руководство `docs/QUICKSTART.md` (цель ≤ ~60 строк), покрывающее установку, выбор клиентов, запуск, настройку, удаление и расположение логов, со ссылками на полные документы.
 
 #### Scenario: Guide present
 
@@ -156,7 +173,7 @@ The system SHALL поставлять краткое руководство `doc
 
 ### Requirement: Intro screen
 
-The system SHALL перед любыми шагами установки в интерактивном режиме показывать экран-знакомство: краткое назначение программы и описание двух компонентов, у каждого — «что делает», «от чего защищает», «от чего не защищает». Тексты SHALL быть одинаковыми в GUI и консольном варианте и SHALL NOT расходиться с `docs/USER_INSTRUCTIONS.md`. В режиме `-Silent` экран SHALL NOT показываться.
+Установщик SHALL перед любыми шагами установки в интерактивном режиме показывать экран-знакомство: краткое назначение программы и описание двух компонентов, у каждого — «что делает», «от чего защищает», «от чего не защищает». Тексты SHALL быть одинаковыми в GUI и консольном варианте и SHALL NOT расходиться с `docs/USER_INSTRUCTIONS.md`. В режиме `-Silent` экран SHALL NOT показываться.
 
 #### Scenario: Intro shown before selection
 
@@ -180,7 +197,7 @@ The system SHALL перед любыми шагами установки в ин
 
 ### Requirement: Component selection
 
-The system SHALL предоставлять выбор состава установки из трёх вариантов: `all` (сторож процессов и проверка страны перед запуском), `guard` (только сторож процессов), `launcher` (только проверка страны перед запуском); в интерактивном режиме по умолчанию SHALL быть выбран `all`. Параметр `-Components` SHALL принимать те же значения; неизвестное значение SHALL приводить к ошибке с перечислением допустимых и ненулевому коду выхода.
+Установщик SHALL предоставлять выбор состава установки из трёх вариантов: `all` (сторож процессов и проверка страны перед запуском), `guard` (только сторож процессов), `launcher` (только проверка страны перед запуском); в интерактивном режиме по умолчанию SHALL быть выбран `all`. Параметр `-Components` SHALL принимать те же значения; неизвестное значение SHALL приводить к ошибке с перечислением допустимых и ненулевому коду выхода.
 
 #### Scenario: Interactive default
 
@@ -219,7 +236,7 @@ The system SHALL предоставлять выбор состава устан
 
 ### Requirement: Component-aware update
 
-The system SHALL при `Update` обновлять только фактически установленные компоненты: сторож — если зарегистрирована задача `AppArbiterMonitor`, проверка страны — если существует папка `launchers\` в папке данных. Если признаков установки нет, SHALL обновляться оба компонента.
+Установщик SHALL при `Update` обновлять только фактически установленные компоненты: сторож — если зарегистрирована задача `AppArbiterMonitor`, проверка страны — если существует папка `launchers\` в папке данных. Если признаков установки нет, SHALL обновляться оба компонента.
 
 #### Scenario: Update launcher-only install
 
@@ -233,7 +250,7 @@ The system SHALL при `Update` обновлять только фактиче�
 
 ### Requirement: Status shows components
 
-The system SHALL в `Status` показывать, какие компоненты установлены: сторож процессов и проверка страны перед запуском.
+Установщик SHALL в `Status` показывать, какие компоненты установлены: сторож процессов и проверка страны перед запуском.
 
 #### Scenario: Status composition
 

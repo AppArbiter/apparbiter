@@ -2,13 +2,20 @@
 
 ## Purpose
 
-Синхронизация связанных служб Windows с приложениями через `ServiceController`, независимо от `ProcessGuard`: запуск службы при старте приложения и остановка при его закрытии.
+Синхронизация связанных служб Windows с приложениями через `ServiceController`, независимо от сторожа процессов: запуск службы при старте приложения и остановка при его закрытии.
+
+**Термины и акторы.**
+
+- **Монитор** — актор всех требований этой спеки; синхронизация служб идёт в его процессе, независимо от сторожа процессов.
+- **SCM** (Service Control Manager) — диспетчер служб Windows; **`ServiceController`** — .NET-класс обращения к нему.
+- **Правило** — пара «клиент → служба», строящаяся из активного клиента с непустым полем `service`.
+- **`ServiceMissing`** — отметка правила, чья служба не найдена в системе; такие правила пропускаются и перепроверяются раз в 5 минут.
 
 ## Requirements
 
 ### Requirement: Service rules
 
-The system SHALL строить пары «клиент → служба» из **активных** клиентов конфига с непустым полем `service` (дефолт: `Happ → HappService`, `ngateclient → ngatetunservice`, `FlClash → FlClashHelperService`); каждое правило реагирует только на своё приложение; клиенты внутри личной группы независимы.
+Монитор SHALL строить пары «клиент → служба» из **активных** клиентов конфига с непустым полем `service` (дефолт: `Happ → HappService`, `ngateclient → ngatetunservice`, `FlClash → FlClashHelperService`); каждое правило реагирует только на своё приложение; клиенты внутри личной группы независимы.
 
 #### Scenario: Happ only
 
@@ -22,7 +29,7 @@ The system SHALL строить пары «клиент → служба» из 
 
 ### Requirement: Polling loop
 
-The system SHALL опрашивать приложение каждого активного правила раз в 1 секунду, подтверждая presence матчером клиента (имя + путь/родитель/командная строка), а не только `GetProcessesByName`. При переходе «запустилось» (`false → true`) ждать `AppStartSettle` (1 с) и при необходимости вызвать `ServiceController.Start()`; при переходе «остановилось» (`true → false`) ждать `StopDelay` (2 с) и при необходимости вызвать `ServiceController.Stop()` с `WaitForStatus`.
+Монитор SHALL опрашивать приложение каждого активного правила раз в 1 секунду, подтверждая наличие процесса матчером клиента (имя + путь/родитель/командная строка), а не только `GetProcessesByName`. При переходе «запустилось» (`false → true`) ждать `AppStartSettle` (1 с) и при необходимости вызвать `ServiceController.Start()`; при переходе «остановилось» (`true → false`) ждать `StopDelay` (2 с) и при необходимости вызвать `ServiceController.Stop()` с `WaitForStatus`.
 
 #### Scenario: App start
 
@@ -41,7 +48,7 @@ The system SHALL опрашивать приложение каждого акт
 
 ### Requirement: Startup grace period
 
-The system SHALL в первые `StartupGraceSec` секунд после старта монитора (из `config.json`, default 10, диапазон 0–600) только наблюдать за службами и не запускать/не останавливать их.
+Монитор SHALL в первые `StartupGraceSec` секунд после старта монитора (из `config.json`, default 10, диапазон 0–600) только наблюдать за службами и не запускать/не останавливать их.
 
 #### Scenario: Grace active
 
@@ -55,7 +62,7 @@ The system SHALL в первые `StartupGraceSec` секунд после ст�
 
 ### Requirement: Missing services
 
-The system SHALL, если `ServiceController.Status` бросает `InvalidOperationException` «not found / не найдена», пометить правило `ServiceMissing`, записать одну строку в лог, пропускать дальнейшие проверки и перепроверять раз в 5 минут; при появлении службы — реактивировать правило.
+Монитор SHALL, если `ServiceController.Status` бросает `InvalidOperationException` «not found / не найдена», пометить правило `ServiceMissing`, записать одну строку в лог, пропускать дальнейшие проверки и перепроверять раз в 5 минут; при появлении службы — реактивировать правило.
 
 #### Scenario: Service removed
 
@@ -69,7 +76,7 @@ The system SHALL, если `ServiceController.Status` бросает `InvalidOpe
 
 ### Requirement: ServiceController not taskkill
 
-The system SHALL управлять службами через `ServiceController.Start()` / `.Stop()`, а не убийством процесса службы, чтобы сохранять консистентность SCM.
+Монитор SHALL управлять службами через `ServiceController.Start()` / `.Stop()`, а не убийством процесса службы, чтобы сохранять консистентность SCM (диспетчера служб Windows).
 
 #### Scenario: Service stop
 

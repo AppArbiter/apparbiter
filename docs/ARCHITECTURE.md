@@ -151,7 +151,7 @@ C:\ProgramData\AppArbiter\
 - `groups` — ровно 2 (`work`/`personal`); членство переопределяет `defaultGroup` каталога.
 - `clientOverrides.<id>` — правка `match`/`service`/`label` без изменения каталога.
 - `learnedRules` — обученные правила разрешения неоднозначных ядер (`action: monitor|ignore`, сигнатура `name`+`pathContains`+`parentName`).
-- Обратная совместимость: старый `config.json` только с `StartupGraceSec` → дефолтный набор (v1.3 + Citrix) и дефолтные группы.
+- Обратная совместимость: старый `config.json` только с `StartupGraceSec` → текущий дефолтный набор (work — NGate, IVA Connect, Onyx, Citrix; personal — Happ, FlClash, v2rayN) и дефолтные группы.
 - Grace редактируется из трея (**ПКМ → Настройки → Grace period**); трей сохраняет полный конфиг, не затирая остальные поля.
 - Установщик выдаёт группе `Users` право `Modify` на папку, чтобы трей (без админ-прав) мог писать.
 - Нормативное поведение — `openspec/specs/client-configuration/`, `process-conflict-guard/`, `service-sync/`.
@@ -489,6 +489,11 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force
 ### 9.4. Оптимизация ресурсов
 - **RAM:** 60–90 МБ (PowerShell + .NET). Можно скомпилировать в standalone `.exe` на C#/.NET 6 → 15–25 МБ.
 - **CPU:** ~0% в покое (событийный ProcessGuard + polling 1 Гц в ServiceManager).
+
+### 9.5. Интервальный дебаунс предупреждений
+Сейчас повторное окно по одному процессу подавляется только на время его обработки (`_reportInProgress`, ключ — PID). Если личный клиент перезапускается циклом (автоперезапуск службы, watchdog), пользователь получит окно на каждый новый PID.
+
+Возможное улучшение: подавлять повторные окна по сигнатуре `name + pathContains` в течение N секунд, оставляя запись в `monitor.log` и `stats.log` для каждого срабатывания. Это **поведенческое** изменение: требует отдельного OpenSpec change, bump версии и регресса на Windows. В `spec-code-alignment` спека приведена к текущему коду, а не наоборот.
 
 ---
 

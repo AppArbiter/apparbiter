@@ -4,11 +4,18 @@
 
 Иконка в системном трее, меню управления, окно статистики и balloon-уведомления; определение статуса монитора по мутексу без прав администратора.
 
+**Термины и акторы.**
+
+- **Трей** — актор всех требований этой спеки; в коде — `TrayIcon.ps1`.
+- **Мутекс** — системный объект-замок (`Global\AppArbiterMonitor_v1`, `Global\AppArbiterTray_v1`); по его доступности трей определяет, работает ли монитор, без прав администратора.
+- **UAC** — запрос повышения прав Windows; нужен для start/stop/restart задачи монитора.
+- **Balloon** — всплывающее уведомление у иконки трея.
+
 ## Requirements
 
 ### Requirement: Icon states
 
-The system SHALL показывать цветную иконку: зелёную, если открывается мутекс монитора `Global\AppArbiterMonitor_v1` (монитор работает); красную, если монитор остановлен, но задача зарегистрирована; оранжевую, если задача `AppArbiterMonitor` не найдена. Статус SHALL определяться через `Mutex.OpenExisting`, а не через `CommandLine`.
+Трей SHALL показывать цветную иконку: зелёную, если открывается мутекс монитора `Global\AppArbiterMonitor_v1` (монитор работает); красную, если монитор остановлен, но задача зарегистрирована; оранжевую, если задача `AppArbiterMonitor` не найдена. Статус SHALL определяться через `Mutex.OpenExisting`, а не через `CommandLine`.
 
 #### Scenario: Monitor running
 
@@ -22,7 +29,7 @@ The system SHALL показывать цветную иконку: зелёну�
 
 ### Requirement: Context menu
 
-The system SHALL предоставлять меню ПКМ: заголовок с версией (bold, disabled), строка статуса, действия с логом (показать / открыть папку / очистить лог / очистить статистику), динамическое подменю «Настройки» (grace period radio 0/3/4/5/6/7/8/9/10/11/12/15/20/30 + «Открыть config.json»), UAC-операции монитора (перезапустить / остановить / запустить), «Статистика», «Статус приложений», «Выход». Подменю «Настройки» SHALL содержать placeholder-элемент, чтобы стрелка была видна сразу.
+Трей SHALL предоставлять меню ПКМ: заголовок с версией (bold, disabled), строка статуса, действия с логом (показать / открыть папку / очистить лог / очистить статистику), динамическое подменю «Настройки» (grace period radio 0/3/4/5/6/7/8/9/10/11/12/15/20/30 + «Открыть config.json»), UAC-операции монитора (перезапустить / остановить / запустить), «Статистика», «Статус приложений», «Выход». Подменю «Настройки» SHALL содержать placeholder-элемент, чтобы стрелка была видна сразу.
 
 #### Scenario: Settings arrow
 
@@ -36,7 +43,7 @@ The system SHALL предоставлять меню ПКМ: заголовок 
 
 ### Requirement: UAC operations
 
-The system SHALL выполнять start/stop/restart через `Start-Process powershell -Verb RunAs`.
+Трей SHALL выполнять start/stop/restart через `Start-Process powershell -Verb RunAs` (UAC — запрос повышения прав Windows).
 
 #### Scenario: Restart monitor
 
@@ -45,16 +52,16 @@ The system SHALL выполнять start/stop/restart через `Start-Process
 
 ### Requirement: Statistics window
 
-The system SHALL показывать `MessageBox` с выровненными по правому краю счётчиками (сегодня / 7 / 30 / всего) и top victim, формат `'{0,-14}{1,8}'`.
+Трей SHALL показывать `MessageBox` с выровненными по правому краю счётчиками (сегодня / 7 / 30 / всего) и строкой «Чаще всего закрывалось: <процесс> (<N> раз)».
 
 #### Scenario: Statistics
 
 - **WHEN** нажата «Статистика»
-- **THEN** числа выровнены по правому краю
+- **THEN** числа выровнены по правому краю (колонка чисел — 8 символов), последняя строка называет самый часто закрывавшийся процесс и число его закрытий
 
 ### Requirement: Balloon notifications
 
-The system SHALL читать `monitor.log` раз в 2 секунды (`Get-LogTail`) и показывать новые строки `conflict:` как `BalloonTip` с дедупликацией через `HashSet` (лимит 500 записей).
+Трей SHALL читать `monitor.log` раз в 2 секунды (`Get-LogTail`) и показывать новые строки `conflict:` как `BalloonTip` с дедупликацией через `HashSet` (лимит 500 записей).
 
 #### Scenario: Conflict balloon
 
@@ -63,7 +70,7 @@ The system SHALL читать `monitor.log` раз в 2 секунды (`Get-Log
 
 ### Requirement: Grace period editing
 
-The system SHALL позволять менять `StartupGraceSec` из подменю «Настройки» и записывать `config.json`; трей без админ-прав может писать, так как группе `Users` выдано `Modify` на папку. Смена значения SHALL запрашивать перезапуск монитора.
+Трей SHALL позволять менять `StartupGraceSec` из подменю «Настройки» и записывать `config.json`; трей без админ-прав может писать, так как группе `Users` выдано `Modify` на папку. Смена значения SHALL запрашивать перезапуск монитора.
 
 #### Scenario: Change grace
 
@@ -72,7 +79,7 @@ The system SHALL позволять менять `StartupGraceSec` из подм
 
 ### Requirement: Tray single instance
 
-The system SHALL удерживать мутекс `Global\AppArbiterTray_v1` для единственного экземпляра трея.
+Трей SHALL удерживать мутекс `Global\AppArbiterTray_v1` для единственного экземпляра трея.
 
 #### Scenario: Second tray
 
@@ -81,7 +88,7 @@ The system SHALL удерживать мутекс `Global\AppArbiterTray_v1` д
 
 ### Requirement: Ambiguous process decision prompt
 
-The system SHALL при появлении `pending-decision.json` показывать уведомление и диалог с двумя вариантами — «мониторить этого клиента» и «не реагировать на чужой exe» (с именем exe, путём и родителем); выбор SHALL записываться в `config.json.learnedRules`, файл решения SHALL удаляться; при нескольких ожидающих решениях SHALL обрабатывать их по одному.
+Трей SHALL при появлении `pending-decision.json` показывать уведомление и диалог с двумя вариантами — «мониторить этого клиента» и «не реагировать на чужой exe» (с именем exe, путём и родителем); выбор SHALL записываться в `config.json.learnedRules`, файл решения SHALL удаляться; при нескольких ожидающих решениях SHALL обрабатывать их по одному.
 
 #### Scenario: Prompt shown
 
