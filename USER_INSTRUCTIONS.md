@@ -1,4 +1,4 @@
-﻿# AppArbiter 1.9.1
+﻿# AppArbiter 1.10.0
 
 Монитор, который не даёт одновременно работать программам из двух групп. Плюс автоматическое управление связанными службами Windows, иконка в трее и статистика срабатываний.
 
@@ -14,7 +14,7 @@
 - `ngateclient.exe` → `ngatetunservice`
 - `FlClashX.exe` → `FlClashHelperService`
 
-## Что нового в 1.9.1
+## Что нового в 1.10.0
 
 - Вычитан русский текст во всех файлах: исправлены падежи, управление глаголов и согласование с числительными.
 - Исправлен баг лаунчера: в вопросах «Всё равно запустить …?» и «Проверено: VPN выключен — запустить …?» имя программы не подставлялось (`$label?` читался как имя переменной `label?`). Теперь `${label}?`.
@@ -193,7 +193,7 @@ Citrix не предлагается: он запускается из скач�
 
 Меню (ПКМ):
 
-- Заголовок **AppArbiter 1.9.1** (полужирный) и текущий статус
+- Заголовок **AppArbiter 1.10.0** (полужирный) и текущий статус
 - Показать лог / Открыть папку лога / Очистить лог
 - **Очистить статистику**
 - **Настройки** (подменю: grace period и «Открыть config.json»)
@@ -308,6 +308,40 @@ Stop-ScheduledTask  -TaskName 'AppArbiterMonitor'
 Start-ScheduledTask -TaskName 'AppArbiterMonitor'
 ```
 
+### Как добавить свою программу (1.10.0)
+
+Если вашей программы нет в каталоге `clients.catalog.json`, опишите её сами — ключ
+`customClients` в `C:\ProgramData\AppArbiter\config.json`:
+
+```json
+{
+  "activeClients": ["ngate", "happ", "myvpn"],
+  "customClients": [
+    {
+      "id": "myvpn",
+      "label": "Мой VPN",
+      "group": "personal",
+      "service": "MyVpnSvc",
+      "match": [{ "name": "myvpnd" }]
+    }
+  ]
+}
+```
+
+- `id` — короткий код латиницей (`a-z`, цифры, дефис, до 32 символов), не совпадающий
+  с каталожным. Его же нужно добавить в `activeClients`, иначе программа не наблюдается.
+- `label` — как показывать в логе и трее.
+- `group` — `work` (рабочая) или `personal` (личная). По умолчанию `personal`.
+- `match` — имена процессов без `.exe` (диспетчер задач → «Подробности»). Для рабочей
+  группы пока учитывается только имя процесса.
+- `service` — имя службы Windows, если она есть (`Get-Service`). Необязательно.
+
+Запись с ошибкой (нет `id`, нет имён процессов, `id` совпадает с каталожным) пропускается,
+причина пишется в `monitor.log`; остальные программы продолжают работать.
+
+Правка переживает обновление версии: `customClients` хранится в конфиге, а не в каталоге.
+Чтобы поправить программу **из каталога**, используйте `clientOverrides`, а не `customClients`.
+
 Нормативное описание полей и правил — в `openspec/specs/client-configuration/`.
 
 ## Обновление версии
@@ -315,8 +349,8 @@ Start-ScheduledTask -TaskName 'AppArbiterMonitor'
 Версия хранится в константе `$AppVersion` в трёх файлах: `AppArbiter.ps1`, `TrayIcon.ps1` и `AppArbiterSetup.ps1`. Меняйте её одновременно во всех трёх, чтобы в трее, в логе и в установщике отображалось одно и то же. Версия дублируется также в `README.md`, `docs/ARCHITECTURE.md` и этом файле.
 
 Версия видна:
-- в трее — в первой строке меню (**AppArbiter 1.9.1**);
-- в логе — в строке запуска: `AppArbiter 1.9.1 started (event-driven; active: NGate, IVA Connect, …; services: ngatetunservice, …)`.
+- в трее — в первой строке меню (**AppArbiter 1.10.0**);
+- в логе — в строке запуска: `AppArbiter 1.10.0 started (event-driven; active: NGate, IVA Connect, …; services: ngatetunservice, …)`.
 
 ## Полезные команды
 
@@ -383,7 +417,7 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force -ErrorAction SilentlyCont
 - Если `status query failed: Access denied` — монитор запущен без прав администратора. Проверьте: `(Get-ScheduledTask -TaskName 'AppArbiterMonitor').Principal.RunLevel` должен быть `Highest`.
 
 **Статистика пустая, хотя конфликты были.**
-- Убедитесь, что версия монитора — 1.9.1 (в логе есть `AppArbiter v1.9.1 started`).
+- Убедитесь, что версия монитора — 1.10.0 (в логе есть `AppArbiter v1.10.0 started`).
 - Проверьте `C:\ProgramData\AppArbiter\stats.log`. Если файл есть и в нём строки — трей их прочитает при следующем открытии окна «Статистика».
 - Если файла нет — конфликты возникли до обновления, либо у монитора нет прав на запись в папку.
 

@@ -4,7 +4,7 @@ $ErrorActionPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
-$AppVersion      = '1.9.1'
+$AppVersion      = '1.10.0'
 $AppName         = 'AppArbiter'
 $AppTitle        = "$AppName $AppVersion"
 $MonitorTaskName = 'AppArbiterMonitor'
@@ -147,9 +147,34 @@ function Get-ActiveProcessNames {
     if ($raw.PSObject.Properties.Match('activeClients').Count -gt 0 -and $raw.activeClients) { $active = @($raw.activeClients) }
     # дефолт: рабочая группа + личный VPN раздельно (группы определяются каталогом)
     if (-not $active) { $active = @(@('ngate', 'iva', 'onyx', 'citrix') + @('happ', 'flclash', 'v2rayn')) }
+    # словарь клиентов: каталог -> customClients -> clientOverrides (тот же порядок, что в мониторе)
+    $byId = @{}
+    if ($catalog) { foreach ($c in $catalog) { $byId[$c.id] = $c } }
+    if ($raw.PSObject.Properties.Match('customClients').Count -gt 0 -and $raw.customClients) {
+        foreach ($cc in @($raw.customClients)) {
+            if (-not $cc -or -not $cc.id) { continue }
+            $cid = [string]$cc.id
+            if ($cid -notmatch '^[a-z0-9][a-z0-9-]{0,31}$') { continue }
+            if ($byId.ContainsKey($cid)) { continue }
+            $cm = @()
+            if ($cc.PSObject.Properties.Match('match').Count -gt 0) {
+                foreach ($m in @($cc.match)) { if ($m -and $m.name) { $cm += $m } }
+            }
+            if (-not $cm) { continue }
+            $byId[$cid] = [pscustomobject]@{ id=$cid; match=$cm }
+        }
+    }
+    $overrides = $null
+    if ($raw.PSObject.Properties.Match('clientOverrides').Count -gt 0) { $overrides = $raw.clientOverrides }
     if ($catalog) {
-        foreach ($c in $catalog) {
-            if ($active -contains $c.id) { foreach ($m in $c.match) { if ($m.name) { $names += $m.name } } }
+        foreach ($id in $active) {
+            if (-not $byId.ContainsKey($id)) { continue }
+            $match = $byId[$id].match
+            if ($overrides -and $overrides.PSObject.Properties.Match($id).Count -gt 0) {
+                $o = $overrides.$id
+                if ($o.PSObject.Properties.Match('match').Count -gt 0 -and $o.match) { $match = $o.match }
+            }
+            foreach ($m in $match) { if ($m.name) { $names += $m.name } }
         }
     } else {
         $names = @('IVA Connect', 'ngateclient', 'Onyx', 'Citrix.DesktopViewer.App', 'Citrix.EngineUI.App',

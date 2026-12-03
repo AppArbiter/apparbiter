@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.0
 $ErrorActionPreference = 'SilentlyContinue'
 
-$AppVersion = '1.9.1'
+$AppVersion = '1.10.0'
 
 # Один экземпляр монитора (имя совпадает с проверкой в TrayIcon.ps1)
 $mutex = New-Object System.Threading.Mutex($false, 'Global\AppArbiterMonitor_v1')
@@ -57,6 +57,35 @@ function Resolve-AppConfig {
     if (Test-Path $ConfigPath) {
         try { $user = Get-Content $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json }
         catch { $result.Logs += "config: не удалось прочитать $ConfigPath, использую дефолты ($($_.Exception.Message))" }
+    }
+
+    # пользовательские клиенты (customClients): слой поверх каталога, под clientOverrides
+    if ($user -and $user.PSObject.Properties.Match('customClients').Count -gt 0 -and $user.customClients) {
+        foreach ($cc in @($user.customClients)) {
+            if (-not $cc -or -not $cc.id) { $result.Logs += 'config: запись customClients без id пропущена'; continue }
+            $cid = [string]$cc.id
+            if ($cid -notmatch '^[a-z0-9][a-z0-9-]{0,31}$') {
+                $result.Logs += "config: customClients id '$cid' недопустим (нужны a-z, 0-9, дефис; до 32 символов), пропущен"
+                continue
+            }
+            if ($byId.ContainsKey($cid)) {
+                $result.Logs += "config: customClients id '$cid' совпадает с каталожным, пропущен (для правки каталожного клиента используйте clientOverrides)"
+                continue
+            }
+            $cm = @()
+            if ($cc.PSObject.Properties.Match('match').Count -gt 0) {
+                foreach ($m in @($cc.match)) { if ($m -and $m.name) { $cm += $m } }
+            }
+            if (-not $cm) { $result.Logs += "config: customClients '$cid' без имён процессов в match, пропущен"; continue }
+            $cgrp = 'personal'
+            if ($cc.PSObject.Properties.Match('group').Count -gt 0 -and $cc.group -eq 'work') { $cgrp = 'work' }
+            $clbl = $cid
+            if ($cc.PSObject.Properties.Match('label').Count -gt 0 -and $cc.label) { $clbl = $cc.label }
+            $csvc = $null
+            if ($cc.PSObject.Properties.Match('service').Count -gt 0 -and $cc.service) { $csvc = $cc.service }
+            $byId[$cid] = [pscustomobject]@{ id=$cid; label=$clbl; defaultGroup=$cgrp; service=$csvc; match=$cm }
+            $result.Logs += "config: пользовательский клиент '$cid' ($cgrp)"
+        }
     }
 
     # grace period (новый ключ startupGraceSec, legacy StartupGraceSec)
