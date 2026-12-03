@@ -252,7 +252,7 @@ function Resolve-InteractiveSelection($cat, [bool]$useGui, [string]$components) 
 
         $step++
         Show-Title ("Шаг {0} из {1} — рабочая группа (NGate, IVA, Onyx, Citrix)" -f $step, $total)
-        Show-Info 'По умолчанию выбраны все. Можно выбрать отдельных или никого (свой конфиг загрузите позже).'
+        Show-Info 'По умолчанию выбраны все. Можно выбрать отдельные программы или ничего (свой конфиг загрузите позже).'
         $work = Select-Clients $workClients 'Рабочая группа' $defWork $useGui
     }
 
