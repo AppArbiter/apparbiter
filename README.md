@@ -8,7 +8,7 @@ Windows-утилита, которая не даёт одновременно р
 
 Установщик начинается с короткого знакомства: что делает программа и от чего защищает каждый из двух компонентов, а от чего нет. Дальше — выбор состава: оба компонента, только сторож процессов или только ярлыки с проверкой страны (`-Components all|guard|launcher`).
 
-**Текущая версия:** 1.9
+**Текущая версия:** 1.9.1
 **Платформа:** Windows 10/11, PowerShell 5.1 (несовместимо с PS7 из-за `System.Management`)
 **Состав:** `AppArbiter.ps1`, `AppArbiterSetup.ps1`, `Start-WorkApp.ps1`, `Install-AppArbiter.ps1`, `TrayIcon.ps1`, `Install-Tray.ps1`, `clients.catalog.json`, `README.md`, `USER_INSTRUCTIONS.md`, `CHANGELOG.md`
 

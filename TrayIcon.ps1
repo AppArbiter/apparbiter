@@ -4,7 +4,7 @@ $ErrorActionPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
-$AppVersion      = '1.9'
+$AppVersion      = '1.9.1'
 $AppName         = 'AppArbiter'
 $AppTitle        = "$AppName $AppVersion"
 $MonitorTaskName = 'AppArbiterMonitor'
@@ -197,6 +197,17 @@ function Get-Statistics {
     }
 }
 
+# Русское согласование с числительным: 1 раз, 2 раза, 5 раз
+function Get-RuPlural {
+    param([int]$n, [string]$one, [string]$few, [string]$many)
+    $a = [Math]::Abs($n) % 100
+    $b = $a % 10
+    if ($a -gt 10 -and $a -lt 20) { return $many }
+    if ($b -eq 1) { return $one }
+    if ($b -ge 2 -and $b -le 4) { return $few }
+    return $many
+}
+
 function Show-Statistics {
     $s = Get-Statistics
     $rows = @(
@@ -213,7 +224,7 @@ function Show-Statistics {
     }
     $lines += ''
     if ($s.TopVictim) {
-        $lines += ("Чаще всего закрывалось: {0}  ({1} раз)" -f $s.TopVictim, $s.TopVictimCount)
+        $lines += ("Чаще всего закрывалось: {0}  ({1} {2})" -f $s.TopVictim, $s.TopVictimCount, (Get-RuPlural $s.TopVictimCount 'раз' 'раза' 'раз'))
         $lines += ''
     }
     $lines += "Файл: $StatsFile"

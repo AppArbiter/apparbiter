@@ -196,17 +196,17 @@ switch ($verdict) {
         $action = 'launch'
     }
     'nonru' {
-        $text = "Выходной IP НЕ в России — вероятно, VPN на роутере включён.`r`n`r`n$details`r`n`r`nЗапуск '$label' заблокирован.`r`nВыключите VPN на роутере и попробуйте снова.`r`n`r`nВсё равно запустить $label?"
+        $text = "Выходной IP НЕ в России — вероятно, VPN на роутере включён.`r`n`r`n$details`r`n`r`nЗапуск '$label' заблокирован.`r`nВыключите VPN на роутере и попробуйте снова.`r`n`r`nВсё равно запустить ${label}?"
         $ans = Show-Popup $text 0 'AppArbiter — проверка VPN' (4 + 48)
         if ($ans -eq 6) { $launch = $true; $action = 'override' }
     }
     'mixed' {
-        $text = "Сервисы проверки гео-IP вернули разные страны.`r`n`r`n$details`r`n`r`nПеред запуском '$label' проверьте вручную, что VPN на роутере выключен.`r`n`r`nПроверил, VPN выключен — запустить $label?"
+        $text = "Сервисы проверки гео-IP вернули разные страны.`r`n`r`n$details`r`n`r`nПеред запуском '$label' проверьте вручную, что VPN на роутере выключен.`r`n`r`nПроверено: VPN выключен — запустить ${label}?"
         $ans = Show-Popup $text 0 'AppArbiter — проверка VPN' (4 + 32)
         if ($ans -eq 6) { $launch = $true; $action = 'manual' }
     }
     'noanswer' {
-        $text = "Нет ответа от сервисов проверки гео-IP.`r`n`r`n$details`r`n`r`nПеред запуском '$label' проверьте вручную, что VPN на роутере выключен.`r`n`r`nПроверил, VPN выключен — запустить $label?"
+        $text = "Нет ответа от сервисов проверки гео-IP.`r`n`r`n$details`r`n`r`nПеред запуском '$label' проверьте вручную, что VPN на роутере выключен.`r`n`r`nПроверено: VPN выключен — запустить ${label}?"
         $ans = Show-Popup $text 0 'AppArbiter — проверка VPN' (4 + 32)
         if ($ans -eq 6) { $launch = $true; $action = 'manual' }
     }

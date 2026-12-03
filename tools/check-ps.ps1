@@ -35,7 +35,7 @@ $files = @(Get-ChildItem -Path $Root -Filter *.ps1 -File -Recurse |
 
 $code = 0
 
-Write-Host "Синтаксис ($($files.Count) файлов):" -ForegroundColor Cyan
+Write-Host "Синтаксис (файлов: $($files.Count)):" -ForegroundColor Cyan
 foreach ($file in $files) {
     $errors = $null
     [void][System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$errors)

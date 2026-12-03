@@ -27,7 +27,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.9'
+$AppVersion   = '1.9.1'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -247,12 +247,12 @@ function Resolve-InteractiveSelection($cat, [bool]$useGui, [string]$components) 
 
         $step++
         Show-Title ("Шаг {0} из {1} — VPN-клиенты (личная группа)" -f $step, $total)
-        Show-Info 'Какие VPN/прокси-клиенты мониторить. Общие ядра (xray/sing-box/mihomo) различаются по пути/родителю.'
+        Show-Info 'Какие VPN/прокси-клиенты мониторить? Общие ядра (xray/sing-box/mihomo) различаются по пути/родителю.'
         $personal = Select-Clients $personalClients 'Личная группа — VPN-клиенты' $defPersonal $useGui
 
         $step++
         Show-Title ("Шаг {0} из {1} — рабочая группа (NGate, IVA, Onyx, Citrix)" -f $step, $total)
-        Show-Info 'По умолчанию выбраны все. Можно выбрать отдельные или ничего (свой конфиг загрузите позже).'
+        Show-Info 'По умолчанию выбраны все. Можно выбрать отдельных или никого (свой конфиг загрузите позже).'
         $work = Select-Clients $workClients 'Рабочая группа' $defWork $useGui
     }
 
@@ -970,7 +970,7 @@ function Invoke-Install {
             Show-Warn 'Не выбрано ни одного клиента. Установка продолжится; конфиг можно дозагрузить позже (Configure).'
         }
         if ($Clients -eq 'all' -or (@($selection.active).Count -gt 15)) {
-            Show-Warn 'Выбрано много клиентов: общие ядра (xray/sing-box/mihomo) могут совпадать по имени. Неопознанные процессы сначала убиваются, затем трей спросит решение.'
+            Show-Warn 'Выбрано много клиентов: общие ядра (xray/sing-box/mihomo) могут совпадать по имени. Неопознанные процессы сначала убиваются, затем трей запросит решение.'
         }
         Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
         Stop-MonitorProcesses
