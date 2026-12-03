@@ -1,0 +1,74 @@
+name: Сообщить о баге
+description: Что-то работает не так, как описано в документации
+title: "[Баг]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Логи часто содержат имена процессов и пути вашей организации.
+        Проверьте их перед публикацией или пришлите на apparbiterwg@gmail.com.
+        Уязвимости (обход защиты, повышение прав) — только на почту, не в Issues.
+  - type: input
+    id: version
+    attributes:
+      label: Версия
+      description: Windows — из меню трея или заголовка установщика; macOS — macos-1.0.
+      placeholder: "1.9.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Система
+      options:
+        - Windows 10
+        - Windows 11
+        - macOS 13+
+    validations:
+      required: true
+  - type: dropdown
+    id: components
+    attributes:
+      label: Установленный состав (Windows)
+      options:
+        - Оба компонента (Watch + Gate)
+        - Только сторож процессов (Watch)
+        - Только ярлыки с проверкой страны (Gate)
+        - Не применимо (macOS)
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Шаги воспроизведения
+      placeholder: |
+        1. Запустил NGate через ярлык
+        2. Включил Happ
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Что ожидалось и что произошло
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Фрагмент лога
+      description: |
+        Windows: C:\ProgramData\AppArbiter\monitor.log, tray.log, launcher.log.
+        macOS: ~/Library/Logs/AppArbiter/launcher.log.
+        Приложите только относящиеся к делу строки.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Проверки
+      options:
+        - label: Я поискал в существующих Issues и не нашёл такого бага
+          required: true
+        - label: Я убрал из лога внутренние данные организации
+          required: true

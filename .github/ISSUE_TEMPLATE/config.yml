@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Приватное обращение и уязвимости
+    url: mailto:apparbiterwg@gmail.com
+    about: Логи с внутренними данными, вопросы об ИБ и всё, что нельзя публиковать. См. SECURITY.md.
+  - name: Вопрос по установке и настройке
+    url: https://github.com/AppArbiter/apparbiter/blob/master/docs/QUICKSTART.md
+    about: Сначала посмотрите короткое руководство — возможно, ответ уже там.

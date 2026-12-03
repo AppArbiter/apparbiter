@@ -1,0 +1,54 @@
+name: Предложение доработки
+description: Предложить улучшение или поддержку новой программы
+title: "[Идея]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Спасибо! Чем конкретнее сценарий, тем выше шанс, что доработка попадёт в релиз.
+        Если предложение содержит внутренние имена, пути или логи вашей организации —
+        не публикуйте их здесь, напишите на apparbiterwg@gmail.com.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Какая задача не решается
+      description: Что вы пытаетесь сделать и что именно мешает сейчас.
+      placeholder: "У меня рабочее ПО — Континент TLS, его нет в каталоге, и добавить его некуда."
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Что хотелось бы получить
+      description: Опишите поведение, а не реализацию — как это должно выглядеть для пользователя.
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Какой компонент затрагивает
+      options:
+        - Сторож процессов (Watch, Windows)
+        - Проверка страны перед запуском (Gate, Windows)
+        - Gate на macOS
+        - Установщик / настройка
+        - Трей и статистика
+        - Документация
+        - Не знаю
+    validations:
+      required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: Как обходитесь сейчас
+      description: Если есть workaround — опишите, это помогает оценить приоритет.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Проверки
+      options:
+        - label: Я поискал в существующих Issues и не нашёл такого предложения
+          required: true
+        - label: В тексте нет внутренних данных моей организации
+          required: true
