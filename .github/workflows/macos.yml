@@ -32,7 +32,10 @@ jobs:
   macos:
     name: Gate на macOS
     runs-on: macos-latest
-    timeout-minutes: 15
+    # Лимит считается вместе с ожиданием свободного macOS-раннера: очередь
+    # на публичном репозитории доходит до 15+ минут, при 15 задача отменялась,
+    # не начав ни одного шага.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
