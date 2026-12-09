@@ -1,0 +1,103 @@
+name: release
+
+# Релиз собирается по тегу v<версия>. Ассет — готовый к установке zip,
+# а не автоархив «Source code»: в нём ровно поставочные файлы.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Тег существующего релиза для пересборки (например v1.10.0)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Определить версию
+        run: |
+          if [ -n "${{ github.event.inputs.tag }}" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "TAG=${TAG}" >> "$GITHUB_ENV"
+          echo "VER=${TAG#v}" >> "$GITHUB_ENV"
+
+      - name: Сверить тег с версией в коде
+        run: |
+          APP=$(python3 - <<'PY'
+          import re
+          src = open('AppArbiter.ps1', encoding='utf-8-sig').read()
+          print(re.search(r"\$AppVersion\s*=\s*'([^']+)'", src).group(1))
+          PY
+          )
+          echo "тег: ${VER}, \$AppVersion: ${APP}"
+          if [ "$APP" != "$VER" ]; then
+            echo "::error::Тег ${TAG} не совпадает с \$AppVersion ${APP}"
+            exit 1
+          fi
+
+      - name: Собрать дистрибутив и zip
+        run: |
+          python3 tools/build-dist.py --out dist --zip "AppArbiter-${VER}-win.zip"
+
+      - name: Проверить состав архива
+        run: |
+          python3 - <<'PY'
+          import zipfile, sys
+          names = zipfile.ZipFile(f"AppArbiter-{__import__('os').environ['VER']}-win.zip").namelist()
+          required = {'AppArbiter.ps1', 'AppArbiterSetup.ps1', 'TrayIcon.ps1',
+                      'clients.catalog.json', 'Установить.cmd', 'QUICKSTART.md', 'LICENSE',
+                      'docs/USER_INSTRUCTIONS.md', 'docs/ARCHITECTURE.md'}
+          missing = required - set(names)
+          forbidden = [n for n in names if n.startswith(('.git', 'openspec/', 'tools/', '.github/'))]
+          print('файлов:', len(names))
+          if missing or forbidden:
+              sys.exit(f'не хватает: {missing}; лишнее: {forbidden}')
+          PY
+
+      - name: Взять заметки из CHANGELOG
+        run: |
+          python3 - <<'PY'
+          import os, re
+          ver = os.environ['VER']
+          text = open('CHANGELOG.md', encoding='utf-8').read()
+          m = re.search(r'^## \[' + re.escape(ver) + r'\][^\n]*\n(.*?)(?=^## \[|\Z)',
+                        text, re.S | re.M)
+          body = m.group(1).strip() if m else 'См. CHANGELOG.md.'
+          header = (f"Готовый к установке набор для Windows 10/11 x64.\n\n"
+                    f"**Скачайте `AppArbiter-{ver}-win.zip` ниже** (не «Source code»).\n\n"
+                    f"1. ПКМ по zip → Свойства → галка **Разблокировать** → OK — до распаковки.\n"
+                    f"2. Распакуйте в постоянную папку, например `C:\\Tools\\AppArbiter`.\n"
+                    f"3. Двойной клик по `Установить.cmd` → «Да» в запросе Windows.\n\n"
+                    f"Контрольная сумма — в `AppArbiter-{ver}-win.zip.sha256`.\n\n---\n\n")
+          open('RELEASE_NOTES.md', 'w', encoding='utf-8').write(header + body + '\n')
+          PY
+
+      - name: Опубликовать релиз
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ASSETS="AppArbiter-${VER}-win.zip AppArbiter-${VER}-win.zip.sha256"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" ${ASSETS} --clobber
+            gh release edit "${TAG}" --title "AppArbiter ${VER}" --notes-file RELEASE_NOTES.md
+          else
+            gh release create "${TAG}" ${ASSETS} \
+              --title "AppArbiter ${VER}" \
+              --notes-file RELEASE_NOTES.md \
+              --latest
+          fi
