@@ -50,6 +50,17 @@ def read_version() -> str:
     return m.group(1)
 
 
+def resolves_inside(out: Path, md: Path, target: str) -> bool:
+    """Ссылка живая только если файл существует ВНУТРИ дистрибутива.
+
+    Без этой границы `../USER_INSTRUCTIONS.md` из корневого QUICKSTART.md
+    разрешается в файл репозитория при сборке в чекауте CI и остаётся битым
+    в готовом архиве.
+    """
+    resolved = (md.parent / target).resolve()
+    return resolved.is_relative_to(out) and resolved.exists()
+
+
 def fix_links(out: Path) -> list[str]:
     """Чинит относительные ссылки в .md после переноса файлов."""
     by_name: dict[str, list[Path]] = {}
@@ -71,7 +82,7 @@ def fix_links(out: Path) -> list[str]:
             path_part, _, anchor = target.partition("#")
             if not path_part:
                 return m.group(0)
-            if (md.parent / path_part).exists():
+            if resolves_inside(out, md, path_part):
                 return m.group(0)
             candidates = by_name.get(Path(path_part).name, [])
             if len(candidates) != 1:
@@ -97,7 +108,7 @@ def check_links(out: Path) -> list[str]:
             if target.startswith(("http://", "https://", "#", "mailto:")):
                 continue
             path_part = target.partition("#")[0]
-            if path_part and not (md.parent / path_part).exists():
+            if path_part and not resolves_inside(out, md, path_part):
                 broken.append(f"{md.relative_to(out)} -> {target}")
     return broken
 
