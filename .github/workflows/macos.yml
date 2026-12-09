@@ -22,6 +22,12 @@ on:
 permissions:
   contents: read
 
+# Повторный запуск на той же ветке отменяет предыдущий: macOS-раннер один,
+# очередь из устаревших прогонов не нужна.
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   macos:
     name: Gate на macOS
@@ -48,6 +54,19 @@ jobs:
 
       - name: macOS-специфичные проверки
         run: sh macos/tests/macos-smoke.sh
+
+      - name: Сводка в отчёт запуска
+        if: always()
+        run: |
+          {
+            echo '### macOS-раннер'
+            echo '```'
+            sw_vers
+            uname -m
+            /bin/bash --version | head -1
+            /bin/zsh --version
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Реальная проба трёх сервисов
         run: |

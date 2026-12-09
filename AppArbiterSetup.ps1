@@ -27,7 +27,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.10.0'
+$AppVersion   = '1.10.1'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -594,10 +594,14 @@ $LauncherExplanation = @(
     'Что это: ярлыки, которые перед запуском спрашивают 3 внешних сервиса,',
     'в какой стране выходной IP, и запускают программу только при RU.',
     '',
-    'Защищает: от запуска рабочего ПО, когда VPN на роутере УЖЕ включён.',
-    'Не защищает: VPN включили во время работы; запуск в обход ярлыка',
-    '(старый ярлык, прямой exe, автозапуск); VPN с российским выходом;',
-    'split-routing на роутере (часть трафика идёт мимо туннеля).',
+    'Защищает:',
+    '  - от запуска рабочего ПО, когда VPN на роутере УЖЕ включён.',
+    '',
+    'Не защищает:',
+    '  - VPN включили на роутере во время работы программы;',
+    '  - запуск в обход ярлыка: старый ярлык, прямой exe, автозапуск;',
+    '  - VPN с российским выходным IP;',
+    '  - split-routing на роутере (часть трафика идёт мимо туннеля).',
     '',
     'Если сервисы не ответили или вернули разные страны — спросит,',
     'проверили ли вы вручную, что VPN на роутере выключен.'
@@ -663,28 +667,28 @@ function Select-LaunchersGui([string]$StepTitle) {
     $expl = New-Object System.Windows.Forms.Label
     $expl.Text = ($LauncherExplanation -join "`r`n")
     $expl.Location = New-Object System.Drawing.Point(12, 42)
-    $expl.Size = New-Object System.Drawing.Size(660, 150)
+    $expl.Size = New-Object System.Drawing.Size(660, 200)
 
     $scheme = New-Object System.Windows.Forms.Label
     $scheme.Text = ($LauncherScheme -join "`r`n")
     $scheme.Font = New-Object System.Drawing.Font('Consolas', 9)
-    $scheme.Location = New-Object System.Drawing.Point(12, 196)
+    $scheme.Location = New-Object System.Drawing.Point(12, 246)
     $scheme.Size = New-Object System.Drawing.Size(660, 72)
 
     $warn = New-Object System.Windows.Forms.Label
     $warn.Text = $LauncherOldWarn
     $warn.ForeColor = [System.Drawing.Color]::DarkRed
-    $warn.Location = New-Object System.Drawing.Point(12, 272)
+    $warn.Location = New-Object System.Drawing.Point(12, 322)
     $warn.Size = New-Object System.Drawing.Size(660, 32)
 
     $lbl = New-Object System.Windows.Forms.Label
     $lbl.Text = 'Программы (по умолчанию ничего не выбрано):'
-    $lbl.Location = New-Object System.Drawing.Point(12, 308)
+    $lbl.Location = New-Object System.Drawing.Point(12, 358)
     $lbl.Size = New-Object System.Drawing.Size(660, 18)
 
     $list = New-Object System.Windows.Forms.CheckedListBox
     $list.CheckOnClick = $true
-    $list.Location = New-Object System.Drawing.Point(12, 330)
+    $list.Location = New-Object System.Drawing.Point(12, 380)
     $list.Size = New-Object System.Drawing.Size(660, 76)
     foreach ($a in $LauncherApps) {
         $mark = ''
@@ -695,36 +699,36 @@ function Select-LaunchersGui([string]$StepTitle) {
     $cbDesktop = New-Object System.Windows.Forms.CheckBox
     $cbDesktop.Text = 'Рабочий стол'
     $cbDesktop.Checked = $true
-    $cbDesktop.Location = New-Object System.Drawing.Point(12, 414)
+    $cbDesktop.Location = New-Object System.Drawing.Point(12, 464)
     $cbDesktop.Size = New-Object System.Drawing.Size(180, 22)
 
     $cbMenu = New-Object System.Windows.Forms.CheckBox
     $cbMenu.Text = 'Меню Пуск'
     $cbMenu.Checked = $false
-    $cbMenu.Location = New-Object System.Drawing.Point(200, 414)
+    $cbMenu.Location = New-Object System.Drawing.Point(200, 464)
     $cbMenu.Size = New-Object System.Drawing.Size(180, 22)
 
     $note = New-Object System.Windows.Forms.Label
     $note.Text = $LauncherTaskbarNote
     $note.ForeColor = [System.Drawing.Color]::DimGray
-    $note.Location = New-Object System.Drawing.Point(12, 440)
+    $note.Location = New-Object System.Drawing.Point(12, 490)
     $note.Size = New-Object System.Drawing.Size(660, 18)
 
     $ok = New-Object System.Windows.Forms.Button
     $ok.Text = 'Создать выбранные'
-    $ok.Location = New-Object System.Drawing.Point(390, 466)
+    $ok.Location = New-Object System.Drawing.Point(390, 516)
     $ok.Size = New-Object System.Drawing.Size(150, 30)
     $ok.DialogResult = [System.Windows.Forms.DialogResult]::OK
     $skip = New-Object System.Windows.Forms.Button
     $skip.Text = 'Пропустить'
-    $skip.Location = New-Object System.Drawing.Point(550, 466)
+    $skip.Location = New-Object System.Drawing.Point(550, 516)
     $skip.Size = New-Object System.Drawing.Size(120, 30)
     $skip.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
 
     $form.Controls.AddRange(@($title, $expl, $scheme, $warn, $lbl, $list, $cbDesktop, $cbMenu, $note, $ok, $skip))
     $form.AcceptButton = $ok
     $form.CancelButton = $skip
-    $form.ClientSize = New-Object System.Drawing.Size(684, 508)
+    $form.ClientSize = New-Object System.Drawing.Size(684, 558)
 
     $res = $form.ShowDialog()
     $apps = @()

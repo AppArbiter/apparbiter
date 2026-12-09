@@ -58,7 +58,7 @@ AppArbiter закрывает этот случай двумя компонен�
 
 Подробные границы защиты — в [USER_INSTRUCTIONS.md](USER_INSTRUCTIONS.md).
 
-**Текущая версия:** 1.10.0 (Windows), macos-1.0 (macOS, только Gate)
+**Текущая версия:** 1.10.1 (Windows), macos-1.0 (macOS, только Gate)
 **Платформа:** Windows 10/11, PowerShell 5.1 (несовместимо с PS7 из-за `System.Management`); macOS 13+ — только Gate, `/bin/sh`
 **Состав Windows:** `AppArbiter.ps1`, `AppArbiterSetup.ps1`, `Start-WorkApp.ps1`, `Install-AppArbiter.ps1`, `TrayIcon.ps1`, `Install-Tray.ps1`, `clients.catalog.json`, `README.md`, `USER_INSTRUCTIONS.md`, `CHANGELOG.md`
 **Состав macOS:** `macos/AppArbiterGate.sh`, `macos/install-AppArbiterGate.sh`, `macos/uninstall-AppArbiterGate.sh`, `macos/QUICKSTART.md`
@@ -77,9 +77,21 @@ AppArbiter закрывает этот случай двумя компонен�
 локально, поэтому Gatekeeper её не блокирует, права администратора не нужны.
 Запускать установщик нужно **из Terminal**, а не двойным кликом.
 
-Проверка логики (94 проверки) гоняется на Linux с заглушками `curl`/`osascript`/`open`;
-реальные диалоги macOS и Gatekeeper проверяются в CI на macOS-раннере
-(`.github/workflows/macos.yml`).
+**Где читать про macOS:** [macos/QUICKSTART.md](macos/QUICKSTART.md) — требования,
+установка, таблица вердиктов, файлы и лог, удаление, границы защиты.
+
+**Как получить:** macOS-вариант ставится из папки `macos/` репозитория
+(`git clone` или «Code → Download ZIP»). Архив `AppArbiter-<версия>-win.zip`
+из Releases содержит только Windows-поставку и папку `macos/` не включает.
+
+**Что проверено:** 94 проверки логики (`gate-test`, `install-test`) гоняются на Linux
+с заглушками `curl`/`osascript`/`open`. CI на macOS-раннере
+(`.github/workflows/macos.yml`) добавляет то, что возможно только на macOS:
+`zsh -n` и `bash 3.2 -n`, JXA-разбор JSON, `plutil`, отсутствие
+`com.apple.quarantine` у локально собранного бандла и живую гео-пробу трёх сервисов.
+**Не проверено автоматически:** диалоги `display dialog`, реальный запуск через
+`open -b` и поведение Gatekeeper на скачанном из интернета бандле — это ручная
+проверка на Mac 13+.
 
 ## Документация
 
