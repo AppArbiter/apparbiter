@@ -1,7 +1,7 @@
 name: release
 
-# Релиз собирается по тегу v<версия>. Ассет — готовый к установке zip,
-# а не автоархив «Source code»: в нём ровно поставочные файлы.
+# Релиз собирается по тегу v<версия>. Ассеты — готовые к установке архивы,
+# а не автоархив «Source code»: zip для Windows и tar.gz для macOS (Gate).
 on:
   push:
     tags: ['v*']
@@ -50,9 +50,10 @@ jobs:
             exit 1
           fi
 
-      - name: Собрать дистрибутив и zip
+      - name: Собрать дистрибутивы Windows и macOS
         run: |
-          python3 tools/build-dist.py --out dist --zip "AppArbiter-${VER}-win.zip"
+          python3 tools/build-dist.py --out dist --zip "AppArbiter-${VER}-win.zip" \
+            --macos-out dist-macos --macos-tar "AppArbiter-${VER}-macos.tar.gz"
 
       - name: Проверить состав архива
         run: |
@@ -69,6 +70,24 @@ jobs:
               sys.exit(f'не хватает: {missing}; лишнее: {forbidden}')
           PY
 
+      - name: Проверить состав macOS-архива
+        run: |
+          python3 - <<'PY'
+          import os, tarfile, sys
+          ver = os.environ['VER']
+          with tarfile.open(f'AppArbiter-{ver}-macos.tar.gz') as t:
+              members = t.getmembers()
+          names = {m.name for m in members}
+          required = {'AppArbiterGate.sh', 'install-AppArbiterGate.sh',
+                      'uninstall-AppArbiterGate.sh', 'QUICKSTART.md', 'LICENSE'}
+          missing = required - names
+          forbidden = [n for n in names if n.startswith(('tests/', '.git', 'openspec/', 'tools/', '.github/', 'macos/'))]
+          noexec = [m.name for m in members if m.name.endswith('.sh') and not (m.mode & 0o111)]
+          print('файлов:', len(names))
+          if missing or forbidden or noexec:
+              sys.exit(f'не хватает: {missing}; лишнее: {forbidden}; без +x: {noexec}')
+          PY
+
       - name: Взять заметки из CHANGELOG
         run: |
           python3 - <<'PY'
@@ -78,12 +97,21 @@ jobs:
           m = re.search(r'^## \[' + re.escape(ver) + r'\][^\n]*\n(.*?)(?=^## \[|\Z)',
                         text, re.S | re.M)
           body = m.group(1).strip() if m else 'См. CHANGELOG.md.'
-          header = (f"Готовый к установке набор для Windows 10/11 x64.\n\n"
-                    f"**Скачайте `AppArbiter-{ver}-win.zip` ниже** (не «Source code»).\n\n"
-                    f"1. ПКМ по zip → Свойства → галка **Разблокировать** → OK — до распаковки.\n"
-                    f"2. Распакуйте в постоянную папку, например `C:\\Tools\\AppArbiter`.\n"
-                    f"3. Двойной клик по `Установить.cmd` → «Да» в запросе Windows.\n\n"
-                    f"Контрольная сумма — в `AppArbiter-{ver}-win.zip.sha256`.\n\n---\n\n")
+          header = (f"Готовые к установке наборы. Скачивайте архив для своей ОС, "
+                   f"а не «Source code».\n\n"
+                   f"## Windows 10/11 x64 — Watch + Gate\n\n"
+                   f"**`AppArbiter-{ver}-win.zip`**\n\n"
+                   f"1. ПКМ по zip → Свойства → галка **Разблокировать** → OK — до распаковки.\n"
+                   f"2. Распакуйте в постоянную папку, например `C:\\Tools\\AppArbiter`.\n"
+                   f"3. Двойной клик по `Установить.cmd` → «Да» в запросе Windows.\n\n"
+                   f"Контрольная сумма — в `AppArbiter-{ver}-win.zip.sha256`.\n\n"
+                   f"## macOS 13+ — только Gate\n\n"
+                   f"**`AppArbiter-{ver}-macos.tar.gz`**\n\n"
+                   f"1. Распакуйте архив в постоянную папку.\n"
+                   f"2. В Terminal: `cd` в эту папку и `sh install-AppArbiterGate.sh`.\n"
+                   f"3. Запускайте рабочее ПО через обёртку «AppArbiter Gate — …».\n\n"
+                   f"Сторожа процессов (Watch) на macOS нет. Права администратора не нужны.\n"
+                   f"Контрольная сумма — в `AppArbiter-{ver}-macos.tar.gz.sha256`.\n\n---\n\n")
           open('RELEASE_NOTES.md', 'w', encoding='utf-8').write(header + body + '\n')
           PY
 
@@ -91,7 +119,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ASSETS="AppArbiter-${VER}-win.zip AppArbiter-${VER}-win.zip.sha256"
+          ASSETS="AppArbiter-${VER}-win.zip AppArbiter-${VER}-win.zip.sha256 AppArbiter-${VER}-macos.tar.gz AppArbiter-${VER}-macos.tar.gz.sha256"
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release upload "${TAG}" ${ASSETS} --clobber
             gh release edit "${TAG}" --title "AppArbiter ${VER}" --notes-file RELEASE_NOTES.md

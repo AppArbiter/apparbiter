@@ -2,32 +2,37 @@
 
 ### Requirement: Data folder and ACL
 
-Установщик SHALL создавать `C:\ProgramData\AppArbiter\` и выдавать группе `Users` право чтения/выполнения на папку и рабочие скрипты. Право `Modify` SHALL выдаваться явно только на файлы данных, чтобы трей без админ-прав мог их писать. Ранее выданное право `Modify` на папку SHALL сниматься при установке и обновлении.
+Установщик SHALL выдавать `Users` чтение/выполнение и создание файлов на папку данных, `Modify` — на файлы данных по наследованию, и явный запрет записи на рабочие скрипты. Наследуемое право записи `Users` на папку SHALL сниматься при установке и обновлении.
 
 #### Scenario: Install folder
 
-- **WHEN** `Install-AppArbiter.ps1` запущен от админа
-- **THEN** папка существует, у `Users` есть чтение/выполнение на папку и скрипты, `Modify` — на файлы данных (`config.json`, `config.json.bak`, `*.log`, `launchers.json`, `learned-rules.txt`, `pending-decisions.json`)
+- **WHEN** установка запущена от админа
+- **THEN** папка существует; `Users` имеют чтение/выполнение и создание файлов на папку, `Modify` на файлы данных (`config.json`, `config.json.bak`, `config.json.tmp`, `*.log`, `launchers.json`, `learned-rules.txt`, `pending-decision.json`) и запрет записи на `AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterConfig.ps1`, `clients.catalog.json`
 
 #### Scenario: New data file
 
 - **WHEN** в папке данных появился новый файл данных
-- **THEN** монитор на watchdog-тике выдаёт на него `Users Modify`, и трей может его писать
+- **THEN** он наследует `Users Modify`; монитор на watchdog-тике выдаёт `Modify` явно, если наследование отключено
 
 #### Scenario: Script tampering denied
 
-- **WHEN** обычный пользователь пытается перезаписать `AppArbiter.ps1` в папке данных
+- **WHEN** обычный пользователь пытается перезаписать или удалить `AppArbiter.ps1` в папке данных
 - **THEN** операция завершается отказом в доступе
 
 #### Scenario: Tray writes config
 
-- **WHEN** трей без админ-прав сохраняет `config.json` или пишет лог
+- **WHEN** трей без админ-прав сохраняет `config.json` (копия `.bak`, временный файл, перенос) или пишет лог
 - **THEN** запись успешна
 
 #### Scenario: Migration of old ACL
 
-- **WHEN** установка выполняется поверх версии, выдававшей `Users Modify` на папку
-- **THEN** право `Modify` на папку снято, права на файлы данных выданы
+- **WHEN** установка выполняется поверх версии, выдававшей `Users Modify` на папку с наследованием
+- **THEN** это право снято, права на файлы данных выданы, скрипты защищены запретом записи
+
+#### Scenario: Update replaces scripts
+
+- **WHEN** установщик обновляет рабочие скрипты
+- **THEN** запрет записи снимается перед копированием и возвращается после; запрет не включает смену ACL, поэтому установщик с админ-правами может его снять
 
 ### Requirement: Uninstall
 

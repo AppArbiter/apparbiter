@@ -31,7 +31,7 @@
 - Трей показывает уведомления по строкам `service-policy:` из `monitor.log`.
 - Права на папку данных: папка и `*.ps1` — `Users` только чтение/выполнение;
   `Modify` выдаётся явно на файлы данных (`config.json`, `config.json.bak`, `*.log`,
-  `launchers.json`, `learned-rules.txt`, `pending-decisions.json`). Монитор проверяет
+  `launchers.json`, `learned-rules.txt`, `pending-decision.json`). Монитор проверяет
   права файлов данных на каждом watchdog-тике, чтобы новые файлы не оставались
   недоступными трею. Существующее право `Modify` на папку снимается (миграция).
 - Редактор конфигурации: поле политики на службу и поле `serviceCheckSec`;

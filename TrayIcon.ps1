@@ -4,7 +4,7 @@ $ErrorActionPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
-$AppVersion      = '1.11.0'
+$AppVersion      = '1.12.0'
 $AppName         = 'AppArbiter'
 $AppTitle        = "$AppName $AppVersion"
 $MonitorTaskName = 'AppArbiterMonitor'
@@ -470,6 +470,7 @@ $notify.add_DoubleClick({
 })
 
 $script:seenConflicts = New-Object 'System.Collections.Generic.HashSet[string]'
+$script:seenServicePolicy = New-Object 'System.Collections.Generic.HashSet[string]'
 $script:pendingSuppressUntil = $null
 
 function Update-State {
@@ -502,6 +503,21 @@ function Update-State {
                 $notify.BalloonTipIcon  = [System.Windows.Forms.ToolTipIcon]::Warning
                 $notify.BalloonTipTitle = "${AppTitle}: конфликт"
                 $notify.BalloonTipText  = $line
+                $notify.ShowBalloonTip(5000)
+            }
+        }
+        if ($line -match 'service-policy:\s+(.+)$') {
+            if (-not $script:seenServicePolicy.Contains($line)) {
+                $script:seenServicePolicy.Add($line) | Out-Null
+                if ($script:seenServicePolicy.Count -gt 500) { $script:seenServicePolicy.Clear() }
+                $msg = $Matches[1]
+                $notify.BalloonTipIcon  = [System.Windows.Forms.ToolTipIcon]::Info
+                $notify.BalloonTipTitle = "${AppTitle}: службы"
+                if ($msg -match 'не удалось удержать') {
+                    $notify.BalloonTipIcon  = [System.Windows.Forms.ToolTipIcon]::Warning
+                    $notify.BalloonTipTitle = "${AppTitle}: службу не удержать"
+                }
+                $notify.BalloonTipText  = $msg
                 $notify.ShowBalloonTip(5000)
             }
         }

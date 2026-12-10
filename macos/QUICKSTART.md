@@ -18,13 +18,27 @@
 - права администратора **не нужны**;
 - установленное рабочее ПО: CryptoPro NGate или IVA Connect. Citrix не поддерживается.
 
+## Скачать
+
+Готовый архив — в [Releases](https://github.com/AppArbiter/apparbiter/releases/latest):
+**`AppArbiter-<версия>-macos.tar.gz`** (только Gate). Контрольная сумма лежит рядом,
+в файле `AppArbiter-<версия>-macos.tar.gz.sha256`.
+
+```sh
+mkdir -p ~/AppArbiterGate
+tar -xzf ~/Downloads/AppArbiter-<версия>-macos.tar.gz -C ~/AppArbiterGate
+```
+
+Windows-архив `AppArbiter-<версия>-win.zip` содержит сторож процессов (Watch) и трей;
+файлы macOS в него не входят. Исходники — в папке `macos/` репозитория.
+
 ## Установка
 
 Скрипт нужно запускать **из Terminal**, а не двойным кликом в Finder: двойной клик
 по загруженному скрипту вызывает Gatekeeper.
 
 ```sh
-cd /путь/к/apparbiter/macos
+cd /путь/к/папке-с-файлами-Gate
 sh install-AppArbiterGate.sh
 ```
 

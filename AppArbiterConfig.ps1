@@ -28,7 +28,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppTitle = 'AppArbiter — редактор конфигурации'
-$AppVersion = '1.11.0'
+$AppVersion = '1.12.0'
 $MonitorTaskName = 'AppArbiterMonitor'
 
 # %ProgramData% есть только на Windows; вне Windows (проверки в ВМ) — папка скрипта.
@@ -42,7 +42,7 @@ if (-not $CatalogPath) {
 
 # Известные ключи верхнего уровня: всё остальное — предупреждение, а не ошибка.
 $KnownKeys = @('schemaVersion', 'activeClients', 'groups', 'customClients', 'clientOverrides',
-               'startupGraceSec', 'StartupGraceSec', 'learnedRules')
+               'startupGraceSec', 'StartupGraceSec', 'learnedRules', 'serviceCheckSec', 'serviceStartupOriginal')
 
 # ---------- чтение ----------
 
@@ -324,6 +324,39 @@ function Test-ConfigIssues($Raw, $Catalog, [string]$ParseError) {
         }
     }
 
+    # политика типа запуска службы: manual / auto / none
+    $ovAll = Get-Prop $Raw 'clientOverrides'
+    if ($ovAll) {
+        foreach ($p in $ovAll.PSObject.Properties) {
+            $sp = Get-Prop $p.Value 'serviceStartup'
+            if ($null -ne $sp -and $sp -ne 'manual' -and $sp -ne 'auto' -and $sp -ne 'none') {
+                $issues += @{ Level = 'error'; Text = "clientOverrides '$($p.Name)': serviceStartup '$sp' неизвестен (manual, auto, none) — монитор применит none." }
+            }
+        }
+    }
+
+    # период сверки служб: 0 — только при старте, иначе 10..600
+    $svc = Get-Prop $Raw 'serviceCheckSec'
+    if ($null -ne $svc) {
+        $sn = 0
+        if (-not [int]::TryParse([string]$svc, [ref]$sn)) {
+            $issues += @{ Level = 'error'; Text = 'serviceCheckSec должен быть числом секунд (0 или 10..600).' }
+        } elseif ($sn -ne 0 -and ($sn -lt 10 -or $sn -gt 600)) {
+            $issues += @{ Level = 'error'; Text = "serviceCheckSec=$sn вне диапазона (0 или 10..600) — монитор возьмёт 60." }
+        }
+    }
+
+    # исходные типы запуска служб — пишет установщик, читает удаление
+    $orig = Get-Prop $Raw 'serviceStartupOriginal'
+    if ($orig) {
+        foreach ($p in $orig.PSObject.Properties) {
+            $t = [string]$p.Value
+            if ($t -ne 'Automatic' -and $t -ne 'AutomaticDelayed' -and $t -ne 'Manual' -and $t -ne 'Disabled') {
+                $issues += @{ Level = 'warn'; Text = "serviceStartupOriginal '$($p.Name)': тип '$t' не распознан — при удалении возврат будет пропущен." }
+            }
+        }
+    }
+
     # обученные правила
     foreach ($r in Get-List $Raw 'learnedRules') {
         if (-not $r) { continue }
@@ -456,10 +489,29 @@ function Show-ClientDialog($Client, [bool]$IsNew) {
     $dlg.Controls.Add($txtService)
 
     $lblSvc = New-Object System.Windows.Forms.Label
-    $lblSvc.Text = 'Службу останавливает и запускает ServiceManager. В группы её включать нельзя.'
+    $lblSvc.Text = 'Службой управляет ServiceManager. В группы её включать нельзя.'
     $lblSvc.Location = New-Object System.Drawing.Point 324, 92
-    $lblSvc.Size = New-Object System.Drawing.Size 300, 40
+    $lblSvc.Size = New-Object System.Drawing.Size 165, 40
     $dlg.Controls.Add($lblSvc)
+
+    & $mkLabel 'Тип запуска службы:' 500 70
+    $cmbPolicy = New-Object System.Windows.Forms.ComboBox
+    $cmbPolicy.DropDownStyle = 'DropDownList'
+    $cmbPolicy.Location = New-Object System.Drawing.Point 500, 89
+    $cmbPolicy.Size = New-Object System.Drawing.Size 120, 24
+    [void]$cmbPolicy.Items.Add('не трогать')
+    [void]$cmbPolicy.Items.Add('вручную')
+    [void]$cmbPolicy.Items.Add('авто')
+    $curPolicy = 'none'
+    $ovDlg = Get-Prop $script:Raw 'clientOverrides'
+    if ($ovDlg -and $Client -and $Client.Id) {
+        $oDlg = Get-Prop $ovDlg $Client.Id
+        if ($oDlg) { $spDlg = Get-Prop $oDlg 'serviceStartup'; if ($spDlg) { $curPolicy = [string]$spDlg } }
+    }
+    $cmbPolicy.SelectedIndex = 0
+    if ($curPolicy -eq 'manual') { $cmbPolicy.SelectedIndex = 1 }
+    elseif ($curPolicy -eq 'auto') { $cmbPolicy.SelectedIndex = 2 }
+    $dlg.Controls.Add($cmbPolicy)
 
     & $mkLabel 'Имена процессов и уточнения (имя обязательно, остальное — по необходимости):' 12 125
 
@@ -526,12 +578,29 @@ function Show-ClientDialog($Client, [bool]$IsNew) {
         Group   = $grp
         Service = $txtService.Text.Trim()
         Match   = $match
+        ServiceStartup = @('none', 'manual', 'auto')[$cmbPolicy.SelectedIndex]
     }
     $dlg.Dispose()
     return $res
 }
 
 # Применяет правку программы к конфигу: свои — в customClients, каталожные — в clientOverrides.
+# Политика типа запуска службы хранится в clientOverrides и для каталожных, и для своих программ.
+function Set-ClientServicePolicy([string]$Id, [string]$Policy) {
+    if (-not $Id -or -not $Policy) { return }
+    $ov = Get-Prop $script:Raw 'clientOverrides'
+    if (-not $ov) { $ov = [pscustomobject]@{} }
+    $cur = Get-Prop $ov $Id
+    if (-not $cur) { $cur = [pscustomobject]@{} }
+    if ($Policy -eq 'none') {
+        if ($cur.PSObject.Properties.Name -contains 'serviceStartup') { $cur.PSObject.Properties.Remove('serviceStartup') }
+    } else {
+        $cur | Add-Member -NotePropertyName serviceStartup -NotePropertyValue $Policy -Force
+    }
+    $ov | Add-Member -NotePropertyName $Id -NotePropertyValue $cur -Force
+    Set-RawProp 'clientOverrides' $ov
+}
+
 function Set-ClientEdit($Edit, [bool]$IsNew) {
     if (-not $Edit.Match -or $Edit.Match.Count -eq 0) {
         [System.Windows.Forms.MessageBox]::Show('Нужно хотя бы одно имя процесса.', $AppTitle) | Out-Null
@@ -557,6 +626,7 @@ function Set-ClientEdit($Edit, [bool]$IsNew) {
         # новая программа сразу становится наблюдаемой и попадает в выбранную группу
         Set-ClientActive $Edit.Id $true
         Set-ClientGroup $Edit.Id $Edit.Group
+        Set-ClientServicePolicy $Edit.Id $Edit.ServiceStartup
         return $true
     }
 
@@ -574,6 +644,7 @@ function Set-ClientEdit($Edit, [bool]$IsNew) {
         }
         Set-RawProp 'customClients' $updated
         Set-ClientGroup $Edit.Id $Edit.Group
+        Set-ClientServicePolicy $Edit.Id $Edit.ServiceStartup
         return $true
     }
 
@@ -581,12 +652,21 @@ function Set-ClientEdit($Edit, [bool]$IsNew) {
     $ov = Get-Prop $script:Raw 'clientOverrides'
     if (-not $ov) { $ov = [pscustomobject]@{} }
     $patch = [pscustomobject]@{ match = $Edit.Match }
+    # прочие ключи override (например serviceStartup от установщика) не теряем при правке
+    $oldOv = Get-Prop $ov $Edit.Id
+    if ($oldOv) {
+        foreach ($k in $oldOv.PSObject.Properties.Name) {
+            if ($k -eq 'match' -or $k -eq 'service' -or $k -eq 'label') { continue }
+            $patch | Add-Member -NotePropertyName $k -NotePropertyValue $oldOv.$k -Force
+        }
+    }
     if ($Edit.Service) { $patch | Add-Member -NotePropertyName service -NotePropertyValue $Edit.Service -Force }
     else { $patch | Add-Member -NotePropertyName service -NotePropertyValue '' -Force }
     if ($Edit.Label) { $patch | Add-Member -NotePropertyName label -NotePropertyValue $Edit.Label -Force }
     $ov | Add-Member -NotePropertyName $Edit.Id -NotePropertyValue $patch -Force
     Set-RawProp 'clientOverrides' $ov
     Set-ClientGroup $Edit.Id $Edit.Group
+    Set-ClientServicePolicy $Edit.Id $Edit.ServiceStartup
     return $true
 }
 
@@ -781,6 +861,20 @@ $numGrace.Size = New-Object System.Drawing.Size 80, 24
 $numGrace.Anchor = 'Left,Bottom'
 $tabServices.Controls.Add($numGrace)
 
+$lblSvcCheck = New-Object System.Windows.Forms.Label
+$lblSvcCheck.Text = 'Сверка служб, сек (0 — только при старте):'
+$lblSvcCheck.Location = New-Object System.Drawing.Point 400, 392
+$lblSvcCheck.AutoSize = $true
+$lblSvcCheck.Anchor = 'Left,Bottom'
+$tabServices.Controls.Add($lblSvcCheck)
+
+$numSvcCheck = New-Object System.Windows.Forms.NumericUpDown
+$numSvcCheck.Minimum = 0; $numSvcCheck.Maximum = 600
+$numSvcCheck.Location = New-Object System.Drawing.Point 680, 389
+$numSvcCheck.Size = New-Object System.Drawing.Size 80, 24
+$numSvcCheck.Anchor = 'Left,Bottom'
+$tabServices.Controls.Add($numSvcCheck)
+
 $btnSvcEdit = New-Object System.Windows.Forms.Button
 $btnSvcEdit.Text = 'Изменить службу…'
 $btnSvcEdit.Location = New-Object System.Drawing.Point 10, 430
@@ -874,6 +968,13 @@ function Refresh-Ui {
         if ($gi -ge 0 -and $gi -le 600) { $numGrace.Value = $gi }
     }
 
+    $sc = Get-Prop $script:Raw 'serviceCheckSec'
+    if ($null -eq $sc) { $sc = 60 }
+    $sci = 60
+    if ([int]::TryParse([string]$sc, [ref]$sci)) {
+        if ($sci -eq 0 -or ($sci -ge 10 -and $sci -le 600)) { $numSvcCheck.Value = $sci }
+    }
+
     $issues = Test-ConfigIssues $script:Raw $script:Catalog $null
     $err = 0; $warn = 0
     foreach ($i in $issues) { if ($i.Level -eq 'error') { $err++ } else { $warn++ } }
@@ -961,6 +1062,11 @@ $btnSvcEdit.add_Click({
 $numGrace.add_ValueChanged({
     if ($script:Refreshing) { return }
     Set-RawProp 'startupGraceSec' ([int]$numGrace.Value)
+})
+
+$numSvcCheck.add_ValueChanged({
+    if ($script:Refreshing) { return }
+    Set-RawProp 'serviceCheckSec' ([int]$numSvcCheck.Value)
 })
 
 $btnCheck.add_Click({

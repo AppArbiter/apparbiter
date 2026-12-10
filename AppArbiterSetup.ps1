@@ -23,11 +23,12 @@ param(
     [switch]$Silent,
     [switch]$Gui,
     [switch]$TrayOnly,
-    [switch]$KeepData
+    [switch]$KeepData,
+    [switch]$KeepServiceStartup
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.11.0'
+$AppVersion   = '1.12.0'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -268,14 +269,34 @@ function Resolve-InteractiveSelection($cat, [bool]$useGui, [string]$components) 
 # Сборка config.json (сохраняет learnedRules/clientOverrides/grace)
 function Build-Config($selection, $existing) {
     $grace = 10
+    $svcCheck = 60
     $overrides = @{}
     $learned = @()
+    $svcOriginal = @{}
     if ($null -ne $existing) {
         if ($existing.PSObject.Properties.Name -contains 'startupGraceSec') { $grace = [int]$existing.startupGraceSec }
         elseif ($existing.PSObject.Properties.Name -contains 'StartupGraceSec') { $grace = [int]$existing.StartupGraceSec }
-        if ($existing.PSObject.Properties.Name -contains 'clientOverrides' -and $existing.clientOverrides) { $overrides = $existing.clientOverrides }
+        if ($existing.PSObject.Properties.Name -contains 'serviceCheckSec') { $svcCheck = [int]$existing.serviceCheckSec }
+        if ($existing.PSObject.Properties.Name -contains 'clientOverrides' -and $existing.clientOverrides) {
+            foreach ($n in $existing.clientOverrides.PSObject.Properties.Name) {
+                $h = @{}
+                foreach ($k in $existing.clientOverrides.$n.PSObject.Properties.Name) { $h[$k] = $existing.clientOverrides.$n.$k }
+                $overrides[$n] = $h
+            }
+        }
         if ($existing.PSObject.Properties.Name -contains 'learnedRules' -and $existing.learnedRules) { $learned = @($existing.learnedRules) }
+        if ($existing.PSObject.Properties.Name -contains 'serviceStartupOriginal' -and $existing.serviceStartupOriginal) {
+            foreach ($n in $existing.serviceStartupOriginal.PSObject.Properties.Name) { $svcOriginal[$n] = $existing.serviceStartupOriginal.$n }
+        }
     }
+    # политика manual проставляется только с согласия пользователя на шаге служб
+    $manualIds = @(Get-SelectionValue $selection 'serviceManual' | Where-Object { $_ })
+    foreach ($id in $manualIds) {
+        if (-not $overrides.ContainsKey($id)) { $overrides[$id] = @{} }
+        $overrides[$id]['serviceStartup'] = 'manual'
+    }
+    $newOriginal = Get-SelectionValue $selection 'serviceOriginal'
+    if ($newOriginal) { foreach ($n in $newOriginal.Keys) { $svcOriginal[$n] = $newOriginal[$n] } }
     $groups = @(
         @{ id = 'work'; label = 'Рабочие'; members = @($selection.work) },
         @{ id = 'personal'; label = 'Личные'; members = @($selection.personal) }
@@ -283,10 +304,12 @@ function Build-Config($selection, $existing) {
     return [ordered]@{
         schemaVersion   = 1
         startupGraceSec = $grace
+        serviceCheckSec = $svcCheck
         activeClients   = @($selection.active)
         groups          = $groups
         clientOverrides = $overrides
         learnedRules    = $learned
+        serviceStartupOriginal = $svcOriginal
     }
 }
 function Save-Config($cfg) {
@@ -319,19 +342,286 @@ function Set-DataAcl {
         $usersSid = New-Object System.Security.Principal.SecurityIdentifier(
             [System.Security.Principal.WellKnownSidType]::BuiltinUsersSid, $null)
         $acl = Get-Acl $DataDir
-        $rule = New-Object System.Security.AccessControl.FileSystemAccessRule(
-            $usersSid, 'Modify', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
-        $acl.AddAccessRule($rule)
+        # миграция: до 1.12 Users имели Modify на всю папку, включая скрипты,
+        # которые задача планировщика исполняет с админ-правами
+        foreach ($r in @($acl.Access)) {
+            if ($r.AccessControlType -ne 'Allow') { continue }
+            $isUsers = $false
+            try { $isUsers = ($r.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq $usersSid.Value) } catch { $isUsers = $false }
+            if ($isUsers) { [void]$acl.RemoveAccessRule($r) }
+        }
+        # папка: чтение/выполнение и создание файлов — новые данные создаёт трей без админа
+        $folderRule = New-Object System.Security.AccessControl.FileSystemAccessRule(
+            $usersSid,
+            ([System.Security.AccessControl.FileSystemRights]::ReadAndExecute -bor [System.Security.AccessControl.FileSystemRights]::CreateFiles),
+            'None', 'None', 'Allow')
+        $acl.AddAccessRule($folderRule)
+        # файлы данных наследуют Modify: конфиг, логи, learned-rules, pending-decision
+        $fileRule = New-Object System.Security.AccessControl.FileSystemAccessRule(
+            $usersSid, 'Modify', 'ObjectInherit', 'InheritOnly', 'Allow')
+        $acl.AddAccessRule($fileRule)
+        # подпапки (launchers) — чтение/выполнение
+        $dirRule = New-Object System.Security.AccessControl.FileSystemAccessRule(
+            $usersSid, 'ReadAndExecute', 'ContainerInherit', 'InheritOnly', 'Allow')
+        $acl.AddAccessRule($dirRule)
         Set-Acl -Path $DataDir -AclObject $acl
-        Show-Ok "ACL: Users modify на $DataDir"
-    } catch { Show-Warn "Не удалось выдать ACL: $($_.Exception.Message)" }
+        Show-Ok "ACL: Users чтение/выполнение папки, Modify на файлы данных"
+    } catch { Show-Warn "Не удалось выдать ACL папки: $($_.Exception.Message)" }
+    Set-DataFilesAcl
+    Protect-RuntimeFiles
+}
+
+# Запрет записи скриптов для Users. Смену ACL (WriteDAC) не запрещаем: иначе
+# установщик, работающий под тем же пользователем с админ-правами, не смог бы
+# снять запрет при обновлении файлов.
+function Get-ScriptWriteDenyRights {
+    return ([System.Security.AccessControl.FileSystemRights]::WriteData -bor
+            [System.Security.AccessControl.FileSystemRights]::AppendData -bor
+            [System.Security.AccessControl.FileSystemRights]::WriteAttributes -bor
+            [System.Security.AccessControl.FileSystemRights]::WriteExtendedAttributes -bor
+            [System.Security.AccessControl.FileSystemRights]::Delete)
+}
+
+function Protect-RuntimeFiles {
+    try {
+        $usersSid = New-Object System.Security.Principal.SecurityIdentifier(
+            [System.Security.Principal.WellKnownSidType]::BuiltinUsersSid, $null)
+    } catch { return }
+    $done = 0
+    foreach ($name in $RuntimeFiles) {
+        $p = Join-Path $DataDir $name
+        if (-not (Test-Path -LiteralPath $p)) { continue }
+        try {
+            $acl = Get-Acl -Path $p
+            $has = $false
+            foreach ($r in @($acl.Access)) {
+                if ($r.AccessControlType -ne 'Deny' -or $r.IsInherited) { continue }
+                $isUsers = $false
+                try { $isUsers = ($r.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq $usersSid.Value) } catch { $isUsers = $false }
+                if ($isUsers) { $has = $true }
+            }
+            if (-not $has) {
+                $rule = New-Object System.Security.AccessControl.FileSystemAccessRule(
+                    $usersSid, (Get-ScriptWriteDenyRights), 'None', 'None', 'Deny')
+                $acl.AddAccessRule($rule)
+                Set-Acl -Path $p -AclObject $acl
+                $done++
+            }
+        } catch { Show-Warn "Защита $name : $($_.Exception.Message)" }
+    }
+    if ($done -gt 0) { Show-Ok "Скрипты защищены от записи Users ($done шт.)" }
+}
+
+# Снятие запрета перед перезаписью файла установщиком.
+function Unprotect-RuntimeFile([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    try {
+        $usersSid = New-Object System.Security.Principal.SecurityIdentifier(
+            [System.Security.Principal.WellKnownSidType]::BuiltinUsersSid, $null)
+        $acl = Get-Acl -Path $Path
+        $dirty = $false
+        foreach ($r in @($acl.Access)) {
+            if ($r.AccessControlType -ne 'Deny') { continue }
+            $isUsers = $false
+            try { $isUsers = ($r.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq $usersSid.Value) } catch { $isUsers = $false }
+            if ($isUsers) { [void]$acl.RemoveAccessRule($r); $dirty = $true }
+        }
+        if ($dirty) { Set-Acl -Path $Path -AclObject $acl }
+    } catch { Show-Warn "Не удалось снять защиту $Path : $($_.Exception.Message)" }
+}
+
+# Явный Modify на уже существующие файлы данных (страховка для файлов,
+# созданных до миграции ACL, когда наследование могло быть отключено).
+function Set-DataFilesAcl {
+    $names = @('config.json', 'config.json.bak', 'config.json.tmp', 'launchers.json',
+               'learned-rules.txt', 'pending-decision.json', 'monitor.log', 'stats.log', 'tray.log')
+    $files = @()
+    foreach ($n in $names) { $files += (Join-Path $DataDir $n) }
+    try {
+        $usersSid = New-Object System.Security.Principal.SecurityIdentifier(
+            [System.Security.Principal.WellKnownSidType]::BuiltinUsersSid, $null)
+    } catch { return }
+    $done = 0
+    foreach ($f in $files) {
+        if (-not (Test-Path -LiteralPath $f)) { continue }
+        try {
+            $acl = Get-Acl -Path $f
+            $hasMod = $false
+            foreach ($r in @($acl.Access)) {
+                if ($r.AccessControlType -ne 'Allow') { continue }
+                $isUsers = $false
+                try { $isUsers = ($r.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq $usersSid.Value) } catch { $isUsers = $false }
+                if ($isUsers -and (($r.FileSystemRights -band [System.Security.AccessControl.FileSystemRights]::Modify) -eq [System.Security.AccessControl.FileSystemRights]::Modify)) { $hasMod = $true }
+            }
+            if (-not $hasMod) {
+                $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($usersSid, 'Modify', 'None', 'None', 'Allow')
+                $acl.AddAccessRule($rule)
+                Set-Acl -Path $f -AclObject $acl
+                $done++
+            }
+        } catch { Show-Warn "ACL $(Split-Path $f -Leaf): $($_.Exception.Message)" }
+    }
+    if ($done -gt 0) { Show-Ok "ACL: Users Modify на файлы данных ($done шт.)" }
+}
+
+function Get-StartTypeRu([string]$t) {
+    switch ($t) {
+        'Automatic' { 'Автоматически' }
+        'AutomaticDelayed' { 'Автоматически (отложенный запуск)' }
+        'Manual' { 'Вручную' }
+        'Disabled' { 'Отключена' }
+        default { $t }
+    }
+}
+
+function Get-SelectionValue($sel, [string]$key) {
+    if ($sel -is [hashtable]) { if ($sel.ContainsKey($key)) { return $sel[$key] }; return $null }
+    if ($sel -and $sel.PSObject.Properties.Name -contains $key) { return $sel.$key }
+    return $null
+}
+
+# Службы выбранных клиентов, реально существующие в системе.
+function Get-ClientServices($cat, $active) {
+    $found = @()
+    foreach ($id in @($active)) {
+        $c = @($cat | Where-Object { $_.id -eq $id }) | Select-Object -First 1
+        if (-not $c -or -not $c.service) { continue }
+        $svc = Get-Service -Name $c.service -ErrorAction SilentlyContinue
+        if (-not $svc) { Show-Info "Служба $($c.service) ($($c.label)) не найдена — пропущена"; continue }
+        $gui = ''
+        foreach ($m in @($c.match)) { if ($m.name) { $gui = $m.name; break } }
+        $start = 'Unknown'
+        try {
+            $p = Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\$($c.service)" -ErrorAction Stop
+            switch ([int]$p.Start) {
+                2 { if ([int]$p.DelayedAutostart -eq 1) { $start = 'AutomaticDelayed' } else { $start = 'Automatic' } }
+                3 { $start = 'Manual' }
+                4 { $start = 'Disabled' }
+            }
+        } catch { $start = 'Unknown' }
+        $found += [pscustomobject]@{ id = $id; label = $c.label; service = $c.service; gui = $gui; start = $start }
+    }
+    return ,$found
+}
+
+# Согласие на перевод служб в «Вручную»: список с текущим типом, галка по умолчанию включена.
+function Show-ServiceStartupConsent($services, [bool]$useGui) {
+    $lines = @($services | ForEach-Object { "{0}: {1} — сейчас «{2}»" -f $_.label, $_.service, (Get-StartTypeRu $_.start) })
+    if (-not $useGui) {
+        Show-Title 'Тип запуска служб клиентов'
+        foreach ($l in $lines) { Show-Info $l }
+        Show-Info 'Служба с типом «Автоматически» поднимается при загрузке Windows и работает без клиента.'
+        Show-Info '«Вручную» — служба запускается только вместе с клиентом. Исходный тип вернётся при удалении AppArbiter.'
+        $ans = Read-Host 'Перевести эти службы в «Вручную»? (Y/n)'
+        return ($ans -notmatch '^(n|no|н|нет)$')
+    }
+    try {
+        Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
+        Add-Type -AssemblyName System.Drawing -ErrorAction Stop
+    } catch { return $false }
+    $form = New-Object System.Windows.Forms.Form
+    $form.Text = 'AppArbiter — тип запуска служб'
+    $form.StartPosition = 'CenterScreen'
+    $form.FormBorderStyle = 'FixedDialog'
+    $form.MaximizeBox = $false
+    $form.MinimizeBox = $false
+    $form.ClientSize = New-Object System.Drawing.Size(520, 330)
+    $intro = New-Object System.Windows.Forms.Label
+    $intro.Text = 'Служба с типом «Автоматически» работает без запущенного клиента. «Вручную» — только вместе с клиентом.'
+    $intro.Location = New-Object System.Drawing.Point(12, 12)
+    $intro.Size = New-Object System.Drawing.Size(496, 34)
+    $list = New-Object System.Windows.Forms.ListBox
+    $list.Location = New-Object System.Drawing.Point(12, 52)
+    $list.Size = New-Object System.Drawing.Size(496, 150)
+    foreach ($l in $lines) { [void]$list.Items.Add($l) }
+    $chk = New-Object System.Windows.Forms.CheckBox
+    $chk.Text = 'Перевести эти службы в «Вручную» (рекомендуется)'
+    $chk.Checked = $true
+    $chk.Location = New-Object System.Drawing.Point(12, 212)
+    $chk.Size = New-Object System.Drawing.Size(496, 24)
+    $hint = New-Object System.Windows.Forms.Label
+    $hint.Text = 'Исходный тип запомнится и будет возвращён при удалении AppArbiter.'
+    $hint.Location = New-Object System.Drawing.Point(12, 240)
+    $hint.Size = New-Object System.Drawing.Size(496, 20)
+    $ok = New-Object System.Windows.Forms.Button
+    $ok.Text = 'ОК'
+    $ok.DialogResult = [System.Windows.Forms.DialogResult]::OK
+    $ok.Location = New-Object System.Drawing.Point(340, 285)
+    $cancel = New-Object System.Windows.Forms.Button
+    $cancel.Text = 'Отмена'
+    $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
+    $cancel.Location = New-Object System.Drawing.Point(425, 285)
+    $form.Controls.AddRange(@($intro, $list, $chk, $hint, $ok, $cancel))
+    $form.AcceptButton = $ok
+    $form.CancelButton = $cancel
+    $res = $form.ShowDialog()
+    $checked = $chk.Checked
+    $form.Dispose()
+    return ($res -eq [System.Windows.Forms.DialogResult]::OK -and $checked)
+}
+
+# Применяет «Вручную», запоминает исходный тип, гасит службу без запущенного клиента.
+function Apply-ServiceStartup($services) {
+    $manual = @(); $original = @{}
+    foreach ($s in @($services)) {
+        try {
+            Set-Service -Name $s.service -StartupType Manual -ErrorAction Stop
+        } catch { Show-Warn "$($s.service): не удалось изменить тип запуска ($($_.Exception.Message))"; continue }
+        $original[$s.service] = $s.start
+        $manual += $s.id
+        Show-Ok "$($s.label): $($s.service) — «$(Get-StartTypeRu $s.start)» -> «Вручную»"
+        # смена типа не останавливает работающую службу
+        $guiRunning = $false
+        if ($s.gui) { $guiRunning = @(Get-Process -Name $s.gui -ErrorAction SilentlyContinue).Count -gt 0 }
+        if (-not $guiRunning) {
+            try {
+                $svc = Get-Service -Name $s.service -ErrorAction Stop
+                if ($svc.Status -eq 'Running') {
+                    Stop-Service -Name $s.service -Force -ErrorAction Stop
+                    Show-Info "$($s.service) остановлена (клиент не запущен)"
+                }
+            } catch { Show-Warn "$($s.service): не удалось остановить ($($_.Exception.Message))" }
+        }
+    }
+    return @{ manual = $manual; original = $original }
+}
+
+# Возврат исходных типов запуска при удалении.
+function Restore-ServiceStartup {
+    $p = Join-Path $DataDir 'config.json'
+    if (-not (Test-Path $p)) { return }
+    try { $cfg = Get-Content $p -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return }
+    if (-not $cfg -or $cfg.PSObject.Properties.Name -notcontains 'serviceStartupOriginal') { return }
+    foreach ($name in $cfg.serviceStartupOriginal.PSObject.Properties.Name) {
+        $type = [string]$cfg.serviceStartupOriginal.$name
+        if ($type -ne 'Automatic' -and $type -ne 'AutomaticDelayed' -and $type -ne 'Manual' -and $type -ne 'Disabled') {
+            Show-Warn "Исходный тип '$type' для $name не распознан — пропущен"
+            continue
+        }
+        if (-not (Get-Service -Name $name -ErrorAction SilentlyContinue)) {
+            Show-Info "Служба $name отсутствует — возврат не требуется"
+            continue
+        }
+        try {
+            $setType = $type
+            if ($type -eq 'AutomaticDelayed') { $setType = 'Automatic' }
+            Set-Service -Name $name -StartupType $setType -ErrorAction Stop
+            if ($type -eq 'AutomaticDelayed') {
+                New-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\$name" -Name DelayedAutostart -Value 1 -PropertyType DWord -Force -ErrorAction Stop | Out-Null
+            }
+            Show-Ok "$name возвращён тип запуска: $(Get-StartTypeRu $type)"
+        } catch { Show-Warn "$name не удалось вернуть тип ($($_.Exception.Message))" }
+    }
 }
 function Copy-RuntimeFiles {
     foreach ($f in $RuntimeFiles) {
         $src = Join-Path $InstallDir $f
         if (-not (Test-Path $src)) { throw "Не найден файл: $src. Положите установщик рядом с файлами приложения." }
-        Copy-Item $src (Join-Path $DataDir $f) -Force
+        $dst = Join-Path $DataDir $f
+        Unprotect-RuntimeFile $dst
+        Copy-Item $src $dst -Force
     }
+    Protect-RuntimeFiles
     Show-Ok "Файлы скопированы в $DataDir"
 }
 function Register-MonitorTask {
@@ -969,6 +1259,34 @@ function Invoke-Install {
         if ($wantLauncher) { $launcherSel = Resolve-LauncherParam $Launchers $LauncherLocations }
     }
 
+    # шаг служб: перевод в «Вручную» только с явного согласия
+    if ($wantGuard) {
+        $svcs = Get-ClientServices $cat $selection.active
+        if (@($svcs).Count -gt 0) {
+            $consent = $false
+            if ($KeepServiceStartup) {
+                Show-Info 'Перевод служб в «Вручную» отключён (-KeepServiceStartup).'
+            } elseif ($Silent) {
+                $consent = $true
+                Show-Info 'Тихая установка: службы выбранных клиентов переводятся в «Вручную» (-KeepServiceStartup отключает).'
+            } else {
+                $consent = Show-ServiceStartupConsent $svcs $useGui
+            }
+            if ($consent) {
+                $applied = Apply-ServiceStartup $svcs
+                if ($selection -is [hashtable]) {
+                    $selection['serviceManual'] = $applied.manual
+                    $selection['serviceOriginal'] = $applied.original
+                } else {
+                    $selection | Add-Member -NotePropertyName serviceManual -NotePropertyValue $applied.manual -Force
+                    $selection | Add-Member -NotePropertyName serviceOriginal -NotePropertyValue $applied.original -Force
+                }
+            } else {
+                Show-Info 'Типы запуска служб не изменены. Политику можно задать позже в редакторе конфигурации.'
+            }
+        }
+    }
+
     if ($wantGuard) {
         if (@($selection.active).Count -eq 0) {
             Show-Warn 'Не выбрано ни одного клиента. Установка продолжится; конфиг можно дозагрузить позже (Configure).'
@@ -984,6 +1302,7 @@ function Invoke-Install {
         $existing = Get-ExistingConfig
         $cfg = Build-Config $selection $existing
         Save-Config $cfg
+        Set-DataFilesAcl
         Register-MonitorTask
         New-TrayShortcut
         Start-ScheduledTask -TaskName $TaskName
@@ -1031,6 +1350,7 @@ function Invoke-Uninstall {
     $lnk = Join-Path ([Environment]::GetFolderPath('Startup')) "$AppName Tray.lnk"
     if (Test-Path $lnk) { Remove-Item $lnk -Force; Show-Ok 'Ярлык трея удалён' }
     Remove-LauncherShortcuts
+    Restore-ServiceStartup
     $keep = $KeepData
     if (-not $Silent -and -not $KeepData) {
         $k = Read-Host 'Сохранить конфиг и логи (config.json, *.log)? (y/N)'

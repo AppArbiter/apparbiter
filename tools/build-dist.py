@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Сборка дистрибутива AppArbiter: чистая папка и zip для GitHub Releases.
+"""Сборка дистрибутива AppArbiter: чистая папка, zip для Windows и tar.gz для macOS.
 
 Раскладка репозитория и дистрибутива различается:
   репозиторий: USER_INSTRUCTIONS.md в корне, QUICKSTART.md в docs/
@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 import sys
+import tarfile
 import zipfile
 from pathlib import Path
 
@@ -38,6 +39,15 @@ LAYOUT = [
     ("USER_INSTRUCTIONS.md", "docs/USER_INSTRUCTIONS.md"),
     ("docs/ARCHITECTURE.md", "docs/ARCHITECTURE.md"),
     ("docs/VPN_CLIENT_CATALOG.md", "docs/VPN_CLIENT_CATALOG.md"),
+]
+
+# macOS: только поставочные файлы Gate, без tests/ и служебных папок репозитория
+MACOS_LAYOUT = [
+    ("macos/AppArbiterGate.sh", "AppArbiterGate.sh"),
+    ("macos/install-AppArbiterGate.sh", "install-AppArbiterGate.sh"),
+    ("macos/uninstall-AppArbiterGate.sh", "uninstall-AppArbiterGate.sh"),
+    ("macos/QUICKSTART.md", "QUICKSTART.md"),
+    ("LICENSE", "LICENSE"),
 ]
 
 LINK_RE = re.compile(r"\]\(([^)\s]+)\)")
@@ -122,31 +132,48 @@ def check_bom(out: Path) -> list[str]:
     return bad
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--out", required=True, help="папка дистрибутива (пересоздаётся)")
-    ap.add_argument("--zip", help="куда положить zip (имя обычно AppArbiter-<ver>-win.zip)")
-    args = ap.parse_args()
-
-    version = read_version()
-    out = Path(args.out).resolve()
+def build_tree(layout, out: Path, executable: bool = False) -> list[str]:
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
-
-    for src, dst in LAYOUT:
+    for src, dst in layout:
         s = REPO / src
         if not s.is_file():
             sys.exit(f"нет файла: {src}")
         d = out / dst
         d.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(s, d)  # побайтово, BOM сохраняется
+        if executable and d.suffix == ".sh":
+            d.chmod(0o755)
+    return sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file())
+
+
+def write_sha256(path: Path) -> str:
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    path.with_suffix(path.suffix + ".sha256").write_text(
+        f"{digest}  {path.name}\n", encoding="utf-8"
+    )
+    return digest
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", required=True, help="папка дистрибутива (пересоздаётся)")
+    ap.add_argument("--zip", help="куда положить zip (имя обычно AppArbiter-<ver>-win.zip)")
+    ap.add_argument("--macos-out", help="папка дистрибутива macOS (пересоздаётся)")
+    ap.add_argument("--macos-tar", help="куда положить tar.gz (AppArbiter-<ver>-macos.tar.gz)")
+    args = ap.parse_args()
+    if args.macos_tar and not args.macos_out:
+        sys.exit("--macos-tar требует --macos-out")
+
+    version = read_version()
+    out = Path(args.out).resolve()
+    files = build_tree(LAYOUT, out)
 
     changed = fix_links(out)
     broken = check_links(out)
     no_bom = check_bom(out)
 
-    files = sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file())
     print(f"версия: {version}")
     print(f"файлов: {len(files)}")
     print("ссылки починены в:", changed or "—")
@@ -161,12 +188,41 @@ def main() -> None:
         with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
             for rel in files:
                 z.write(out / rel, rel)
-        digest = hashlib.sha256(zpath.read_bytes()).hexdigest()
+        digest = write_sha256(zpath)
         print(f"zip: {zpath} ({zpath.stat().st_size} байт)")
         print(f"sha256: {digest}")
-        zpath.with_suffix(zpath.suffix + ".sha256").write_text(
-            f"{digest}  {zpath.name}\n", encoding="utf-8"
-        )
+
+    if args.macos_tar:
+        mout = Path(args.macos_out).resolve()
+        mfiles = build_tree(MACOS_LAYOUT, mout, executable=True)
+        mchanged = fix_links(mout)
+        mbroken = check_links(mout)
+        print(f"macOS файлов: {len(mfiles)}")
+        print("macOS ссылки починены в:", mchanged or "—")
+        print("macOS broken links:", mbroken or "NONE")
+        if mbroken:
+            sys.exit(1)
+        tpath = Path(args.macos_tar).resolve()
+        tpath.parent.mkdir(parents=True, exist_ok=True)
+        with tarfile.open(tpath, "w:gz") as tar:
+            for rel in mfiles:
+                info = tar.gettarinfo(str(mout / rel), arcname=rel)
+                info.uid = info.gid = 0
+                info.uname = info.gname = "root"
+                with open(mout / rel, "rb") as fh:
+                    tar.addfile(info, fh)
+        # проверка: права на выполнение дошли до архива
+        with tarfile.open(tpath, "r:gz") as tar:
+            members = tar.getmembers()
+            noexec = [m.name for m in members if m.name.endswith(".sh") and not (m.mode & 0o111)]
+            names = {m.name for m in members}
+        required = {dst for _, dst in MACOS_LAYOUT}
+        missing = required - names
+        print(f"tar.gz: {tpath} ({tpath.stat().st_size} байт)")
+        print("macOS .sh без +x:", noexec or "NONE")
+        if noexec or missing:
+            sys.exit(f"macOS архив неполон: нет {missing}, без +x {noexec}")
+        print(f"macOS sha256: {write_sha256(tpath)}")
 
 
 if __name__ == "__main__":

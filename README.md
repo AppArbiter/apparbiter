@@ -3,7 +3,7 @@
 ## Скачать
 
 **[Последняя версия →](https://github.com/AppArbiter/apparbiter/releases/latest)** — файл
-`AppArbiter-<версия>-win.zip` в разделе Assets. Это готовый к установке набор:
+`AppArbiter-<версия>-win.zip` (Windows) или `AppArbiter-<версия>-macos.tar.gz` (macOS, только Gate) в разделе Assets. Это готовые к установке наборы:
 скрипты, каталог клиентов и документация, без файлов разработки.
 
 1. ПКМ по скачанному zip → **Свойства** → галка **Разблокировать** → OK (до распаковки).
@@ -21,6 +21,12 @@ Windows-утилита, которая не даёт одновременно р
 С 1.8 есть опциональные **ярлыки-лаунчеры** (`Start-WorkApp.ps1`): перед запуском рабочего ПО спрашивают три внешних сервиса о стране выходного IP и запускают программу только при RU. Это костыль против VPN на роутере, который монитор не видит; границы защиты — в [USER_INSTRUCTIONS.md](USER_INSTRUCTIONS.md).
 
 С 1.11.0 состав программ, группы и службы правятся в **редакторе конфигурации** (трей → Настройки → Редактор конфигурации…): отдельные вкладки «Программы», «Группы», «Службы», проверка перед записью и перезапуск монитора по кнопке. Тот же файл можно править вручную в JSON — проверка вызывается командой `-Validate`.
+
+С 1.12.0 установщик переводит службы выбранных клиентов в тип запуска «Вручную»
+(галка на шаге выбора служб, исходный тип возвращается при удалении), а монитор
+удерживает этот тип после обновлений клиента и не даёт службе работать без
+запущенного клиента. Политика задаётся per-client: `clientOverrides.<id>.serviceStartup`
+(`manual` / `auto` / `none`), период сверки — `serviceCheckSec`.
 
 Установщик начинается с короткого знакомства: что делает программа и от чего защищает каждый из двух компонентов, а от чего нет. Дальше — выбор состава: оба компонента, только сторож процессов или только ярлыки с проверкой страны (`-Components all|guard|launcher`).
 
@@ -60,7 +66,7 @@ AppArbiter закрывает этот случай двумя компонен�
 
 Подробные границы защиты — в [USER_INSTRUCTIONS.md](USER_INSTRUCTIONS.md).
 
-**Текущая версия:** 1.11.0 (Windows), macos-1.0 (macOS, только Gate)
+**Текущая версия:** 1.12.0 (Windows), macos-1.0 (macOS, только Gate)
 **Платформа:** Windows 10/11, PowerShell 5.1 (несовместимо с PS7 из-за `System.Management`); macOS 13+ — только Gate, `/bin/sh`
 **Состав Windows:** `AppArbiter.ps1`, `AppArbiterSetup.ps1`, `AppArbiterConfig.ps1`, `Start-WorkApp.ps1`, `Install-AppArbiter.ps1`, `TrayIcon.ps1`, `Install-Tray.ps1`, `clients.catalog.json`, `README.md`, `USER_INSTRUCTIONS.md`, `CHANGELOG.md`
 **Состав macOS:** `macos/AppArbiterGate.sh`, `macos/install-AppArbiterGate.sh`, `macos/uninstall-AppArbiterGate.sh`, `macos/QUICKSTART.md`
@@ -84,7 +90,8 @@ AppArbiter закрывает этот случай двумя компонен�
 
 **Как получить:** macOS-вариант ставится из папки `macos/` репозитория
 (`git clone` или «Code → Download ZIP»). Архив `AppArbiter-<версия>-win.zip`
-из Releases содержит только Windows-поставку и папку `macos/` не включает.
+из Releases содержит только Windows-поставку и папку `macos/` не включает;
+файлы macOS поставляются отдельным архивом `AppArbiter-<версия>-macos.tar.gz`.
 
 **Что проверено:** 94 проверки логики (`gate-test`, `install-test`) гоняются на Linux
 с заглушками `curl`/`osascript`/`open`. CI на macOS-раннере

@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.0
 $ErrorActionPreference = 'SilentlyContinue'
 
-$AppVersion = '1.11.0'
+$AppVersion = '1.12.0'
 
 # Один экземпляр монитора (имя совпадает с проверкой в TrayIcon.ps1)
 $mutex = New-Object System.Threading.Mutex($false, 'Global\AppArbiterMonitor_v1')
@@ -88,6 +88,17 @@ function Resolve-AppConfig {
         }
     }
 
+    # период сверки служб: 0 — только при старте, иначе 10..600
+    $svcCheck = 60
+    if ($user -and $user.PSObject.Properties.Match('serviceCheckSec').Count -gt 0 -and $null -ne $user.serviceCheckSec) {
+        try {
+            $sc = [int]$user.serviceCheckSec
+            if ($sc -eq 0 -or ($sc -ge 10 -and $sc -le 600)) { $svcCheck = $sc }
+            else { $result.Logs += "config: serviceCheckSec=$sc вне диапазона (0 или 10..600), применено 60" }
+        } catch { $result.Logs += "config: serviceCheckSec не число, применено 60" }
+    }
+    $result.ServiceCheckSec = $svcCheck
+
     # grace period (новый ключ startupGraceSec, legacy StartupGraceSec)
     $grace = 10
     if ($user) {
@@ -121,7 +132,7 @@ function Resolve-AppConfig {
 
     $workNames     = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
     $personalNames = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
-    $matcherSpecs = @(); $serviceApps = @(); $serviceNames = @(); $activeLabels = @()
+    $matcherSpecs = @(); $serviceApps = @(); $serviceNames = @(); $activeLabels = @(); $servicePolicies = @()
 
     foreach ($id in $active) {
         if (-not $byId.ContainsKey($id)) { $result.Logs += "config: неизвестный клиент '$id' пропущен"; continue }
@@ -132,6 +143,16 @@ function Resolve-AppConfig {
             if ($o.PSObject.Properties.Match('match').Count -gt 0 -and $o.match) { $match = $o.match }
             if ($o.PSObject.Properties.Match('service').Count -gt 0) { $service = $o.service }
             if ($o.PSObject.Properties.Match('label').Count -gt 0 -and $o.label) { $label = $o.label }
+        }
+        # политика типа запуска службы: none — не трогать без явного согласия установщика
+        $svcPolicy = 'none'
+        if ($overrides -and $overrides.PSObject.Properties.Match($id).Count -gt 0) {
+            $op = $overrides.$id
+            if ($op.PSObject.Properties.Match('serviceStartup').Count -gt 0 -and $op.serviceStartup) { $svcPolicy = ([string]$op.serviceStartup).ToLowerInvariant() }
+        }
+        if ($svcPolicy -ne 'manual' -and $svcPolicy -ne 'auto' -and $svcPolicy -ne 'none') {
+            $result.Logs += "config: недопустимая политика службы '$svcPolicy' у '$id', применена none"
+            $svcPolicy = 'none'
         }
         $group = $null
         if ($groupMap.ContainsKey($id)) { $group = $groupMap[$id] }
@@ -155,7 +176,7 @@ function Resolve-AppConfig {
                 $matcherSpecs += ($id + "`t" + 'personal' + "`t" + $nm + "`t" + $pc + "`t" + $pn + "`t" + $cc)
             }
         }
-        if ($service -and $guiName) { $serviceApps += $guiName; $serviceNames += $service }
+        if ($service -and $guiName) { $serviceApps += $guiName; $serviceNames += $service; $servicePolicies += $svcPolicy }
     }
 
     # обученные правила
@@ -178,8 +199,203 @@ function Resolve-AppConfig {
     $result.LearnedSpecs  = $learnedSpecs
     $result.ServiceApps   = $serviceApps
     $result.ServiceNames  = $serviceNames
+    $result.ServicePolicies = $servicePolicies
     $result.ActiveLabels  = $activeLabels
     return $result
+}
+
+# --- Политика служб: чистая логика (проверяется харнессом tools/service-policy-test.ps1) ---
+
+# Значение реестра Start -> имя типа запуска: 2=авто, 3=вручную, 4=отключена.
+function Convert-ServiceStartValue {
+    param([int]$Start, [int]$Delayed = 0)
+    switch ($Start) {
+        2 { if ($Delayed -eq 1) { 'AutomaticDelayed' } else { 'Automatic' } }
+        3 { 'Manual' }
+        4 { 'Disabled' }
+        default { 'Unknown' }
+    }
+}
+
+# Антифлап: не более Limit попыток за WindowSec; после исчерпания — пауза до последней попытки + WindowSec.
+function Test-ServiceAttemptAllowed {
+    param([double[]]$Attempts, [double]$Now, [int]$Limit = 3, [int]$WindowSec = 600)
+    $recent = @($Attempts | Where-Object { ($Now - $_) -lt $WindowSec })
+    if ($recent.Count -lt $Limit) { return @{ Allowed = $true; RetryAfterSec = 0; Recent = $recent.Count } }
+    $last = [double](($recent | Measure-Object -Maximum).Maximum)
+    $wait = [int][Math]::Ceiling($WindowSec - ($Now - $last))
+    if ($wait -lt 0) { $wait = 0 }
+    return @{ Allowed = $false; RetryAfterSec = $wait; Recent = $recent.Count }
+}
+
+# Тип запуска из реестра службы; 'Missing' — службы нет.
+function Get-ServiceStartupType {
+    param([string]$Name)
+    try {
+        $p = Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\$Name" -ErrorAction Stop
+        $delayed = 0
+        if ($p.PSObject.Properties.Match('DelayedAutostart').Count -gt 0 -and $p.DelayedAutostart) { $delayed = [int]$p.DelayedAutostart }
+        return Convert-ServiceStartValue -Start ([int]$p.Start) -Delayed $delayed
+    } catch { return 'Missing' }
+}
+
+$DataFileNames = @('config.json', 'config.json.bak', 'config.json.tmp', 'launchers.json',
+                  'learned-rules.txt', 'pending-decision.json', 'monitor.log', 'stats.log', 'tray.log')
+$RuntimeScriptNames = @('AppArbiter.ps1', 'TrayIcon.ps1', 'AppArbiterConfig.ps1', 'clients.catalog.json')
+
+function Test-UsersRule {
+    param($Rule)
+    try { return $Rule.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-545' }
+    catch { return $false }
+}
+
+# Запрет записи скриптов для Users; смену ACL не запрещаем, иначе установщик
+# не смог бы снять запрет при обновлении файлов.
+function Get-ScriptWriteDenyRights {
+    return ([System.Security.AccessControl.FileSystemRights]::WriteData -bor
+            [System.Security.AccessControl.FileSystemRights]::AppendData -bor
+            [System.Security.AccessControl.FileSystemRights]::WriteAttributes -bor
+            [System.Security.AccessControl.FileSystemRights]::WriteExtendedAttributes -bor
+            [System.Security.AccessControl.FileSystemRights]::Delete)
+}
+
+# Папка — чтение/выполнение и создание файлов; файлы данных наследуют Modify;
+# скрипты защищены явным запретом записи. Вызывается на каждом watchdog-тике,
+# чтобы новые файлы данных не оставались недоступными трею.
+function Update-DataFileAcl {
+    $changes = @()
+    $users = $null
+    try { $users = New-Object System.Security.Principal.SecurityIdentifier 'S-1-5-32-545' } catch { return }
+    try {
+        $acl = Get-Acl -Path $DataDir
+        $dirty = $false
+        $hasFolder = $false; $hasFiles = $false; $hasDirs = $false
+        foreach ($r in @($acl.Access)) {
+            if (-not (Test-UsersRule $r)) { continue }
+            if ($r.AccessControlType -ne 'Allow') { continue }
+            $rights = $r.FileSystemRights
+            $inh = [string]$r.InheritanceFlags
+            $prop = [string]$r.PropagationFlags
+            if ((($rights -band [System.Security.AccessControl.FileSystemRights]::Write) -or
+                 ($rights -band [System.Security.AccessControl.FileSystemRights]::Delete)) -and $inh -ne 'None') {
+                [void]$acl.RemoveAccessRule($r); $dirty = $true
+                $changes += 'папка: снято наследуемое право записи Users'
+                continue
+            }
+            if ($inh -eq 'None' -and ($rights -band [System.Security.AccessControl.FileSystemRights]::CreateFiles)) { $hasFolder = $true }
+            if ($prop -eq 'InheritOnly' -and $inh -eq 'ObjectInherit' -and
+                (($rights -band [System.Security.AccessControl.FileSystemRights]::Modify) -eq [System.Security.AccessControl.FileSystemRights]::Modify)) { $hasFiles = $true }
+            if ($prop -eq 'InheritOnly' -and $inh -eq 'ContainerInherit') { $hasDirs = $true }
+        }
+        if (-not $hasFolder) {
+            $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($users,
+                ([System.Security.AccessControl.FileSystemRights]::ReadAndExecute -bor [System.Security.AccessControl.FileSystemRights]::CreateFiles),
+                [System.Security.AccessControl.InheritanceFlags]::None,
+                [System.Security.AccessControl.PropagationFlags]::None,
+                [System.Security.AccessControl.AccessControlType]::Allow)
+            $acl.AddAccessRule($rule); $dirty = $true; $changes += 'папка: Users чтение/выполнение и создание файлов'
+        }
+        if (-not $hasFiles) {
+            $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($users,
+                [System.Security.AccessControl.FileSystemRights]::Modify,
+                [System.Security.AccessControl.InheritanceFlags]::ObjectInherit,
+                [System.Security.AccessControl.PropagationFlags]::InheritOnly,
+                [System.Security.AccessControl.AccessControlType]::Allow)
+            $acl.AddAccessRule($rule); $dirty = $true; $changes += 'файлы данных: Users Modify по наследованию'
+        }
+        if (-not $hasDirs) {
+            $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($users,
+                [System.Security.AccessControl.FileSystemRights]::ReadAndExecute,
+                [System.Security.AccessControl.InheritanceFlags]::ContainerInherit,
+                [System.Security.AccessControl.PropagationFlags]::InheritOnly,
+                [System.Security.AccessControl.AccessControlType]::Allow)
+            $acl.AddAccessRule($rule); $dirty = $true; $changes += 'подпапки: Users чтение/выполнение'
+        }
+        if ($dirty) { Set-Acl -Path $DataDir -AclObject $acl }
+    } catch { [ProcessGuard]::Log("ERROR: acl папки данных: $($_.Exception.Message)"); return }
+
+    foreach ($n in $RuntimeScriptNames) {
+        $p = Join-Path $DataDir $n
+        if (-not (Test-Path -LiteralPath $p)) { continue }
+        try {
+            $sacl = Get-Acl -Path $p
+            $has = $false
+            foreach ($r in @($sacl.Access)) {
+                if ($r.AccessControlType -eq 'Deny' -and -not $r.IsInherited -and (Test-UsersRule $r)) { $has = $true }
+            }
+            if (-not $has) {
+                $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($users, (Get-ScriptWriteDenyRights),
+                    [System.Security.AccessControl.InheritanceFlags]::None,
+                    [System.Security.AccessControl.PropagationFlags]::None,
+                    [System.Security.AccessControl.AccessControlType]::Deny)
+                $sacl.AddAccessRule($rule)
+                Set-Acl -Path $p -AclObject $sacl
+                $changes += "$n : запрет записи для Users"
+            }
+        } catch { [ProcessGuard]::Log("ERROR: acl $p : $($_.Exception.Message)") }
+    }
+
+    $files = @()
+    foreach ($n in $DataFileNames) { $files += (Join-Path $DataDir $n) }
+    $files += @(Get-ChildItem -Path $DataDir -Filter '*.log' -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+    foreach ($f in $files) {
+        if (-not (Test-Path -LiteralPath $f)) { continue }
+        try {
+            $facl = Get-Acl -Path $f
+            $hasMod = $false
+            foreach ($r in @($facl.Access)) {
+                if ($r.AccessControlType -eq 'Allow' -and (Test-UsersRule $r) -and
+                    (($r.FileSystemRights -band [System.Security.AccessControl.FileSystemRights]::Modify) -eq [System.Security.AccessControl.FileSystemRights]::Modify)) { $hasMod = $true }
+            }
+            if (-not $hasMod) {
+                $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($users,
+                    [System.Security.AccessControl.FileSystemRights]::Modify,
+                    [System.Security.AccessControl.InheritanceFlags]::None,
+                    [System.Security.AccessControl.PropagationFlags]::None,
+                    [System.Security.AccessControl.AccessControlType]::Allow)
+                $facl.AddAccessRule($rule)
+                Set-Acl -Path $f -AclObject $facl
+                $changes += "$(Split-Path $f -Leaf): Users Modify"
+            }
+        } catch { [ProcessGuard]::Log("ERROR: acl $f : $($_.Exception.Message)") }
+    }
+    foreach ($c in $changes) { [ProcessGuard]::Log("acl: $c") }
+}
+
+$script:SvcAttempts = @{}
+$script:SvcWarned = @{}
+
+# Сверка типа запуска и состояния служб с политикой manual.
+function Invoke-ServicePolicySweep {
+    $names = @($cfg.ServiceNames)
+    $policies = @($cfg.ServicePolicies)
+    for ($i = 0; $i -lt $names.Count; $i++) {
+        $name = $names[$i]
+        $policy = 'none'
+        if ($i -lt $policies.Count) { $policy = $policies[$i] }
+        if ($policy -ne 'manual') { continue }
+        $type = Get-ServiceStartupType -Name $name
+        if ($type -eq 'Missing' -or $type -eq 'Manual') { continue }
+        if (-not $script:SvcAttempts.ContainsKey($name)) { $script:SvcAttempts[$name] = New-Object 'System.Collections.Generic.List[double]' }
+        $now = [double](Get-Date -UFormat %s)
+        $chk = Test-ServiceAttemptAllowed -Attempts @($script:SvcAttempts[$name]) -Now $now
+        if (-not $chk.Allowed) {
+            if (-not $script:SvcWarned.ContainsKey($name)) {
+                $script:SvcWarned[$name] = $true
+                [ProcessGuard]::Log("service-policy: не удалось удержать тип «Вручную» для $name (клиент сбрасывает его), пауза $($chk.RetryAfterSec) с")
+            }
+            continue
+        }
+        $script:SvcAttempts[$name].Add($now)
+        [void]$script:SvcWarned.Remove($name)
+        try {
+            Set-Service -Name $name -StartupType Manual -ErrorAction Stop
+            [ProcessGuard]::Log("service-policy: $name тип запуска $type -> Manual")
+        } catch {
+            [ProcessGuard]::Log("ERROR: service-policy $name не удалось задать Manual: $($_.Exception.Message)")
+        }
+    }
+    [void][ServiceManager]::ReconcileIdle()
 }
 
 $cfg = Resolve-AppConfig
@@ -660,6 +876,9 @@ public static class ServiceManager
         public DateTime LastChangeTime;
         public bool PendingStop;
         public bool PendingStart;
+        public bool EnforceIdle;
+        public bool ServiceMissing;
+        public DateTime NextMissingCheck;
     }
 
     private static List<Rule> _rules = new List<Rule>();
@@ -698,6 +917,64 @@ public static class ServiceManager
     }
 
     public static void Stop() { _running = false; }
+
+    private static volatile bool _idleCheckRequested;
+
+    // Политика manual: этим службам нельзя работать без запущенного клиента.
+    public static void SetIdlePolicy(string[] manualServices)
+    {
+        var set = new HashSet<string>(manualServices ?? new string[0], StringComparer.OrdinalIgnoreCase);
+        lock (_lock) { foreach (var r in _rules) r.EnforceIdle = set.Contains(r.ServiceName); }
+    }
+
+    // Запрос сверки, выставленный после остановки службы по событию закрытия клиента.
+    public static bool TakeIdleCheckRequest()
+    {
+        bool v = _idleCheckRequested;
+        _idleCheckRequested = false;
+        return v;
+    }
+
+    // Останавливает службы с политикой manual, работающие без клиента (загрузочный автозапуск).
+    public static List<string> ReconcileIdle()
+    {
+        var stopped = new List<string>();
+        lock (_lock)
+        {
+            foreach (var rule in _rules)
+            {
+                if (!rule.EnforceIdle || rule.PendingStart || rule.PendingStop) continue;
+                if (rule.ServiceMissing)
+                {
+                    if (DateTime.Now < rule.NextMissingCheck) continue;
+                    rule.ServiceMissing = false;
+                }
+                if ((DateTime.Now - rule.LastChangeTime).TotalSeconds < _graceSec) continue;
+                if (IsProcessRunning(rule.AppName)) continue;
+                try
+                {
+                    using (var sc = new ServiceController(rule.ServiceName))
+                    {
+                        if (sc.Status == ServiceControllerStatus.Running || sc.Status == ServiceControllerStatus.StartPending)
+                        {
+                            sc.Stop();
+                            sc.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(15));
+                            stopped.Add(rule.ServiceName);
+                            ProcessGuard.Log("service-policy: " + rule.ServiceName + " остановлена (клиент " + rule.AppName + " не запущен)");
+                        }
+                    }
+                }
+                catch (InvalidOperationException)
+                {
+                    rule.ServiceMissing = true;
+                    rule.NextMissingCheck = DateTime.Now.AddMinutes(5);
+                    ProcessGuard.Log("service-policy: rule disabled: " + rule.ServiceName + " not found");
+                }
+                catch (Exception ex) { ProcessGuard.Log("ERROR: service-policy reconcile " + rule.ServiceName + ": " + ex.Message); }
+            }
+        }
+        return stopped;
+    }
 
     private static bool IsProcessRunning(string name)
     {
@@ -755,6 +1032,7 @@ public static class ServiceManager
                                 }
                             }
                             ControlService(rule.ServiceName, false);
+                            _idleCheckRequested = true;
                         }
                     }
                 }
@@ -806,17 +1084,48 @@ foreach ($m in $cfg.Logs) { [ProcessGuard]::Log($m) }
 
 [ProcessGuard]::Start([string[]]$cfg.WorkNames, [string[]]$cfg.PersonalNames, [string[]]$cfg.MatcherSpecs, [string[]]$cfg.LearnedSpecs, $PendingPath, $LearnedPath)
 [ServiceManager]::Start([string[]]$cfg.ServiceApps, [string[]]$cfg.ServiceNames, $ConfigGraceSec, 2, 1)
+$manualServices = @()
+for ($i = 0; $i -lt @($cfg.ServiceNames).Count; $i++) {
+    if (@($cfg.ServicePolicies)[$i] -eq 'manual') { $manualServices += @($cfg.ServiceNames)[$i] }
+}
+[ServiceManager]::SetIdlePolicy([string[]]$manualServices)
 
 [ProcessGuard]::Log("AppArbiter $AppVersion started (event-driven; active: $($cfg.ActiveLabels -join ', '); services: $($cfg.ServiceNames -join ', '))")
+
+# Стартовая сверка служб — после grace, чтобы не мешать запуску клиента.
+if ($ConfigGraceSec -gt 0) { Start-Sleep -Seconds $ConfigGraceSec }
+Update-DataFileAcl
+Invoke-ServicePolicySweep
+[ProcessGuard]::Log("service-policy: стартовая сверка выполнена (период $($cfg.ServiceCheckSec) с)")
 
 try {
     # Watchdog — основная страховка от «отваливания» WMI-подписки после сна/гибернации:
     # подписка может умереть молча, без события Stopped, а SystemEvents.PowerModeChanged
     # требует message pump, которого в консольном хосте нет. Переподписка раз в 60 с
     # ограничивает окно неработающего мониторинга одной минутой.
+    # Тик укорочен до периода сверки служб; сон 5-секундными шагами, чтобы сразу
+    # отреагировать на запрос сверки после остановки службы.
+    $tickSec = 60
+    if ($cfg.ServiceCheckSec -gt 0) { $tickSec = [Math]::Min(60, [int]$cfg.ServiceCheckSec) }
+    $lastWatcher = Get-Date
+    $nextSvcCheck = (Get-Date).AddSeconds([int]$cfg.ServiceCheckSec)
     while ($true) {
-        Start-Sleep -Seconds 60
-        [ProcessGuard]::RestartWatcher('watchdog')
+        $slept = 0
+        $requested = $false
+        while ($slept -lt $tickSec) {
+            Start-Sleep -Seconds ([Math]::Min(5, $tickSec - $slept))
+            $slept += 5
+            if ([ServiceManager]::TakeIdleCheckRequest()) { $requested = $true; break }
+        }
+        if (((Get-Date) - $lastWatcher).TotalSeconds -ge 60) {
+            [ProcessGuard]::RestartWatcher('watchdog')
+            $lastWatcher = Get-Date
+        }
+        Update-DataFileAcl
+        if ($requested -or ($cfg.ServiceCheckSec -gt 0 -and (Get-Date) -ge $nextSvcCheck)) {
+            Invoke-ServicePolicySweep
+            $nextSvcCheck = (Get-Date).AddSeconds([int]$cfg.ServiceCheckSec)
+        }
     }
 } finally {
     [ServiceManager]::Stop()

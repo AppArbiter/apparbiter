@@ -16,7 +16,7 @@ foreach ($name in $want) {
     if (-not $f) { throw "функция не найдена: $name" }
     . ([ScriptBlock]::Create($f.Extent.Text))
 }
-$KnownKeys = @('activeClients','groups','customClients','clientOverrides','startupGraceSec','StartupGraceSec','learnedRules')
+$KnownKeys = @('activeClients','groups','customClients','clientOverrides','startupGraceSec','StartupGraceSec','learnedRules','serviceCheckSec','serviceStartupOriginal')
 $catalog = Get-CatalogMap (Join-Path $repo 'clients.catalog.json')
 
 $script:pass = 0; $script:fail = 0
@@ -136,6 +136,33 @@ Check 'grace вне диапазона — ошибка' (HasText $i 'вне д�
 
 $i = Test-ConfigIssues ([pscustomobject]@{ startupGraceSec='abc' }) $catalog $null
 Check 'grace не число — ошибка' (HasText $i 'должен быть числом')
+
+$i = Test-ConfigIssues ([pscustomobject]@{ serviceCheckSec=0 }) $catalog $null
+Check 'serviceCheckSec=0 допустим' ((ErrCount $i) -eq 0)
+
+$i = Test-ConfigIssues ([pscustomobject]@{ serviceCheckSec=30 }) $catalog $null
+Check 'serviceCheckSec=30 допустим' ((ErrCount $i) -eq 0)
+
+$i = Test-ConfigIssues ([pscustomobject]@{ serviceCheckSec=5 }) $catalog $null
+Check 'serviceCheckSec вне диапазона — ошибка' (HasText $i 'serviceCheckSec=5 вне диапазона')
+
+$i = Test-ConfigIssues ([pscustomobject]@{ serviceCheckSec=700 }) $catalog $null
+Check 'serviceCheckSec=700 — ошибка' ((ErrCount $i) -ge 1)
+
+$i = Test-ConfigIssues ([pscustomobject]@{ serviceCheckSec='abc' }) $catalog $null
+Check 'serviceCheckSec не число — ошибка' (HasText $i 'должен быть числом')
+
+$i = Test-ConfigIssues ([pscustomobject]@{ clientOverrides=[pscustomobject]@{ ngate=[pscustomobject]@{ serviceStartup='manual' } } }) $catalog $null
+Check 'политика manual допустима' ((ErrCount $i) -eq 0)
+
+$i = Test-ConfigIssues ([pscustomobject]@{ clientOverrides=[pscustomobject]@{ ngate=[pscustomobject]@{ serviceStartup='always' } } }) $catalog $null
+Check 'неизвестная политика — ошибка' (HasText $i 'serviceStartup')
+
+$i = Test-ConfigIssues ([pscustomobject]@{ serviceStartupOriginal=[pscustomobject]@{ HappService='AutomaticDelayed' } }) $catalog $null
+Check 'отложенный автозапуск распознан' (-not (HasText $i 'не распознан'))
+
+$i = Test-ConfigIssues ([pscustomobject]@{ serviceStartupOriginal=[pscustomobject]@{ HappService='Bogus' } }) $catalog $null
+Check 'нераспознанный исходный тип — предупреждение' ((WarnCount $i) -ge 1 -and (ErrCount $i) -eq 0)
 
 $i = Test-ConfigIssues ([pscustomobject]@{ learnedRules=@([pscustomobject]@{ action='bogus'; name='x' }) }) $catalog $null
 Check 'неизвестное действие правила — ошибка' (HasText $i 'действие')
