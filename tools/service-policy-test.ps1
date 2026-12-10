@@ -181,6 +181,50 @@ $iUnhook = $rwFn.IndexOf('_watcher.Stopped -= OnWatcherStopped')
 $iStop = $rwFn.IndexOf('_watcher.Stop()')
 Check 'вотчер: Stopped отключается до Stop()' (($iUnhook -ge 0) -and ($iStop -ge 0) -and ($iUnhook -lt $iStop))
 
+Write-Host '--- регресс 1.12.2: наследуемый ACL, службы при Update, тип запуска в Status ---'
+$setupSrc2 = Get-Content (Join-Path $repo 'AppArbiterSetup.ps1') -Raw
+Check 'ACL монитора: наследование отключается с копированием' ($aclFn -match 'SetAccessRuleProtection\(\$true, \$true\)')
+Check 'ACL монитора: снятие только по результату RemoveAccessRule' ($aclFn -match 'if \(\$acl\.RemoveAccessRule\(\$r\)\)')
+$iInheritOnly = $aclFn.IndexOf("if (`$prop -eq 'InheritOnly')")
+$iWriteRemove = $aclFn.IndexOf('$acl.RemoveAccessRule($r)')
+Check 'ACL монитора: InheritOnly-правила не снимаются' (($iInheritOnly -ge 0) -and ($iWriteRemove -ge 0) -and ($iInheritOnly -lt $iWriteRemove))
+Check 'ACL установщика: наследование отключается' ($setupSrc2 -match 'SetAccessRuleProtection\(\$true, \$true\)')
+$updFn = [regex]::Match($setupSrc2, '(?s)function Invoke-Update \{.*?\r?\n\}').Value
+Check 'Update: окно согласия по службам' ($updFn -match 'Show-ServiceStartupConsent')
+Check 'Update: политика дописывается в конфиг' ($updFn -match 'Merge-ServicePolicy')
+Check 'Update: уважает -KeepServiceStartup' ($updFn -match 'KeepServiceStartup')
+Check 'Update: тихий режим переводит службы' ($updFn -match 'Тихое обновление')
+$statusFn = [regex]::Match($setupSrc2, '(?s)function Invoke-Status \{.*?\r?\n\}').Value
+Check 'Status: показывает тип запуска' ($statusFn -match 'запуск: \{2\}')
+Check 'Status: тип берётся из Get-ServiceStartType' ($statusFn -match 'Get-ServiceStartType')
+
+Write-Host '--- слияние политики служб в существующий config.json ---'
+foreach ($t in (Get-FunctionText 'AppArbiterSetup.ps1' @('Get-ExistingConfig','Merge-ServicePolicy'))) {
+    . ([ScriptBlock]::Create($t))
+}
+function Show-Ok($m) { }
+function Show-Warn($m) { }
+$DataDir = $tmpDir
+$cfg0 = @{
+    activeClients = @('ngateclient','happ')
+    startupGraceSec = 10
+    clientOverrides = @{ iva = @{ startupGraceSec = 30 } }
+    serviceStartupOriginal = @{ HappService = 'Automatic' }
+} | ConvertTo-Json -Depth 8
+Set-Content -Path (Join-Path $tmpDir 'config.json') -Value $cfg0 -Encoding UTF8
+Merge-ServicePolicy @{ manual = @('ngateclient'); original = @{ ngatetunservice = 'Automatic' } }
+$after = Get-Content (Join-Path $tmpDir 'config.json') -Raw | ConvertFrom-Json
+Check 'Merge: политика ngateclient записана' ($after.clientOverrides.ngateclient.serviceStartup -ceq 'manual')
+Check 'Merge: чужая правка iva сохранена' ($after.clientOverrides.iva.startupGraceSec -eq 30)
+Check 'Merge: поля верхнего уровня сохранены' ($after.startupGraceSec -eq 10)
+Check 'Merge: activeClients не потерян' (@($after.activeClients).Count -eq 2)
+Check 'Merge: исходный тип HappService сохранён' ($after.serviceStartupOriginal.HappService -ceq 'Automatic')
+Check 'Merge: исходный тип ngatetunservice добавлен' ($after.serviceStartupOriginal.ngatetunservice -ceq 'Automatic')
+Merge-ServicePolicy @{ manual = @('happ'); original = @{ HappService = 'AutomaticDelayed' } }
+$after2 = Get-Content (Join-Path $tmpDir 'config.json') -Raw | ConvertFrom-Json
+Check 'Merge: повторное слияние не теряет ngateclient' ($after2.clientOverrides.ngateclient.serviceStartup -ceq 'manual')
+Check 'Merge: повторное слияние добавляет happ' ($after2.clientOverrides.happ.serviceStartup -ceq 'manual')
+
 Remove-Item $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host ''
 Write-Host ("Итого: {0} ok, {1} FAIL" -f $script:pass, $script:fail)

@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.0
 $ErrorActionPreference = 'SilentlyContinue'
 
-$AppVersion = '1.12.1'
+$AppVersion = '1.12.2'
 
 # Один экземпляр монитора (имя совпадает с проверкой в TrayIcon.ps1)
 $mutex = New-Object System.Threading.Mutex($false, 'Global\AppArbiterMonitor_v1')
@@ -272,22 +272,43 @@ function Update-DataFileAcl {
         $acl = Get-Acl -Path $LogDir
         $dirty = $false
         $hasFolder = $false; $hasFiles = $false; $hasDirs = $false
+        # Наследуемый ACE нельзя снять RemoveAccessRule: он остаётся, и тик за тиком
+        # пишет «снято», ничего не меняя. Сначала отключаем наследование с копированием.
+        $needProtect = $false
+        foreach ($r in @($acl.Access)) {
+            if (-not (Test-UsersRule $r)) { continue }
+            if ($r.AccessControlType -ne 'Allow') { continue }
+            if (-not $r.IsInherited) { continue }
+            if ([string]$r.PropagationFlags -eq 'InheritOnly') { continue }
+            if (($r.FileSystemRights -band [System.Security.AccessControl.FileSystemRights]::Write) -or
+                ($r.FileSystemRights -band [System.Security.AccessControl.FileSystemRights]::Delete)) { $needProtect = $true }
+        }
+        if ($needProtect -and -not $acl.AreAccessRulesProtected) {
+            $acl.SetAccessRuleProtection($true, $true)
+            $dirty = $true
+            $changes += 'папка: наследование отключено, правила скопированы'
+        }
         foreach ($r in @($acl.Access)) {
             if (-not (Test-UsersRule $r)) { continue }
             if ($r.AccessControlType -ne 'Allow') { continue }
             $rights = $r.FileSystemRights
             $inh = [string]$r.InheritanceFlags
             $prop = [string]$r.PropagationFlags
-            if ((($rights -band [System.Security.AccessControl.FileSystemRights]::Write) -or
-                 ($rights -band [System.Security.AccessControl.FileSystemRights]::Delete)) -and $inh -ne 'None') {
-                [void]$acl.RemoveAccessRule($r); $dirty = $true
-                $changes += 'папка: снято наследуемое право записи Users'
+            # InheritOnly действует на детей, а не на саму папку. Раньше такое правило
+            # снималось как «наследуемое право записи» — в том числе собственное
+            # «файлы данных: Modify», которое затем добавлялось заново каждый тик.
+            if ($prop -eq 'InheritOnly') {
+                if ($inh -eq 'ObjectInherit' -and
+                    (($rights -band [System.Security.AccessControl.FileSystemRights]::Modify) -eq [System.Security.AccessControl.FileSystemRights]::Modify)) { $hasFiles = $true }
+                if ($inh -eq 'ContainerInherit') { $hasDirs = $true }
+                continue
+            }
+            if (($rights -band [System.Security.AccessControl.FileSystemRights]::Write) -or
+                ($rights -band [System.Security.AccessControl.FileSystemRights]::Delete)) {
+                if ($acl.RemoveAccessRule($r)) { $dirty = $true; $changes += 'папка: снято право записи Users' }
                 continue
             }
             if ($inh -eq 'None' -and ($rights -band [System.Security.AccessControl.FileSystemRights]::CreateFiles)) { $hasFolder = $true }
-            if ($prop -eq 'InheritOnly' -and $inh -eq 'ObjectInherit' -and
-                (($rights -band [System.Security.AccessControl.FileSystemRights]::Modify) -eq [System.Security.AccessControl.FileSystemRights]::Modify)) { $hasFiles = $true }
-            if ($prop -eq 'InheritOnly' -and $inh -eq 'ContainerInherit') { $hasDirs = $true }
         }
         if (-not $hasFolder) {
             $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($users,

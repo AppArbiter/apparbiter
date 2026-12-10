@@ -28,7 +28,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.12.1'
+$AppVersion   = '1.12.2'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -65,7 +65,7 @@ $ComponentCards = @(
         name  = '1. Watch — сторож процессов (монитор + значок в трее)'
         does  = 'Следит за запуском программ и служб, гасит конфликт за миллисекунды.'
         plus  = 'Личный VPN не заработает рядом с рабочим ПО на этом компьютере.'
-        minus = 'Не видит VPN на роутере: на ПК нет ни процесса, ни адаптера.'
+        minus = 'Не видит VPN на роутере.'
     },
     @{
         key   = 'launcher'
@@ -154,7 +154,7 @@ function Select-ClientsGui($clients, [string]$title, [string[]]$preselect) {
     $form.FormBorderStyle = 'FixedDialog'
     $form.MaximizeBox = $false
     $form.MinimizeBox = $false
-    $form.ClientSize = New-Object System.Drawing.Size(460, 420)
+    $form.ClientSize = New-Object System.Drawing.Size(460, 416)
     $list = New-Object System.Windows.Forms.CheckedListBox
     $list.CheckOnClick = $true
     $list.Location = New-Object System.Drawing.Point(12, 12)
@@ -165,21 +165,51 @@ function Select-ClientsGui($clients, [string]$title, [string[]]$preselect) {
         $idx = $list.Items.Add($label)
         if ($preselect -contains $c.id) { $list.SetItemChecked($idx, $true) }
     }
+    # «Выбрать все»: включает все отметки, повторное нажатие снимает все.
+    $all = New-Object System.Windows.Forms.CheckBox
+    $all.Text = 'Выбрать все'
+    $all.Location = New-Object System.Drawing.Point(12, 340)
+    $all.Size = New-Object System.Drawing.Size(200, 24)
+    $script:AllSync = $false
+    $all.add_CheckedChanged({
+        if ($script:AllSync) { return }
+        $script:AllSync = $true
+        for ($i = 0; $i -lt $list.Items.Count; $i++) { $list.SetItemChecked($i, $all.Checked) }
+        $script:AllSync = $false
+    })
+    # ручное снятие одной отметки снимает и «Выбрать все»
+    $list.add_ItemCheck({
+        if ($script:AllSync) { return }
+        $script:AllSync = $true
+        $checked = 0
+        for ($i = 0; $i -lt $list.Items.Count; $i++) {
+            $v = $list.GetItemChecked($i)
+            if ($i -eq $_.Index) { $v = ($_.NewValue -eq [System.Windows.Forms.CheckState]::Checked) }
+            if ($v) { $checked++ }
+        }
+        $all.Checked = ($checked -eq $list.Items.Count)
+        $script:AllSync = $false
+    })
     $ok = New-Object System.Windows.Forms.Button
     $ok.Text = 'ОК'
     $ok.DialogResult = [System.Windows.Forms.DialogResult]::OK
-    $ok.Location = New-Object System.Drawing.Point(280, 350)
+    $ok.Location = New-Object System.Drawing.Point(280, 382)
     $cancel = New-Object System.Windows.Forms.Button
     $cancel.Text = 'Отмена'
     $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
-    $cancel.Location = New-Object System.Drawing.Point(360, 350)
+    $cancel.Location = New-Object System.Drawing.Point(360, 382)
     $hint = New-Object System.Windows.Forms.Label
     $hint.Text = 'Отметьте клиентов для мониторинга'
-    $hint.Location = New-Object System.Drawing.Point(12, 355)
+    $hint.Location = New-Object System.Drawing.Point(12, 387)
     $hint.Size = New-Object System.Drawing.Size(260, 20)
-    $form.Controls.AddRange(@($list, $ok, $cancel, $hint))
+    $form.Controls.AddRange(@($list, $all, $ok, $cancel, $hint))
     $form.AcceptButton = $ok
     $form.CancelButton = $cancel
+    $script:AllSync = $true
+    $cnt = 0
+    for ($i = 0; $i -lt $list.Items.Count; $i++) { if ($list.GetItemChecked($i)) { $cnt++ } }
+    $all.Checked = ($list.Items.Count -gt 0 -and $cnt -eq $list.Items.Count)
+    $script:AllSync = $false
     $res = $form.ShowDialog()
     if ($res -ne [System.Windows.Forms.DialogResult]::OK) { $form.Dispose(); return $null }
     $picked = @()
@@ -342,6 +372,18 @@ function Set-DataAcl {
         $usersSid = New-Object System.Security.Principal.SecurityIdentifier(
             [System.Security.Principal.WellKnownSidType]::BuiltinUsersSid, $null)
         $acl = Get-Acl $DataDir
+        # Наследуемые от ProgramData права записи Users снимаются только после отключения
+        # наследования: RemoveAccessRule не трогает наследуемые ACE.
+        $needProtect = $false
+        foreach ($r in @($acl.Access)) {
+            if ($r.AccessControlType -ne 'Allow' -or -not $r.IsInherited) { continue }
+            if ([string]$r.PropagationFlags -eq 'InheritOnly') { continue }
+            $isU = $false
+            try { $isU = ($r.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq $usersSid.Value) } catch { $isU = $false }
+            if ($isU -and (($r.FileSystemRights -band [System.Security.AccessControl.FileSystemRights]::Write) -or
+                           ($r.FileSystemRights -band [System.Security.AccessControl.FileSystemRights]::Delete))) { $needProtect = $true }
+        }
+        if ($needProtect -and -not $acl.AreAccessRulesProtected) { $acl.SetAccessRuleProtection($true, $true) }
         # миграция: до 1.12 Users имели Modify на всю папку, включая скрипты,
         # которые задача планировщика исполняет с админ-правами
         foreach ($r in @($acl.Access)) {
@@ -481,6 +523,17 @@ function Get-SelectionValue($sel, [string]$key) {
 }
 
 # Службы выбранных клиентов, реально существующие в системе.
+function Get-ServiceStartType([string]$name) {
+    try {
+        $p = Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\$name" -ErrorAction Stop
+        switch ([int]$p.Start) {
+            2 { if ([int]$p.DelayedAutostart -eq 1) { return 'AutomaticDelayed' } else { return 'Automatic' } }
+            3 { return 'Manual' }
+            4 { return 'Disabled' }
+        }
+    } catch { return 'Unknown' }
+    return 'Unknown'
+}
 function Get-ClientServices($cat, $active) {
     $found = @()
     foreach ($id in @($active)) {
@@ -490,15 +543,7 @@ function Get-ClientServices($cat, $active) {
         if (-not $svc) { Show-Info "Служба $($c.service) ($($c.label)) не найдена — пропущена"; continue }
         $gui = ''
         foreach ($m in @($c.match)) { if ($m.name) { $gui = $m.name; break } }
-        $start = 'Unknown'
-        try {
-            $p = Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\$($c.service)" -ErrorAction Stop
-            switch ([int]$p.Start) {
-                2 { if ([int]$p.DelayedAutostart -eq 1) { $start = 'AutomaticDelayed' } else { $start = 'Automatic' } }
-                3 { $start = 'Manual' }
-                4 { $start = 'Disabled' }
-            }
-        } catch { $start = 'Unknown' }
+        $start = Get-ServiceStartType $c.service
         $found += [pscustomobject]@{ id = $id; label = $c.label; service = $c.service; gui = $gui; start = $start }
     }
     return ,$found
@@ -584,6 +629,37 @@ function Apply-ServiceStartup($services) {
         }
     }
     return @{ manual = $manual; original = $original }
+}
+
+# Дописывает политику служб в существующий config.json, не перезаписывая остальные поля.
+# Нужна при Update: раньше обновление вообще не трогало типы запуска, и служба оставалась
+# «Автоматически», хотя пользователь считал, что установка перевела её в «Вручную».
+function Merge-ServicePolicy($applied) {
+    $cfg = Get-ExistingConfig
+    if (-not $cfg) { Show-Warn 'config.json не найден — политика служб не записана'; return }
+    $overrides = @{}
+    if ($cfg.PSObject.Properties.Name -contains 'clientOverrides' -and $cfg.clientOverrides) {
+        foreach ($n in $cfg.clientOverrides.PSObject.Properties.Name) {
+            $h = @{}
+            foreach ($k in $cfg.clientOverrides.$n.PSObject.Properties.Name) { $h[$k] = $cfg.clientOverrides.$n.$k }
+            $overrides[$n] = $h
+        }
+    }
+    foreach ($id in @($applied.manual)) {
+        if (-not $id) { continue }
+        if (-not $overrides.ContainsKey($id)) { $overrides[$id] = @{} }
+        $overrides[$id]['serviceStartup'] = 'manual'
+    }
+    $orig = @{}
+    if ($cfg.PSObject.Properties.Name -contains 'serviceStartupOriginal' -and $cfg.serviceStartupOriginal) {
+        foreach ($n in $cfg.serviceStartupOriginal.PSObject.Properties.Name) { $orig[$n] = $cfg.serviceStartupOriginal.$n }
+    }
+    if ($applied.original) { foreach ($n in $applied.original.Keys) { $orig[$n] = $applied.original[$n] } }
+    $cfg | Add-Member -NotePropertyName clientOverrides -NotePropertyValue $overrides -Force
+    $cfg | Add-Member -NotePropertyName serviceStartupOriginal -NotePropertyValue $orig -Force
+    $p = Join-Path $DataDir 'config.json'
+    $cfg | ConvertTo-Json -Depth 12 | Set-Content -Path $p -Encoding UTF8
+    Show-Ok "Политика служб дописана в config.json (вручную: $(@($applied.manual).Count))"
 }
 
 # Возврат исходных типов запуска при удалении.
@@ -1385,6 +1461,48 @@ function Invoke-Update {
     if ($wantLauncher) { Copy-LauncherRuntime }
     Show-Ok 'Файлы обновлены; config.json сохранён'
     if ($wantGuard) {
+        # Update обязан сверить типы запуска: иначе служба остаётся «Автоматически»,
+        # а монитор не применяет политику, которой нет в config.json.
+        $cfg0 = Get-ExistingConfig
+        $active0 = @()
+        if ($cfg0 -and $cfg0.PSObject.Properties.Name -contains 'activeClients') { $active0 = @($cfg0.activeClients) }
+        if (@($active0).Count -gt 0) {
+            $svcs0 = Get-ClientServices (Get-Catalog) $active0
+            $need = @($svcs0 | Where-Object { $_.start -ne 'Manual' })
+            if (@($need).Count -gt 0) {
+                $consent = $false
+                if ($KeepServiceStartup) {
+                    Show-Info 'Перевод служб в «Вручную» отключён (-KeepServiceStartup).'
+                } elseif ($Silent) {
+                    $consent = $true
+                    Show-Info 'Тихое обновление: службы выбранных клиентов переводятся в «Вручную».'
+                } else {
+                    $consent = Show-ServiceStartupConsent $need (-not $Silent)
+                }
+                if ($consent) {
+                    Merge-ServicePolicy (Apply-ServiceStartup $need)
+                } else {
+                    Show-Info 'Типы запуска служб не изменены. Политику можно задать позже в редакторе конфигурации.'
+                }
+            }
+            # службы уже «Вручную», но политики в конфиге нет: записываем без изменения типа
+            $havePolicy = @{}
+            if ($cfg0 -and $cfg0.PSObject.Properties.Name -contains 'clientOverrides' -and $cfg0.clientOverrides) {
+                foreach ($n in $cfg0.clientOverrides.PSObject.Properties.Name) {
+                    $o = $cfg0.clientOverrides.$n
+                    if ($o.PSObject.Properties.Name -contains 'serviceStartup' -and $o.serviceStartup -eq 'manual') { $havePolicy[$n] = $true }
+                }
+            }
+            $recIds = @(); $recOrig = @{}
+            foreach ($s in @($svcs0)) {
+                if ($s.start -eq 'Manual' -and -not $havePolicy.ContainsKey($s.id)) {
+                    $recIds += $s.id; $recOrig[$s.service] = 'Manual'
+                }
+            }
+            if (@($recIds).Count -gt 0) {
+                Merge-ServicePolicy @{ manual = $recIds; original = $recOrig }
+            }
+        }
         Register-MonitorTask
         Start-ScheduledTask -TaskName $TaskName
         New-TrayShortcut
@@ -1418,7 +1536,7 @@ function Invoke-Status {
             $svc = @($cat | Where-Object { $active -contains $_.id -and $_.service })
             foreach ($s in $svc) {
                 $st = (Get-Service -Name $s.service -ErrorAction SilentlyContinue)
-                if ($st) { Show-Info ("служба {0}: {1}" -f $s.service, $st.Status) }
+                if ($st) { Show-Info ("служба {0}: {1}, запуск: {2}" -f $s.service, $st.Status, (Get-StartTypeRu (Get-ServiceStartType $s.service))) }
                 else { Show-Info ("служба {0}: не установлена" -f $s.service) }
             }
         }

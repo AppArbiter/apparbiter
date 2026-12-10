@@ -61,7 +61,7 @@ jobs:
           import zipfile, sys
           names = zipfile.ZipFile(f"AppArbiter-{__import__('os').environ['VER']}-win.zip").namelist()
           required = {'AppArbiter.ps1', 'AppArbiterSetup.ps1', 'TrayIcon.ps1',
-                      'clients.catalog.json', 'Установить.cmd', 'QUICKSTART.md', 'LICENSE',
+                      'clients.catalog.json', 'INSTALL.cmd', 'QUICKSTART.md', 'LICENSE',
                       'docs/USER_INSTRUCTIONS.md', 'docs/ARCHITECTURE.md'}
           missing = required - set(names)
           forbidden = [n for n in names if n.startswith(('.git', 'openspec/', 'tools/', '.github/'))]
@@ -103,7 +103,7 @@ jobs:
                    f"**`AppArbiter-{ver}-win.zip`**\n\n"
                    f"1. ПКМ по zip → Свойства → галка **Разблокировать** → OK — до распаковки.\n"
                    f"2. Распакуйте в постоянную папку, например `C:\\Tools\\AppArbiter`.\n"
-                   f"3. Двойной клик по `Установить.cmd` → «Да» в запросе Windows.\n\n"
+                   f"3. Двойной клик по `INSTALL.cmd` → «Да» в запросе Windows.\n\n"
                    f"Контрольная сумма — в `AppArbiter-{ver}-win.zip.sha256`.\n\n"
                    f"## macOS 13+ — только Gate\n\n"
                    f"**`AppArbiter-{ver}-macos.tar.gz`**\n\n"

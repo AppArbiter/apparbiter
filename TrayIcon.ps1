@@ -4,7 +4,7 @@ $ErrorActionPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
-$AppVersion      = '1.12.1'
+$AppVersion      = '1.12.2'
 $AppName         = 'AppArbiter'
 $AppTitle        = "$AppName $AppVersion"
 $MonitorTaskName = 'AppArbiterMonitor'
@@ -451,7 +451,7 @@ $menuSettings.add_DropDownOpening({
         # иначе отказ Start-Process не дойдёт до catch и клик выглядит «пустым».
         try {
             Start-Process powershell -WindowStyle Hidden -ErrorAction Stop `
-                -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$editor`""
+                -ArgumentList "-NoProfile -STA -ExecutionPolicy Bypass -File `"$editor`""
         } catch {
             Write-TrayLog "editor: не удалось запустить ($($_.Exception.Message))"
             [System.Windows.Forms.MessageBox]::Show(

@@ -255,6 +255,24 @@ Check 'знакомство: Watch в карточке сторожа' ($setupSr
 Check 'знакомство: Gate в карточке проверки страны' ($setupSrc -match '2\. Gate — проверка страны')
 Check 'шаг ярлыков: примечание про панель задач убрано' ($setupSrc -notmatch 'LauncherTaskbarNote')
 
+Write-Host '--- регресс 1.12.2: INSTALL.cmd, «Выбрать все», тексты, точки запуска редактора ---'
+$buildSrc = Get-Content (Join-Path $repo 'tools/build-dist.py') -Raw
+Check 'поставка: вход INSTALL.cmd' ($buildSrc -match '"INSTALL\.cmd", "INSTALL\.cmd"')
+Check 'поставка: кириллического входа нет' ($buildSrc -notmatch 'Установить\.cmd')
+Check 'репозиторий: INSTALL.cmd существует' (Test-Path (Join-Path $repo 'INSTALL.cmd'))
+Check 'репозиторий: кириллического входа нет' (-not (Test-Path (Join-Path $repo 'Установить.cmd')))
+Check 'знакомство: пояснение про процесс/адаптер убрано' ($setupSrc -notmatch 'ни процесса, ни адаптера')
+$selFn = [regex]::Match($setupSrc, '(?s)function Select-ClientsGui[^\r\n]*\{.*?\r?\n\}').Value
+Check 'выбор клиентов: галочка «Выбрать все»' ($selFn -match "Text = 'Выбрать все'")
+Check 'выбор клиентов: переключатель меняет все отметки' ($selFn -match 'SetItemChecked\(\$i, \$all\.Checked\)')
+Check 'выбор клиентов: ручное снятие сбрасывает переключатель' ($selFn -match 'add_ItemCheck')
+Check 'выбор клиентов: переключатель добавлен на форму' ($selFn -match 'AddRange\(@\(\$list, \$all,')
+Check 'редактор: точка «каталог загружен»' ($src -match 'каталог загружен')
+Check 'редактор: точка «конфиг прочитан»' ($src -match 'конфиг прочитан')
+Check 'редактор: точка «окно построено»' ($src -match 'окно построено')
+Check 'редактор: точка «показ окна начат»' ($src -match 'показ окна начат')
+Check 'трей: редактор запускается в STA' ($traySrc -match '-NoProfile -STA -ExecutionPolicy Bypass')
+
 Write-Host ''
 Write-Host ("итог: {0}/{1}" -f $script:pass, ($script:pass + $script:fail))
 if ($script:fail) { exit 1 }

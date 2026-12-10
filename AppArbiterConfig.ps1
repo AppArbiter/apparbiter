@@ -28,7 +28,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppTitle = 'AppArbiter — редактор конфигурации'
-$AppVersion = '1.12.1'
+$AppVersion = '1.12.2'
 $MonitorTaskName = 'AppArbiterMonitor'
 
 # %ProgramData% есть только на Windows; вне Windows (проверки в ВМ) — папка скрипта.
@@ -447,7 +447,9 @@ trap {
 Write-EditorLog "запуск GUI, версия $AppVersion, каталог $PSScriptRoot"
 
 $script:Catalog = Get-CatalogMap $CatalogPath
+Write-EditorLog ("каталог загружен: {0} записей" -f @($script:Catalog).Count)
 $script:Read = Read-ConfigRaw $ConfigPath
+Write-EditorLog ("конфиг прочитан: Ok={0}" -f $script:Read.Ok)
 if (-not $script:Read.Ok) {
     [System.Windows.Forms.MessageBox]::Show(
         "config.json не разбирается как JSON:`r`n$($script:Read.Error)`r`n`r`nИсправьте файл вручную или восстановите config.json.bak.",
@@ -1141,7 +1143,9 @@ $btnSave.add_Click({
 
 $btnClose.add_Click({ $form.Close() })
 
+Write-EditorLog 'окно построено'
 Refresh-Ui
+Write-EditorLog 'показ окна начат'
 [void]$form.ShowDialog()
 $form.Dispose()
 Write-EditorLog 'окно редактора закрыто'

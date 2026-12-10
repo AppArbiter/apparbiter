@@ -33,7 +33,7 @@ LAYOUT = [
     ("Install-Tray.ps1", "Install-Tray.ps1"),
     ("Start-WorkApp.ps1", "Start-WorkApp.ps1"),
     ("clients.catalog.json", "clients.catalog.json"),
-    ("Установить.cmd", "Установить.cmd"),
+    ("INSTALL.cmd", "INSTALL.cmd"),
     ("docs/QUICKSTART.md", "QUICKSTART.md"),
     ("LICENSE", "LICENSE"),
     ("USER_INSTRUCTIONS.md", "docs/USER_INSTRUCTIONS.md"),
