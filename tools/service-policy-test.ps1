@@ -184,10 +184,10 @@ Check 'вотчер: Stopped отключается до Stop()' (($iUnhook -ge 
 Write-Host '--- регресс 1.12.2: наследуемый ACL, службы при Update, тип запуска в Status ---'
 $setupSrc2 = Get-Content (Join-Path $repo 'AppArbiterSetup.ps1') -Raw
 Check 'ACL монитора: наследование отключается с копированием' ($aclFn -match 'SetAccessRuleProtection\(\$true, \$true\)')
-Check 'ACL монитора: снятие только по результату RemoveAccessRule' ($aclFn -match 'if \(\$acl\.RemoveAccessRule\(\$r\)\)')
-$iInheritOnly = $aclFn.IndexOf("if (`$prop -eq 'InheritOnly')")
-$iWriteRemove = $aclFn.IndexOf('$acl.RemoveAccessRule($r)')
-Check 'ACL монитора: InheritOnly-правила не снимаются' (($iInheritOnly -ge 0) -and ($iWriteRemove -ge 0) -and ($iInheritOnly -lt $iWriteRemove))
+Check 'ACL монитора: сверка с эталонным набором' ($aclFn -match 'Test-AclRuleSame')
+Check 'ACL монитора: снятие через RemoveAccessRuleSpecific' ($aclFn -match 'RemoveAccessRuleSpecific')
+Check 'ACL монитора: не сравнивает права по биту Write' ($aclFn -notmatch 'FileSystemRights\]::Write\)')
+Check 'ACL монитора: тик без расхождений не трогает ACL' ($aclFn -match '\$inOrder = \$acl\.AreAccessRulesProtected')
 Check 'ACL установщика: наследование отключается' ($setupSrc2 -match 'SetAccessRuleProtection\(\$true, \$true\)')
 $updFn = [regex]::Match($setupSrc2, '(?s)function Invoke-Update \{.*?\r?\n\}').Value
 Check 'Update: окно согласия по службам' ($updFn -match 'Show-ServiceStartupConsent')

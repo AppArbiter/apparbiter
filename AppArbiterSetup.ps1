@@ -28,7 +28,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.12.2'
+$AppVersion   = '1.12.3'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -1072,6 +1072,26 @@ function Select-LaunchersGui([string]$StepTitle) {
     $cbMenu.Location = New-Object System.Drawing.Point(200, 464)
     $cbMenu.Size = New-Object System.Drawing.Size(180, 22)
 
+    # «Выбрать все»: все программы списка и оба места ярлыков; повторное нажатие снимает всё
+    $all3 = New-Object System.Windows.Forms.Button
+    $all3.Text = 'Выбрать все'
+    $all3.Location = New-Object System.Drawing.Point(400, 462)
+    $all3.Size = New-Object System.Drawing.Size(140, 26)
+    $all3.add_Click({
+        $allOn = $true
+        for ($i = 0; $i -lt $list.Items.Count; $i++) { if (-not $list.GetItemChecked($i)) { $allOn = $false; break } }
+        if (-not ($cbDesktop.Checked -and $cbMenu.Checked)) { $allOn = $false }
+        if ($allOn) {
+            for ($i = 0; $i -lt $list.Items.Count; $i++) { $list.SetItemChecked($i, $false) }
+            $cbDesktop.Checked = $false
+            $cbMenu.Checked = $false
+        } else {
+            for ($i = 0; $i -lt $list.Items.Count; $i++) { $list.SetItemChecked($i, $true) }
+            $cbDesktop.Checked = $true
+            $cbMenu.Checked = $true
+        }
+    })
+
     $ok = New-Object System.Windows.Forms.Button
     $ok.Text = 'Создать выбранные'
     $ok.Location = New-Object System.Drawing.Point(390, 516)
@@ -1083,7 +1103,7 @@ function Select-LaunchersGui([string]$StepTitle) {
     $skip.Size = New-Object System.Drawing.Size(120, 30)
     $skip.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
 
-    $form.Controls.AddRange(@($title, $expl, $scheme, $warn, $lbl, $list, $cbDesktop, $cbMenu, $ok, $skip))
+    $form.Controls.AddRange(@($title, $expl, $scheme, $warn, $lbl, $list, $cbDesktop, $cbMenu, $all3, $ok, $skip))
     $form.AcceptButton = $ok
     $form.CancelButton = $skip
     $form.ClientSize = New-Object System.Drawing.Size(684, 558)

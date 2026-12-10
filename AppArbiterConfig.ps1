@@ -28,7 +28,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppTitle = 'AppArbiter — редактор конфигурации'
-$AppVersion = '1.12.2'
+$AppVersion = '1.12.3'
 $MonitorTaskName = 'AppArbiterMonitor'
 
 # %ProgramData% есть только на Windows; вне Windows (проверки в ВМ) — папка скрипта.
@@ -444,10 +444,33 @@ trap {
     } catch { Write-Verbose "окно ошибки недоступно: $_" }
     exit 1
 }
+# Консоль скрываем сами: трей больше не запускает нас с -WindowStyle Hidden,
+# потому что SW_HIDE из STARTUPINFO система применяет к первому окну процесса —
+# форма редактора так и оставалась невидимой («показ окна начат» и дальше тишина).
+try {
+    $arbWin32 = Add-Type -PassThru -Name ArbConsole -Namespace Arb -MemberDefinition @'
+[DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow();
+[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+'@
+    $hCon = $arbWin32::GetConsoleWindow()
+    if ($hCon -ne [IntPtr]::Zero) { [void]$arbWin32::ShowWindow($hCon, 0) }
+} catch { Write-EditorLog "консоль не скрыта: $($_.Exception.Message)" }
+
+# Исключения в обработчиках событий не проходят через trap — пишем их в editor.log,
+# иначе отказ снова будет невидимым.
+[System.Windows.Forms.Application]::add_ThreadException({
+    param($s, $e)
+    Write-EditorLog ("НЕОБРАБОТАНО в UI: {0}: {1}" -f $e.Exception.GetType().Name, $e.Exception.Message)
+})
+[System.AppDomain]::CurrentDomain.add_UnhandledException({
+    param($s, $e)
+    Write-EditorLog ("НЕОБРАБОТАНО: {0}" -f $e.ExceptionObject)
+})
+
 Write-EditorLog "запуск GUI, версия $AppVersion, каталог $PSScriptRoot"
 
 $script:Catalog = Get-CatalogMap $CatalogPath
-Write-EditorLog ("каталог загружен: {0} записей" -f @($script:Catalog).Count)
+Write-EditorLog ("каталог загружен: {0} записей" -f @($script:Catalog.Keys).Count)
 $script:Read = Read-ConfigRaw $ConfigPath
 Write-EditorLog ("конфиг прочитан: Ok={0}" -f $script:Read.Ok)
 if (-not $script:Read.Ok) {
@@ -1144,6 +1167,9 @@ $btnSave.add_Click({
 $btnClose.add_Click({ $form.Close() })
 
 Write-EditorLog 'окно построено'
+$form.ShowInTaskbar = $true
+$form.WindowState = 'Normal'
+$form.add_Shown({ Write-EditorLog 'окно показано (видимо пользователю)' })
 Refresh-Ui
 Write-EditorLog 'показ окна начат'
 [void]$form.ShowDialog()

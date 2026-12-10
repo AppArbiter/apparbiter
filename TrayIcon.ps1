@@ -4,7 +4,7 @@ $ErrorActionPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
-$AppVersion      = '1.12.2'
+$AppVersion      = '1.12.3'
 $AppName         = 'AppArbiter'
 $AppTitle        = "$AppName $AppVersion"
 $MonitorTaskName = 'AppArbiterMonitor'
@@ -449,8 +449,12 @@ $menuSettings.add_DropDownOpening({
         }
         # -ErrorAction Stop обязателен: в трее $ErrorActionPreference = 'SilentlyContinue',
         # иначе отказ Start-Process не дойдёт до catch и клик выглядит «пустым».
+        # Без -WindowStyle Hidden: система применяет SW_HIDE из STARTUPINFO к первому
+        # окну процесса, и форма редактора открывалась невидимой — в editor.log была
+        # последняя строка «показ окна начат» и ни одного окна. Консоль редактор
+        # скрывает сам, уже внутри процесса.
         try {
-            Start-Process powershell -WindowStyle Hidden -ErrorAction Stop `
+            Start-Process powershell -ErrorAction Stop `
                 -ArgumentList "-NoProfile -STA -ExecutionPolicy Bypass -File `"$editor`""
         } catch {
             Write-TrayLog "editor: не удалось запустить ($($_.Exception.Message))"

@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.0
 $ErrorActionPreference = 'SilentlyContinue'
 
-$AppVersion = '1.12.2'
+$AppVersion = '1.12.3'
 
 # Один экземпляр монитора (имя совпадает с проверкой в TrayIcon.ps1)
 $mutex = New-Object System.Threading.Mutex($false, 'Global\AppArbiterMonitor_v1')
@@ -264,6 +264,15 @@ function Get-ScriptWriteDenyRights {
 # чтобы новые файлы данных не оставались недоступными трею.
 # Папка данных в мониторе называется $LogDir (не $DataDir): необъявленная
 # переменная давала Get-Acl с пустым путём и ERROR на каждом тике.
+# Сравнение правил доступа: бит Synchronize (0x100000) не входит в наши маски
+# и может появляться при чтении ACL, поэтому перед сравнением его отбрасываем.
+function Test-AclRuleSame($a, $b) {
+    $mask = 0xEFFFFF
+    if (([int]$a.FileSystemRights -band $mask) -ne ([int]$b.FileSystemRights -band $mask)) { return $false }
+    if ([string]$a.InheritanceFlags -ne [string]$b.InheritanceFlags) { return $false }
+    if ([string]$a.PropagationFlags -ne [string]$b.PropagationFlags) { return $false }
+    return $true
+}
 function Update-DataFileAcl {
     $changes = @()
     $users = $null
@@ -271,68 +280,48 @@ function Update-DataFileAcl {
     try {
         $acl = Get-Acl -Path $LogDir
         $dirty = $false
-        $hasFolder = $false; $hasFiles = $false; $hasDirs = $false
-        # Наследуемый ACE нельзя снять RemoveAccessRule: он остаётся, и тик за тиком
-        # пишет «снято», ничего не меняя. Сначала отключаем наследование с копированием.
-        $needProtect = $false
-        foreach ($r in @($acl.Access)) {
-            if (-not (Test-UsersRule $r)) { continue }
-            if ($r.AccessControlType -ne 'Allow') { continue }
-            if (-not $r.IsInherited) { continue }
-            if ([string]$r.PropagationFlags -eq 'InheritOnly') { continue }
-            if (($r.FileSystemRights -band [System.Security.AccessControl.FileSystemRights]::Write) -or
-                ($r.FileSystemRights -band [System.Security.AccessControl.FileSystemRights]::Delete)) { $needProtect = $true }
-        }
-        if ($needProtect -and -not $acl.AreAccessRulesProtected) {
-            $acl.SetAccessRuleProtection($true, $true)
-            $dirty = $true
-            $changes += 'папка: наследование отключено, правила скопированы'
-        }
-        foreach ($r in @($acl.Access)) {
-            if (-not (Test-UsersRule $r)) { continue }
-            if ($r.AccessControlType -ne 'Allow') { continue }
-            $rights = $r.FileSystemRights
-            $inh = [string]$r.InheritanceFlags
-            $prop = [string]$r.PropagationFlags
-            # InheritOnly действует на детей, а не на саму папку. Раньше такое правило
-            # снималось как «наследуемое право записи» — в том числе собственное
-            # «файлы данных: Modify», которое затем добавлялось заново каждый тик.
-            if ($prop -eq 'InheritOnly') {
-                if ($inh -eq 'ObjectInherit' -and
-                    (($rights -band [System.Security.AccessControl.FileSystemRights]::Modify) -eq [System.Security.AccessControl.FileSystemRights]::Modify)) { $hasFiles = $true }
-                if ($inh -eq 'ContainerInherit') { $hasDirs = $true }
-                continue
-            }
-            if (($rights -band [System.Security.AccessControl.FileSystemRights]::Write) -or
-                ($rights -band [System.Security.AccessControl.FileSystemRights]::Delete)) {
-                if ($acl.RemoveAccessRule($r)) { $dirty = $true; $changes += 'папка: снято право записи Users' }
-                continue
-            }
-            if ($inh -eq 'None' -and ($rights -band [System.Security.AccessControl.FileSystemRights]::CreateFiles)) { $hasFolder = $true }
-        }
-        if (-not $hasFolder) {
-            $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($users,
+        # Эталонный набор прав Users на папку данных. Сверяемся с ним, а не «ищем
+        # право записи по битам»: CreateFiles входит в маску Write, поэтому прежняя
+        # проверка снимала собственное правило «чтение + создание файлов» и добавляла
+        # его заново каждый тик (в monitor.log — бесконечные строки acl:).
+        $desired = @(
+            (New-Object System.Security.AccessControl.FileSystemAccessRule($users,
                 ([System.Security.AccessControl.FileSystemRights]::ReadAndExecute -bor [System.Security.AccessControl.FileSystemRights]::CreateFiles),
                 [System.Security.AccessControl.InheritanceFlags]::None,
                 [System.Security.AccessControl.PropagationFlags]::None,
-                [System.Security.AccessControl.AccessControlType]::Allow)
-            $acl.AddAccessRule($rule); $dirty = $true; $changes += 'папка: Users чтение/выполнение и создание файлов'
-        }
-        if (-not $hasFiles) {
-            $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($users,
+                [System.Security.AccessControl.AccessControlType]::Allow)),
+            (New-Object System.Security.AccessControl.FileSystemAccessRule($users,
                 [System.Security.AccessControl.FileSystemRights]::Modify,
                 [System.Security.AccessControl.InheritanceFlags]::ObjectInherit,
                 [System.Security.AccessControl.PropagationFlags]::InheritOnly,
-                [System.Security.AccessControl.AccessControlType]::Allow)
-            $acl.AddAccessRule($rule); $dirty = $true; $changes += 'файлы данных: Users Modify по наследованию'
-        }
-        if (-not $hasDirs) {
-            $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($users,
+                [System.Security.AccessControl.AccessControlType]::Allow)),
+            (New-Object System.Security.AccessControl.FileSystemAccessRule($users,
                 [System.Security.AccessControl.FileSystemRights]::ReadAndExecute,
                 [System.Security.AccessControl.InheritanceFlags]::ContainerInherit,
                 [System.Security.AccessControl.PropagationFlags]::InheritOnly,
-                [System.Security.AccessControl.AccessControlType]::Allow)
-            $acl.AddAccessRule($rule); $dirty = $true; $changes += 'подпапки: Users чтение/выполнение'
+                [System.Security.AccessControl.AccessControlType]::Allow))
+        )
+        $current = @()
+        foreach ($r in @($acl.Access)) {
+            if ($r.AccessControlType -eq 'Allow' -and -not $r.IsInherited -and (Test-UsersRule $r)) { $current += $r }
+        }
+        $inOrder = $acl.AreAccessRulesProtected -and (@($current).Count -eq @($desired).Count)
+        if ($inOrder) {
+            foreach ($d in $desired) {
+                $found = $false
+                foreach ($c in $current) { if (Test-AclRuleSame $c $d) { $found = $true; break } }
+                if (-not $found) { $inOrder = $false; break }
+            }
+        }
+        if (-not $inOrder) {
+            # наследуемые ACE снимаются только после отключения наследования с копированием
+            if (-not $acl.AreAccessRulesProtected) { $acl.SetAccessRuleProtection($true, $true) }
+            foreach ($r in @($acl.Access)) {
+                if ($r.AccessControlType -eq 'Allow' -and (Test-UsersRule $r)) { [void]$acl.RemoveAccessRuleSpecific($r) }
+            }
+            foreach ($d in $desired) { $acl.AddAccessRule($d) }
+            $dirty = $true
+            $changes += 'папка: права Users приведены к эталону (чтение+создание, записи в скрипты нет)'
         }
         if ($dirty) { Set-Acl -Path $LogDir -AclObject $acl }
     } catch { [ProcessGuard]::Log("ERROR: acl папки данных: $($_.Exception.Message)"); return }

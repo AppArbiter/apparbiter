@@ -1,4 +1,4 @@
-﻿# AppArbiter 1.12.2
+﻿# AppArbiter 1.12.3
 
 Монитор, который не даёт одновременно работать программам из двух групп. Плюс автоматическое управление связанными службами Windows, иконка в трее и статистика срабатываний.
 
@@ -23,7 +23,7 @@
 `AppArbiter-<версия>-macos.tar.gz` для macOS (только Gate). Скачивайте нужный
 для своей ОС; файлы macOS лежат также в папке `macos/` репозитория.
 
-## Что нового в 1.12.2
+## Что нового в 1.12.3
 
 - **Вход установки — `INSTALL.cmd`.** Кириллическое `Установить.cmd` переименовано:
   латинское имя не ломается в консоли, архиваторах и при передаче между системами.
@@ -287,7 +287,7 @@ Citrix не предлагается: он запускается из скач�
 
 Меню (ПКМ):
 
-- Заголовок **AppArbiter 1.12.2** (полужирный) и текущий статус
+- Заголовок **AppArbiter 1.12.3** (полужирный) и текущий статус
 - Показать лог / Открыть папку лога / Очистить лог
 - **Очистить статистику**
 - **Настройки** (подменю: grace period и «Открыть config.json»)
@@ -559,8 +559,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "C:\ProgramData\AppArbiter\A
 Версия хранится в константе `$AppVersion` в четырёх файлах: `AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1` и `AppArbiterConfig.ps1`. Меняйте её одновременно во всех четырёх, чтобы в трее, в логе и в установщике отображалось одно и то же. Версия дублируется также в `README.md`, `docs/ARCHITECTURE.md` и этом файле.
 
 Версия видна:
-- в трее — в первой строке меню (**AppArbiter 1.12.2**);
-- в логе — в строке запуска: `AppArbiter 1.12.2 started (event-driven; active: NGate, IVA Connect, …; services: ngatetunservice, …)`.
+- в трее — в первой строке меню (**AppArbiter 1.12.3**);
+- в логе — в строке запуска: `AppArbiter 1.12.3 started (event-driven; active: NGate, IVA Connect, …; services: ngatetunservice, …)`.
 
 ## Полезные команды
 
@@ -641,7 +641,7 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force -ErrorAction SilentlyCont
   `powershell -NoProfile -ExecutionPolicy Bypass -File "C:\ProgramData\AppArbiter\AppArbiterConfig.ps1"`
 
 **Статистика пустая, хотя конфликты были.**
-- Убедитесь, что версия монитора — 1.12.2 (в логе есть `AppArbiter v1.12.2 started`).
+- Убедитесь, что версия монитора — 1.12.3 (в логе есть `AppArbiter v1.12.3 started`).
 - Проверьте `C:\ProgramData\AppArbiter\stats.log`. Если файл есть и в нём строки — трей их прочитает при следующем открытии окна «Статистика».
 - Если файла нет — конфликты возникли до обновления, либо у монитора нет прав на запись в папку.
 
