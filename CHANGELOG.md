@@ -3,6 +3,21 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.12.4] — 2026-12-10
+
+### Исправлено
+- **Удаление падало с `Access to the path is denied`.** `Protect-RuntimeFiles` ставит
+  явный `Deny` для `BUILTIN\Users` с правами `WriteData|AppendData|WriteAttributes|
+  WriteExtendedAttributes|Delete`. Удаление выполняется под тем же пользователем,
+  который входит в `Users`, поэтому запрет перебивал админские права и
+  `Remove-Item -Recurse -Force` падал. Новая `Clear-DataFolderAcl` перед удалением
+  снимает с файлов все `Deny`-правила `Users` (`RemoveAccessRuleSpecific`),
+  сбрасывает атрибут `ReadOnly` и возвращает папке наследование
+  (`SetAccessRuleProtection($false, $true)`), после чего появляется `FullControl`
+  от `C:\ProgramData`. Удаление идёт через `Remove-PathWithRetry` (3 попытки),
+  с понятным сообщением вместо голого текста исключения. Исправлены обе ветки:
+  «удалить всё» и «сохранить конфиг и логи» (там тоже удалялись защищённые скрипты).
+
 ## [1.12.3] — 2026-12-10
 
 ### Исправлено

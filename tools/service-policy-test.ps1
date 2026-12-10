@@ -198,6 +198,16 @@ $statusFn = [regex]::Match($setupSrc2, '(?s)function Invoke-Status \{.*?\r?\n\}'
 Check 'Status: показывает тип запуска' ($statusFn -match 'запуск: \{2\}')
 Check 'Status: тип берётся из Get-ServiceStartType' ($statusFn -match 'Get-ServiceStartType')
 
+Write-Host '--- регресс 1.12.4: удаление при запрете записи Users ---'
+$uninstFn = [regex]::Match($setupSrc2, '(?s)function Invoke-Uninstall[^\r\n]*\{.*?\r\n\}').Value
+Check 'Uninstall: снимает защиту ACL перед удалением' ($uninstFn -match 'Clear-DataFolderAcl')
+Check 'Uninstall: удаление с повтором' ($uninstFn -match 'Remove-PathWithRetry')
+Check 'Uninstall: ветка «сохранить конфиг» тоже снимает защиту' (([regex]::Matches($uninstFn, 'Remove-PathWithRetry')).Count -ge 3)
+$clearFn = (Get-FunctionText 'AppArbiterSetup.ps1' @('Clear-DataFolderAcl'))[0]
+Check 'Clear-DataFolderAcl: снимает Deny через RemoveAccessRuleSpecific' ($clearFn -match 'RemoveAccessRuleSpecific')
+Check 'Clear-DataFolderAcl: возвращает наследование' ($clearFn -match 'SetAccessRuleProtection\(\$false, \$true\)')
+Check 'Clear-DataFolderAcl: снимает атрибут ReadOnly' ($clearFn -match 'ReadOnly')
+
 Write-Host '--- слияние политики служб в существующий config.json ---'
 foreach ($t in (Get-FunctionText 'AppArbiterSetup.ps1' @('Get-ExistingConfig','Merge-ServicePolicy'))) {
     . ([ScriptBlock]::Create($t))

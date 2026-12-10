@@ -28,7 +28,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.12.3'
+$AppVersion   = '1.12.4'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -470,6 +470,54 @@ function Unprotect-RuntimeFile([string]$Path) {
         }
         if ($dirty) { Set-Acl -Path $Path -AclObject $acl }
     } catch { Show-Warn "Не удалось снять защиту $Path : $($_.Exception.Message)" }
+}
+
+# Снятие защиты перед удалением. Явный Deny для BUILTIN\Users включает Delete,
+# а удаление идёт под тем же пользователем (он входит в Users), поэтому запрет
+# сильнее админских прав: Remove-Item падал с «Access to the path is denied».
+function Test-RuleForSid($rule, $sid) {
+    try { return ($rule.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq $sid.Value) }
+    catch { return $false }
+}
+
+function Clear-DataFolderAcl {
+    if (-not (Test-Path -LiteralPath $DataDir)) { return }
+    $users = New-Object System.Security.Principal.SecurityIdentifier(
+        [System.Security.Principal.WellKnownSidType]::BuiltinUsersSid, $null)
+    $items = @(Get-Item -LiteralPath $DataDir -Force -ErrorAction SilentlyContinue)
+    $items += @(Get-ChildItem -LiteralPath $DataDir -Force -Recurse -ErrorAction SilentlyContinue)
+    foreach ($it in $items) {
+        try {
+            if ($it.Attributes -band [System.IO.FileAttributes]::ReadOnly) {
+                $it.Attributes = $it.Attributes -bxor [System.IO.FileAttributes]::ReadOnly
+            }
+            $acl = Get-Acl -LiteralPath $it.FullName
+            $dirty = $false
+            foreach ($r in @($acl.Access)) {
+                if ($r.AccessControlType -ne 'Deny') { continue }
+                if (-not (Test-RuleForSid $r $users)) { continue }
+                [void]$acl.RemoveAccessRuleSpecific($r); $dirty = $true
+            }
+            # наследование возвращаем: админам придёт FullControl от ProgramData
+            if ($acl.AreAccessRulesProtected) { $acl.SetAccessRuleProtection($false, $true); $dirty = $true }
+            if ($dirty) { Set-Acl -LiteralPath $it.FullName -AclObject $acl }
+        } catch { Show-Warn "Не удалось снять защиту $($it.FullName): $($_.Exception.Message)" }
+    }
+}
+
+function Remove-PathWithRetry([string]$Path) {
+    for ($i = 1; $i -le 3; $i++) {
+        try {
+            if (Test-Path -LiteralPath $Path) {
+                Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
+            }
+            return $true
+        } catch {
+            if ($i -eq 3) { Show-Warn "Не удалось удалить $Path : $($_.Exception.Message)"; return $false }
+            Start-Sleep -Milliseconds 400
+        }
+    }
+    return $false
 }
 
 # Явный Modify на уже существующие файлы данных (страховка для файлов,
@@ -1445,17 +1493,18 @@ function Invoke-Uninstall {
         if ($k -match '^(y|yes|д|да)$') { $keep = $true }
     }
     if (Test-Path $DataDir) {
+        # сначала снимаем запрет записи Users: он включает Delete и блокирует удаление
+        Clear-DataFolderAcl
         if ($keep) {
             foreach ($f in $RuntimeFiles) {
                 $p = Join-Path $DataDir $f
-                if (Test-Path $p) { Remove-Item $p -Force }
+                if (Test-Path -LiteralPath $p) { [void](Remove-PathWithRetry $p) }
             }
             $launcherDir = Join-Path $DataDir 'launchers'
-            if (Test-Path $launcherDir) { Remove-Item $launcherDir -Recurse -Force }
+            if (Test-Path -LiteralPath $launcherDir) { [void](Remove-PathWithRetry $launcherDir) }
             Show-Ok "Скрипты удалены; конфиг и логи сохранены в $DataDir"
         } else {
-            Remove-Item $DataDir -Recurse -Force
-            Show-Ok "Папка удалена: $DataDir"
+            if (Remove-PathWithRetry $DataDir) { Show-Ok "Папка удалена: $DataDir" }
         }
     }
     Show-Ok 'Удаление завершено.'
