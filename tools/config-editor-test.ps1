@@ -257,6 +257,9 @@ Check 'редактор: ошибки ItemCheck в лог' ($src -match 'ОШИ�
 Check 'редактор: лог причины закрытия окна' ($src -match 'окно закрывается \(причина')
 Check 'шаг 3: кнопка «Выбрать все»' ($setupSrc -match "\`$all3\.Text = 'Выбрать все'")
 Check 'выбор клиентов: подпись «Выберите программы»' ($setupSrc -match "\`$hint\.Text = 'Выберите программы'")
+Check 'выбор клиентов: метка «не проверялся»' ($setupSrc -match '\(не проверялся\)')
+Check 'выбор клиентов: пояснение к метке' ($setupSrc -match 'уточним поддержку')
+Check 'выбор клиентов: старой метки «уточнить» нет' ($setupSrc -notmatch '\[уточнить\]')
 $consentFn = [regex]::Match($setupSrc, '(?s)function Show-ServiceStartupConsent[^\r\n]*\{.*?\r?\n\}').Value
 Check 'согласие по службам: ListView вместо ListBox' ($consentFn -match "New-Object System\.Windows\.Forms\.ListView")
 Check 'согласие по службам: подсветка предлагаемых строк' ($consentFn -match 'FromArgb\(192, 64, 0\)')

@@ -28,7 +28,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.12.6'
+$AppVersion   = '1.12.7'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -154,21 +154,22 @@ function Select-ClientsGui($clients, [string]$title, [string[]]$preselect) {
     $form.FormBorderStyle = 'FixedDialog'
     $form.MaximizeBox = $false
     $form.MinimizeBox = $false
-    $form.ClientSize = New-Object System.Drawing.Size(460, 416)
+    $form.ClientSize = New-Object System.Drawing.Size(460, 452)
     $list = New-Object System.Windows.Forms.CheckedListBox
     $list.CheckOnClick = $true
     $list.Location = New-Object System.Drawing.Point(12, 12)
-    $list.Size = New-Object System.Drawing.Size(436, 320)
+    $list.Size = New-Object System.Drawing.Size(436, 296)
     foreach ($c in $clients) {
         $label = "{0}  ({1})" -f $c.label, $c.id
-        if ($c.confidence -and $c.confidence -ne 'verified') { $label += "  [уточнить]" }
+        # «не проверялся» понятнее, чем «уточнить»: поддержка есть, но на практике клиент не проверен
+        if ($c.confidence -and $c.confidence -ne 'verified') { $label += '  (не проверялся)' }
         $idx = $list.Items.Add($label)
         if ($preselect -contains $c.id) { $list.SetItemChecked($idx, $true) }
     }
     # «Выбрать все»: включает все отметки, повторное нажатие снимает все.
     $all = New-Object System.Windows.Forms.CheckBox
     $all.Text = 'Выбрать все'
-    $all.Location = New-Object System.Drawing.Point(12, 340)
+    $all.Location = New-Object System.Drawing.Point(12, 316)
     $all.Size = New-Object System.Drawing.Size(200, 24)
     $script:AllSync = $false
     $all.add_CheckedChanged({
@@ -193,16 +194,22 @@ function Select-ClientsGui($clients, [string]$title, [string[]]$preselect) {
     $ok = New-Object System.Windows.Forms.Button
     $ok.Text = 'ОК'
     $ok.DialogResult = [System.Windows.Forms.DialogResult]::OK
-    $ok.Location = New-Object System.Drawing.Point(280, 382)
+    $ok.Location = New-Object System.Drawing.Point(280, 410)
     $cancel = New-Object System.Windows.Forms.Button
     $cancel.Text = 'Отмена'
     $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
-    $cancel.Location = New-Object System.Drawing.Point(360, 382)
+    $cancel.Location = New-Object System.Drawing.Point(360, 410)
     $hint = New-Object System.Windows.Forms.Label
     $hint.Text = 'Выберите программы'
-    $hint.Location = New-Object System.Drawing.Point(12, 387)
-    $hint.Size = New-Object System.Drawing.Size(260, 20)
-    $form.Controls.AddRange(@($list, $all, $ok, $cancel, $hint))
+    $hint.Location = New-Object System.Drawing.Point(12, 344)
+    $hint.Size = New-Object System.Drawing.Size(436, 20)
+    $note = New-Object System.Windows.Forms.Label
+    $note.Text = '«не проверялся» — поддержка добавлена, но этого клиента мы ещё не проверяли на практике.' + "`r`n" +
+                 'Работает он у вас или нет — напишите, и мы уточним поддержку.'
+    $note.ForeColor = [System.Drawing.Color]::DimGray
+    $note.Location = New-Object System.Drawing.Point(12, 366)
+    $note.Size = New-Object System.Drawing.Size(436, 38)
+    $form.Controls.AddRange(@($list, $all, $hint, $note, $ok, $cancel))
     $form.AcceptButton = $ok
     $form.CancelButton = $cancel
     $script:AllSync = $true
@@ -227,8 +234,13 @@ function Select-ClientsConsole($clients, [string]$title, [string[]]$preselect) {
         $mark = ' '
         if ($preselect -contains $clients[$i].id) { $mark = 'x' }
         $conf = ''
-        if ($clients[$i].confidence -and $clients[$i].confidence -ne 'verified') { $conf = ' [уточнить]' }
+        if ($clients[$i].confidence -and $clients[$i].confidence -ne 'verified') { $conf = ' (не проверялся)' }
         Show-Info ("[{0}] [{1}] {2} ({3}){4}" -f ($i + 1), $mark, $clients[$i].label, $clients[$i].id, $conf)
+    }
+    $unverified = @($clients | Where-Object { $_.confidence -and $_.confidence -ne 'verified' })
+    if ($unverified.Count -gt 0) {
+        Show-Info '«не проверялся» — поддержка добавлена, но этого клиента мы ещё не проверяли на практике.'
+        Show-Info 'Работает он у вас или нет — напишите, и мы уточним поддержку.'
     }
     Show-Info "Введите номера через запятую, 'all', 'none' или Enter — оставить отмеченные [x]."
     $ans = Read-Host 'Выбор'
