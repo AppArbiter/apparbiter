@@ -27,7 +27,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.10.1'
+$AppVersion   = '1.11.0'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -39,7 +39,7 @@ $CatalogSrc = Join-Path $InstallDir 'clients.catalog.json'
 $DefaultWorkActive     = @('ngate', 'iva', 'onyx', 'citrix')  # рабочая группа
 $DefaultPersonalActive = @('happ', 'flclash', 'v2rayn')       # личный VPN (Happ, FlClash, v2rayN)
 $DefaultActive = @($DefaultWorkActive + $DefaultPersonalActive)
-$RuntimeFiles  = @('AppArbiter.ps1', 'TrayIcon.ps1', 'clients.catalog.json')
+$RuntimeFiles  = @('AppArbiter.ps1', 'TrayIcon.ps1', 'AppArbiterConfig.ps1', 'clients.catalog.json')
 # Лаунчер копируется отдельно — в подпапку launchers\ (см. Copy-LauncherRuntime).
 $LauncherScript = 'Start-WorkApp.ps1'
 

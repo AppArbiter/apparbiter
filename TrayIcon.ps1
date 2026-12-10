@@ -4,7 +4,7 @@ $ErrorActionPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
-$AppVersion      = '1.10.1'
+$AppVersion      = '1.11.0'
 $AppName         = 'AppArbiter'
 $AppTitle        = "$AppName $AppVersion"
 $MonitorTaskName = 'AppArbiterMonitor'
@@ -398,6 +398,25 @@ $menuSettings.add_DropDownOpening({
         else { [System.Windows.Forms.MessageBox]::Show('Файл config.json не найден.', $AppTitle) | Out-Null }
     })
     $menuSettings.DropDownItems.Add($itemOpenConfig) | Out-Null
+
+    # Редактор конфигурации — отдельный процесс: сбой формы не трогает трей.
+    $itemEditor = New-Object System.Windows.Forms.ToolStripMenuItem 'Редактор конфигурации…'
+    $itemEditor.add_Click({
+        $editor = Join-Path $PSScriptRoot 'AppArbiterConfig.ps1'
+        if (-not (Test-Path $editor)) {
+            [System.Windows.Forms.MessageBox]::Show(
+                'Файл AppArbiterConfig.ps1 не найден рядом с треем. Запустите установщик в режиме Update.',
+                $AppTitle) | Out-Null
+            return
+        }
+        try {
+            Start-Process powershell -WindowStyle Hidden `
+                -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$editor`""
+        } catch {
+            Write-TrayLog "editor: не удалось запустить ($($_.Exception.Message))"
+        }
+    })
+    $menuSettings.DropDownItems.Add($itemEditor) | Out-Null
 })
 $menu.Items.Add($menuSettings) | Out-Null
 

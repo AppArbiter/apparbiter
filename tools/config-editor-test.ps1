@@ -1,0 +1,215 @@
+﻿# Харнесс чистой логики редактора конфигурации (без WinForms).
+# Запуск: pwsh -NoProfile -File tools/config-editor-test.ps1
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path $PSScriptRoot -Parent
+$src = Get-Content (Join-Path $repo 'AppArbiterConfig.ps1') -Raw
+$tokens = $null; $perr = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseInput($src, [ref]$tokens, [ref]$perr)
+if ($perr.Count) { throw "синтаксис: $($perr[0].Message)" }
+
+$want = @('Read-ConfigRaw','Get-CatalogMap','Get-Prop','Get-List','Get-EffectiveClients','Test-ConfigIssues',
+          'Format-IssueReport','Test-HasErrors','Save-ConfigAtomic','Set-RawProp','Set-ClientActive',
+          'Remove-FromGroups','Set-ClientGroup','Remove-CustomClient','Reset-Override')
+$defs = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)
+foreach ($name in $want) {
+    $f = $defs | Where-Object { $_.Name -eq $name }
+    if (-not $f) { throw "функция не найдена: $name" }
+    . ([ScriptBlock]::Create($f.Extent.Text))
+}
+$KnownKeys = @('activeClients','groups','customClients','clientOverrides','startupGraceSec','StartupGraceSec','learnedRules')
+$catalog = Get-CatalogMap (Join-Path $repo 'clients.catalog.json')
+
+$script:pass = 0; $script:fail = 0
+function Check([string]$Name, [bool]$Cond) {
+    if ($Cond) { $script:pass++; Write-Host "  ok   $Name" }
+    else { $script:fail++; Write-Host "  FAIL $Name" }
+}
+function ErrCount($Issues) { $n = 0; foreach ($i in $Issues) { if ($i.Level -eq 'error') { $n++ } }; return $n }
+function WarnCount($Issues) { $n = 0; foreach ($i in $Issues) { if ($i.Level -ne 'error') { $n++ } }; return $n }
+function HasText($Issues, [string]$Part) {
+    foreach ($i in $Issues) { if ($i.Text -like "*$Part*") { return $true } }
+    return $false
+}
+function Eff($Raw) { return Get-EffectiveClients $Raw $catalog }
+function One($List, [string]$Id) { foreach ($c in $List) { if ($c.Id -eq $Id) { return $c } }; return $null }
+
+Write-Host '--- слияние каталог -> customClients -> clientOverrides ---'
+$base = Eff $null
+Check 'каталог загружен (39)' ($base.Count -eq 39)
+$ng = One $base 'ngate'
+Check 'каталожная группа work' ($ng.Group -eq 'work')
+Check 'каталожная служба' ($ng.Service -eq 'ngatetunservice')
+Check 'имена процессов из каталога' ($ng.Names -contains 'ngateclient')
+Check 'источник catalog' ($ng.Source -eq 'catalog')
+Check 'без конфига ничего не наблюдается' (-not $ng.Active)
+
+$raw = [pscustomobject]@{ activeClients = @('ngate','iva') }
+$e = Eff $raw
+Check 'activeClients отмечает наблюдение' ((One $e 'ngate').Active -and (One $e 'iva').Active)
+Check 'неактивная программа не наблюдается' (-not (One $e 'happ').Active)
+
+$raw = [pscustomobject]@{
+    activeClients = @('myapp')
+    customClients = @([pscustomobject]@{ id='myapp'; label='Моя программа'; group='work'; match=@([pscustomobject]@{ name='myapp' }) })
+}
+$e = Eff $raw
+$my = One $e 'myapp'
+Check 'своя программа появилась' ($null -ne $my)
+Check 'своя помечена источником custom' ($my.Source -eq 'custom')
+Check 'своя группа work' ($my.Group -eq 'work')
+Check 'своя наблюдается' ($my.Active)
+
+$raw = [pscustomobject]@{ customClients = @(
+    [pscustomobject]@{ id='Bad_Id'; match=@([pscustomobject]@{ name='x' }) },
+    [pscustomobject]@{ id='ngate'; match=@([pscustomobject]@{ name='podmena' }) },
+    [pscustomobject]@{ id='nonames'; match=@() }
+) }
+$e = Eff $raw
+Check 'недопустимый id пропущен' ($null -eq (One $e 'Bad_Id'))
+Check 'коллизия с каталогом пропущена' ((One $e 'ngate').Source -eq 'catalog')
+Check 'каталог не подменён своей записью' ((One $e 'ngate').Names -contains 'ngateclient')
+Check 'запись без имён пропущена' ($null -eq (One $e 'nonames'))
+
+$raw = [pscustomobject]@{ clientOverrides = [pscustomobject]@{
+    ngate = [pscustomobject]@{ match=@([pscustomobject]@{ name='other' }); label='Другой NGate' }
+} }
+$e = Eff $raw
+$ng = One $e 'ngate'
+Check 'override заменяет имена целиком' (($ng.Names -join ',') -eq 'other')
+Check 'override меняет название' ($ng.Label -eq 'Другой NGate')
+Check 'источник override' ($ng.Source -eq 'override')
+Check 'служба каталога сохранена при правке имён' ($ng.Service -eq 'ngatetunservice')
+
+$raw = [pscustomobject]@{ clientOverrides = [pscustomobject]@{ ngate = [pscustomobject]@{ service='' } } }
+Check 'пустая служба в override снимает службу' ((One (Eff $raw) 'ngate').Service -eq '')
+
+$raw = [pscustomobject]@{
+    activeClients = @('iva')
+    groups = @([pscustomobject]@{ id='personal'; members=@('iva') })
+}
+Check 'groups важнее defaultGroup' ((One (Eff $raw) 'iva').Group -eq 'personal')
+
+Write-Host '--- валидатор ---'
+$ok = [pscustomobject]@{
+    activeClients = @('ngate','iva')
+    groups = @([pscustomobject]@{ id='work'; members=@('ngate') }, [pscustomobject]@{ id='personal'; members=@('iva') })
+    startupGraceSec = 10
+}
+Check 'корректный конфиг без ошибок' ((ErrCount (Test-ConfigIssues $ok $catalog $null)) -eq 0)
+Check 'отчёт о корректном конфиге' ((Format-IssueReport (Test-ConfigIssues $ok $catalog $null)) -like '*Ошибок и предупреждений нет*')
+
+$i = Test-ConfigIssues ([pscustomobject]@{ activeClients=@('ngate'); groups=@([pscustomobject]@{ id='work'; members=@('ngate','iva') }) }) $catalog $null
+Check 'член группы вне наблюдения — ошибка' (HasText $i 'не отмечена как наблюдаемая')
+
+$i = Test-ConfigIssues ([pscustomobject]@{ activeClients=@('ngate'); groups=@([pscustomobject]@{ id='work'; members=@('ngatetunservice') }) }) $catalog $null
+Check 'служба в группе — ошибка' (HasText $i 'ServiceManager')
+
+$i = Test-ConfigIssues ([pscustomobject]@{ activeClients=@('неттакой') }) $catalog $null
+Check 'неизвестный id в activeClients — ошибка' (HasText $i "неизвестная программа 'неттакой'")
+
+$i = Test-ConfigIssues ([pscustomobject]@{ activeClients=@('ngate','ngate') }) $catalog $null
+Check 'повтор в activeClients — ошибка' (HasText $i 'указан дважды')
+
+$i = Test-ConfigIssues ([pscustomobject]@{ activeClients=@('ngate','iva'); groups=@(
+    [pscustomobject]@{ id='work'; members=@('ngate') }, [pscustomobject]@{ id='personal'; members=@('ngate') }) }) $catalog $null
+Check 'программа в двух группах — ошибка' (HasText $i 'только в одной')
+
+$i = Test-ConfigIssues ([pscustomobject]@{ customClients=@([pscustomobject]@{ id='Bad_Id'; match=@([pscustomobject]@{ name='x' }) }) }) $catalog $null
+Check 'недопустимый id своей программы — ошибка' (HasText $i 'id должен состоять')
+
+$i = Test-ConfigIssues ([pscustomobject]@{ customClients=@([pscustomobject]@{ id='ngate'; match=@([pscustomobject]@{ name='x' }) }) }) $catalog $null
+Check 'коллизия с каталогом — ошибка' (HasText $i 'совпадает с каталожным')
+
+$i = Test-ConfigIssues ([pscustomobject]@{ customClients=@([pscustomobject]@{ id='nonames'; match=@() }) }) $catalog $null
+Check 'своя программа без имён — ошибка' (HasText $i 'нет ни одного имени процесса')
+
+$i = Test-ConfigIssues ([pscustomobject]@{ customClients=@(
+    [pscustomobject]@{ id='dup'; match=@([pscustomobject]@{ name='x' }) },
+    [pscustomobject]@{ id='dup'; match=@([pscustomobject]@{ name='y' }) }) }) $catalog $null
+Check 'повтор id своих программ — ошибка' (HasText $i 'повтор id')
+
+$i = Test-ConfigIssues ([pscustomobject]@{ clientOverrides=[pscustomobject]@{ призрак=[pscustomobject]@{ label='x' } } }) $catalog $null
+Check 'override для неизвестной программы — ошибка' (HasText $i 'неизвестной программы')
+
+$i = Test-ConfigIssues ([pscustomobject]@{ startupGraceSec=999 }) $catalog $null
+Check 'grace вне диапазона — ошибка' (HasText $i 'вне диапазона')
+
+$i = Test-ConfigIssues ([pscustomobject]@{ startupGraceSec='abc' }) $catalog $null
+Check 'grace не число — ошибка' (HasText $i 'должен быть числом')
+
+$i = Test-ConfigIssues ([pscustomobject]@{ learnedRules=@([pscustomobject]@{ action='bogus'; name='x' }) }) $catalog $null
+Check 'неизвестное действие правила — ошибка' (HasText $i 'действие')
+
+$i = Test-ConfigIssues ([pscustomobject]@{ activeClients=@('ngate'); непонятныйКлюч=1 }) $catalog $null
+Check 'неизвестный ключ — предупреждение, не ошибка' ((ErrCount $i) -eq 0 -and (HasText $i 'Неизвестный ключ'))
+
+$i = Test-ConfigIssues ([pscustomobject]@{ clientOverrides=[pscustomobject]@{ ngate=[pscustomobject]@{ match=@() } } }) $catalog $null
+Check 'пустой match в override — предупреждение' ((WarnCount $i) -ge 1 -and (HasText $i 'оставит имена из каталога'))
+
+$i = Test-ConfigIssues $null $catalog 'Unexpected token'
+Check 'битый JSON — ошибка с текстом разбора' ((ErrCount $i) -eq 1 -and (HasText $i 'Unexpected token'))
+Check 'битый JSON даёт код ошибки' (Test-HasErrors $i)
+
+$i = Test-ConfigIssues $null $catalog $null
+Check 'пустой конфиг — только предупреждение' ((ErrCount $i) -eq 0 -and (WarnCount $i) -eq 1)
+
+# Оба ключа сразу в объекте невозможны: ConvertFrom-Json отказывается от ключей,
+# различающихся только регистром. Проверяем legacy-ключ отдельно.
+$i = Test-ConfigIssues ([pscustomobject]@{ StartupGraceSec=900 }) $catalog $null
+Check 'legacy-ключ паузы проверяется' ((ErrCount $i) -eq 1 -and (HasText $i 'StartupGraceSec=900'))
+$i = Test-ConfigIssues ([pscustomobject]@{ StartupGraceSec=15 }) $catalog $null
+Check 'legacy-ключ в диапазоне не ругается' ((ErrCount $i) -eq 0)
+
+Write-Host '--- атомарная запись ---'
+$tmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ('aa-cfg-' + [guid]::NewGuid().ToString('N'))
+New-Item -Path $tmpDir -ItemType Directory -Force | Out-Null
+$cfgPath = Join-Path $tmpDir 'config.json'
+$first = [pscustomobject]@{ activeClients=@('ngate'); startupGraceSec=5 }
+$r1 = Save-ConfigAtomic $first $cfgPath
+Check 'первая запись успешна' ($r1.Ok)
+Check 'временный файл не остался' (-not (Test-Path ($cfgPath + '.tmp')))
+$second = [pscustomobject]@{ activeClients=@('ngate','iva'); startupGraceSec=7 }
+$r2 = Save-ConfigAtomic $second $cfgPath
+Check 'вторая запись успешна' ($r2.Ok)
+Check 'резервная копия создана' (Test-Path ($cfgPath + '.bak'))
+$bak = Get-Content ($cfgPath + '.bak') -Raw | ConvertFrom-Json
+Check 'в копии прежний состав' (($bak.activeClients -join ',') -eq 'ngate' -and $bak.startupGraceSec -eq 5)
+$cur = Get-Content $cfgPath -Raw | ConvertFrom-Json
+Check 'в файле новый состав' (($cur.activeClients -join ',') -eq 'ngate,iva' -and $cur.startupGraceSec -eq 7)
+$read = Read-ConfigRaw $cfgPath
+Check 'чтение сохранённого конфига' ($read.Ok -and $read.Data.startupGraceSec -eq 7)
+Set-Content -Path $cfgPath -Value '{ "activeClients": ' -Encoding UTF8
+$bad = Read-ConfigRaw $cfgPath
+Check 'чтение битого JSON сообщает ошибку' (-not $bad.Ok -and $bad.Error)
+Remove-Item $tmpDir -Recurse -Force
+
+Write-Host '--- правки групп и состава ---'
+$script:Raw = [pscustomobject]@{
+    activeClients = @('ngate')
+    groups = @([pscustomobject]@{ id='work'; members=@('ngate') }, [pscustomobject]@{ id='personal'; members=@() })
+    customClients = @([pscustomobject]@{ id='myapp'; label='Моя'; group='personal'; match=@([pscustomobject]@{ name='myapp' }) })
+    clientOverrides = [pscustomobject]@{ myapp=[pscustomobject]@{ label='x' } }
+}
+Set-ClientActive 'iva' $true
+Check 'добавление в наблюдаемые' (@(Get-Prop $script:Raw 'activeClients') -contains 'iva')
+Set-ClientGroup 'iva' 'work'
+$gw = @(); foreach ($g in @(Get-Prop $script:Raw 'groups')) { if ($g.id -eq 'work') { $gw = @($g.members) } }
+Check 'перевод в рабочую группу' ($gw -contains 'iva')
+Set-ClientGroup 'iva' 'personal'
+$gp = @(); $gw2 = @()
+foreach ($g in @(Get-Prop $script:Raw 'groups')) { if ($g.id -eq 'personal') { $gp = @($g.members) } else { $gw2 = @($g.members) } }
+Check 'перевод в личную убирает из рабочей' (($gp -contains 'iva') -and ($gw2 -notcontains 'iva'))
+Set-ClientActive 'iva' $false
+$all = @(); foreach ($g in @(Get-Prop $script:Raw 'groups')) { $all += @($g.members) }
+Check 'снятие наблюдения убирает из групп' (($all -notcontains 'iva') -and (@(Get-Prop $script:Raw 'activeClients') -notcontains 'iva'))
+Remove-CustomClient 'myapp'
+Check 'удаление своей программы' (@(Get-Prop $script:Raw 'customClients').Count -eq 0)
+Check 'удаление своей чистит clientOverrides' ((Get-Prop $script:Raw 'clientOverrides').PSObject.Properties.Match('myapp').Count -eq 0)
+$script:Raw | Add-Member -NotePropertyName clientOverrides -NotePropertyValue ([pscustomobject]@{ ngate=[pscustomobject]@{ label='y' } }) -Force
+Reset-Override 'ngate'
+Check 'сброс правок каталожной программы' ((Get-Prop $script:Raw 'clientOverrides').PSObject.Properties.Match('ngate').Count -eq 0)
+
+Write-Host ''
+Write-Host ("итог: {0}/{1}" -f $script:pass, ($script:pass + $script:fail))
+if ($script:fail) { exit 1 }
+exit 0

@@ -27,6 +27,7 @@ LAYOUT = [
     ("AppArbiter.ps1", "AppArbiter.ps1"),
     ("AppArbiterSetup.ps1", "AppArbiterSetup.ps1"),
     ("TrayIcon.ps1", "TrayIcon.ps1"),
+    ("AppArbiterConfig.ps1", "AppArbiterConfig.ps1"),
     ("Install-AppArbiter.ps1", "Install-AppArbiter.ps1"),
     ("Install-Tray.ps1", "Install-Tray.ps1"),
     ("Start-WorkApp.ps1", "Start-WorkApp.ps1"),

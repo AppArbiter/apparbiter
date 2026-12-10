@@ -20,6 +20,8 @@ Windows-утилита, которая не даёт одновременно р
 
 С 1.8 есть опциональные **ярлыки-лаунчеры** (`Start-WorkApp.ps1`): перед запуском рабочего ПО спрашивают три внешних сервиса о стране выходного IP и запускают программу только при RU. Это костыль против VPN на роутере, который монитор не видит; границы защиты — в [USER_INSTRUCTIONS.md](USER_INSTRUCTIONS.md).
 
+С 1.11.0 состав программ, группы и службы правятся в **редакторе конфигурации** (трей → Настройки → Редактор конфигурации…): отдельные вкладки «Программы», «Группы», «Службы», проверка перед записью и перезапуск монитора по кнопке. Тот же файл можно править вручную в JSON — проверка вызывается командой `-Validate`.
+
 Установщик начинается с короткого знакомства: что делает программа и от чего защищает каждый из двух компонентов, а от чего нет. Дальше — выбор состава: оба компонента, только сторож процессов или только ярлыки с проверкой страны (`-Components all|guard|launcher`).
 
 ## Сценарий: удалёнка и два VPN
@@ -58,9 +60,9 @@ AppArbiter закрывает этот случай двумя компонен�
 
 Подробные границы защиты — в [USER_INSTRUCTIONS.md](USER_INSTRUCTIONS.md).
 
-**Текущая версия:** 1.10.1 (Windows), macos-1.0 (macOS, только Gate)
+**Текущая версия:** 1.11.0 (Windows), macos-1.0 (macOS, только Gate)
 **Платформа:** Windows 10/11, PowerShell 5.1 (несовместимо с PS7 из-за `System.Management`); macOS 13+ — только Gate, `/bin/sh`
-**Состав Windows:** `AppArbiter.ps1`, `AppArbiterSetup.ps1`, `Start-WorkApp.ps1`, `Install-AppArbiter.ps1`, `TrayIcon.ps1`, `Install-Tray.ps1`, `clients.catalog.json`, `README.md`, `USER_INSTRUCTIONS.md`, `CHANGELOG.md`
+**Состав Windows:** `AppArbiter.ps1`, `AppArbiterSetup.ps1`, `AppArbiterConfig.ps1`, `Start-WorkApp.ps1`, `Install-AppArbiter.ps1`, `TrayIcon.ps1`, `Install-Tray.ps1`, `clients.catalog.json`, `README.md`, `USER_INSTRUCTIONS.md`, `CHANGELOG.md`
 **Состав macOS:** `macos/AppArbiterGate.sh`, `macos/install-AppArbiterGate.sh`, `macos/uninstall-AppArbiterGate.sh`, `macos/QUICKSTART.md`
 
 **Быстрый старт:** Windows — `AppArbiterSetup.ps1` (меню: Install/Update/Configure/Status/Uninstall), см. [docs/QUICKSTART.md](docs/QUICKSTART.md). macOS — `sh macos/install-AppArbiterGate.sh`, см. [macos/QUICKSTART.md](macos/QUICKSTART.md).
