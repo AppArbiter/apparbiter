@@ -28,7 +28,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppTitle = 'AppArbiter — редактор конфигурации'
-$AppVersion = '1.12.4'
+$AppVersion = '1.12.5'
 $MonitorTaskName = 'AppArbiterMonitor'
 
 # %ProgramData% есть только на Windows; вне Windows (проверки в ВМ) — папка скрипта.
@@ -961,6 +961,7 @@ $script:Refreshing = $false
 
 function Refresh-Ui {
     $script:Refreshing = $true
+    try {
     $eff = Get-Effective
     $lvApps.BeginUpdate()
     $lvApps.Items.Clear()
@@ -1026,7 +1027,28 @@ function Refresh-Ui {
     $err = 0; $warn = 0
     foreach ($i in $issues) { if ($i.Level -eq 'error') { $err++ } else { $warn++ } }
     $lblStatus.Text = "Ошибок: $err, предупреждений: $warn"
-    $script:Refreshing = $false
+    } finally {
+        # сброс в finally: исключение не должно оставить флаг поднятым навсегда
+        $script:Refreshing = $false
+    }
+}
+
+# Отложенная перерисовка. Перестраивать списки внутри ItemCheck нельзя: Clear()
+# пересоздаёт элементы и повторно поднимает событие — редактор падал (WER).
+$script:RefreshQueued = $false
+function Queue-Refresh {
+    if ($script:RefreshQueued) { return }
+    $script:RefreshQueued = $true
+    $cb = [Action]{
+        $script:RefreshQueued = $false
+        try { Refresh-Ui } catch { Write-EditorLog ("ОШИБКА Refresh-Ui: {0}" -f $_.Exception.Message) }
+    }
+    try { [void]$form.BeginInvoke($cb) }
+    catch {
+        # форма ещё не создана — обновляем сразу
+        $script:RefreshQueued = $false
+        Refresh-Ui
+    }
 }
 
 function Get-SelectedId {
@@ -1041,10 +1063,12 @@ function Get-ClientById([string]$Id) {
 
 $lvApps.add_ItemCheck({
     if ($script:Refreshing) { return }
-    $id = [string]$_.Item.Tag
-    # событие приходит до смены состояния: NewValue — то, что будет
-    Set-ClientActive $id ($_.NewValue -eq [System.Windows.Forms.CheckState]::Checked)
-    Refresh-Ui
+    try {
+        $id = [string]$_.Item.Tag
+        # событие приходит до смены состояния: NewValue — то, что будет
+        Set-ClientActive $id ($_.NewValue -eq [System.Windows.Forms.CheckState]::Checked)
+        Queue-Refresh
+    } catch { Write-EditorLog ("ОШИБКА ItemCheck: {0}" -f $_.Exception.Message) }
 })
 
 $btnAdd.add_Click({
@@ -1081,18 +1105,22 @@ $btnReset.add_Click({
 
 $clbWork.add_ItemCheck({
     if ($script:Refreshing) { return }
-    $id = $script:GroupIds[$_.Index]
-    if ($_.NewValue -eq [System.Windows.Forms.CheckState]::Checked) { Set-ClientGroup $id 'work' }
-    else { Set-ClientGroup $id 'personal' }
-    Refresh-Ui
+    try {
+        $id = $script:GroupIds[$_.Index]
+        if ($_.NewValue -eq [System.Windows.Forms.CheckState]::Checked) { Set-ClientGroup $id 'work' }
+        else { Set-ClientGroup $id 'personal' }
+        Queue-Refresh
+    } catch { Write-EditorLog ("ОШИБКА ItemCheck work: {0}" -f $_.Exception.Message) }
 })
 
 $clbPersonal.add_ItemCheck({
     if ($script:Refreshing) { return }
-    $id = $script:GroupIds[$_.Index]
-    if ($_.NewValue -eq [System.Windows.Forms.CheckState]::Checked) { Set-ClientGroup $id 'personal' }
-    else { Set-ClientGroup $id 'work' }
-    Refresh-Ui
+    try {
+        $id = $script:GroupIds[$_.Index]
+        if ($_.NewValue -eq [System.Windows.Forms.CheckState]::Checked) { Set-ClientGroup $id 'personal' }
+        else { Set-ClientGroup $id 'work' }
+        Queue-Refresh
+    } catch { Write-EditorLog ("ОШИБКА ItemCheck personal: {0}" -f $_.Exception.Message) }
 })
 
 $btnSvcEdit.add_Click({
@@ -1170,6 +1198,7 @@ Write-EditorLog 'окно построено'
 $form.ShowInTaskbar = $true
 $form.WindowState = 'Normal'
 $form.add_Shown({ Write-EditorLog 'окно показано (видимо пользователю)' })
+$form.add_FormClosing({ Write-EditorLog ("окно закрывается (причина: {0})" -f $_.CloseReason) })
 Refresh-Ui
 Write-EditorLog 'показ окна начат'
 [void]$form.ShowDialog()

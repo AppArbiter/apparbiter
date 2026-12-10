@@ -246,7 +246,21 @@ Check 'трей: без -WindowStyle Hidden (иначе форма невиди�
 Check 'редактор: скрывает собственную консоль' ($src -match 'GetConsoleWindow')
 Check 'редактор: перехват исключений UI в лог' ($src -match 'add_ThreadException')
 Check 'редактор: лог «окно показано»' ($src -match 'окно показано')
+Check 'редактор: перерисовка откладывается из ItemCheck' ($src -match 'function Queue-Refresh')
+$handlers = [regex]::Matches($src, '(?s)\$(lvApps|clbWork|clbPersonal)\.add_ItemCheck\(\{.*?\r?\n\}\)')
+Check 'редактор: три обработчика ItemCheck найдены' ($handlers.Count -eq 3)
+$bad = 0
+foreach ($h in $handlers) { if ($h.Value -match 'Refresh-Ui') { $bad++ } }
+Check 'редактор: ItemCheck не вызывает Refresh-Ui напрямую' ($bad -eq 0)
+Check 'редактор: сброс флага в finally' ($src -match '(?s)function Refresh-Ui \{.*?finally \{\s*#.*\r?\n\s*\$script:Refreshing = \$false')
+Check 'редактор: ошибки ItemCheck в лог' ($src -match 'ОШИБКА ItemCheck')
+Check 'редактор: лог причины закрытия окна' ($src -match 'окно закрывается \(причина')
 Check 'шаг 3: кнопка «Выбрать все»' ($setupSrc -match "\`$all3\.Text = 'Выбрать все'")
+Check 'выбор клиентов: подпись «Выберите программы»' ($setupSrc -match "\`$hint\.Text = 'Выберите программы'")
+$consentFn = [regex]::Match($setupSrc, '(?s)function Show-ServiceStartupConsent[^\r\n]*\{.*?\r?\n\}').Value
+Check 'согласие по службам: ListView вместо ListBox' ($consentFn -match "New-Object System\.Windows\.Forms\.ListView")
+Check 'согласие по службам: подсветка предлагаемых строк' ($consentFn -match 'FromArgb\(192, 64, 0\)')
+Check 'согласие по службам: легенда о выделении' ($consentFn -match 'будет переведено в «Вручную»')
 Check 'шаг 3: кнопка снимает всё при повторном нажатии' ($setupSrc -match 'SetItemChecked\(\$i, \$false\)')
 Check 'трей: отказ запуска показывается окном' ($traySrc -match 'Не удалось запустить редактор конфигурации')
 Check 'трей: запуск редактора логируется' ($traySrc -match 'editor: запуск')

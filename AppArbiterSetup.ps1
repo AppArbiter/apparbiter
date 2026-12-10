@@ -28,7 +28,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.12.4'
+$AppVersion   = '1.12.5'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -199,7 +199,7 @@ function Select-ClientsGui($clients, [string]$title, [string[]]$preselect) {
     $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
     $cancel.Location = New-Object System.Drawing.Point(360, 382)
     $hint = New-Object System.Windows.Forms.Label
-    $hint.Text = 'Отметьте клиентов для мониторинга'
+    $hint.Text = 'Выберите программы'
     $hint.Location = New-Object System.Drawing.Point(12, 387)
     $hint.Size = New-Object System.Drawing.Size(260, 20)
     $form.Controls.AddRange(@($list, $all, $ok, $cancel, $hint))
@@ -623,18 +623,43 @@ function Show-ServiceStartupConsent($services, [bool]$useGui) {
     $intro.Text = 'Служба с типом «Автоматически» работает без запущенного клиента. «Вручную» — только вместе с клиентом.'
     $intro.Location = New-Object System.Drawing.Point(12, 12)
     $intro.Size = New-Object System.Drawing.Size(496, 34)
-    $list = New-Object System.Windows.Forms.ListBox
+    $list = New-Object System.Windows.Forms.ListView
     $list.Location = New-Object System.Drawing.Point(12, 52)
     $list.Size = New-Object System.Drawing.Size(496, 150)
-    foreach ($l in $lines) { [void]$list.Items.Add($l) }
+    $list.View = 'Details'
+    $list.FullRowSelect = $true
+    $list.MultiSelect = $false
+    $list.HeaderStyle = 'Nonclickable'
+    [void]$list.Columns.Add('Программа', 150)
+    [void]$list.Columns.Add('Служба', 190)
+    [void]$list.Columns.Add('Сейчас', 140)
+    $boldFont = New-Object System.Drawing.Font($list.Font, [System.Drawing.FontStyle]::Bold)
+    foreach ($s in $services) {
+        $it = New-Object System.Windows.Forms.ListViewItem $s.label
+        [void]$it.SubItems.Add($s.service)
+        [void]$it.SubItems.Add((Get-StartTypeRu $s.start))
+        if ($s.start -ne 'Manual') {
+            # подсветка: именно эти службы предлагается перевести в «Вручную»
+            $it.ForeColor = [System.Drawing.Color]::FromArgb(192, 64, 0)
+            $it.Font = $boldFont
+        } else {
+            $it.ForeColor = [System.Drawing.Color]::Gray
+        }
+        [void]$list.Items.Add($it)
+    }
+    $legend = New-Object System.Windows.Forms.Label
+    $legend.Text = 'Выделено то, что будет переведено в «Вручную».'
+    $legend.ForeColor = [System.Drawing.Color]::FromArgb(192, 64, 0)
+    $legend.Location = New-Object System.Drawing.Point(12, 206)
+    $legend.Size = New-Object System.Drawing.Size(496, 18)
     $chk = New-Object System.Windows.Forms.CheckBox
     $chk.Text = 'Перевести эти службы в «Вручную» (рекомендуется)'
     $chk.Checked = $true
-    $chk.Location = New-Object System.Drawing.Point(12, 212)
+    $chk.Location = New-Object System.Drawing.Point(12, 226)
     $chk.Size = New-Object System.Drawing.Size(496, 24)
     $hint = New-Object System.Windows.Forms.Label
     $hint.Text = 'Исходный тип запомнится и будет возвращён при удалении AppArbiter.'
-    $hint.Location = New-Object System.Drawing.Point(12, 240)
+    $hint.Location = New-Object System.Drawing.Point(12, 252)
     $hint.Size = New-Object System.Drawing.Size(496, 20)
     $ok = New-Object System.Windows.Forms.Button
     $ok.Text = 'ОК'
@@ -644,7 +669,7 @@ function Show-ServiceStartupConsent($services, [bool]$useGui) {
     $cancel.Text = 'Отмена'
     $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
     $cancel.Location = New-Object System.Drawing.Point(425, 285)
-    $form.Controls.AddRange(@($intro, $list, $chk, $hint, $ok, $cancel))
+    $form.Controls.AddRange(@($intro, $list, $legend, $chk, $hint, $ok, $cancel))
     $form.AcceptButton = $ok
     $form.CancelButton = $cancel
     $res = $form.ShowDialog()
