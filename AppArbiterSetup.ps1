@@ -28,7 +28,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.12.0'
+$AppVersion   = '1.12.1'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -62,14 +62,14 @@ $IntroLead = @(
 $ComponentCards = @(
     @{
         key   = 'guard'
-        name  = '1. Сторож процессов — монитор + значок в трее'
+        name  = '1. Watch — сторож процессов (монитор + значок в трее)'
         does  = 'Следит за запуском программ и служб, гасит конфликт за миллисекунды.'
         plus  = 'Личный VPN не заработает рядом с рабочим ПО на этом компьютере.'
         minus = 'Не видит VPN на роутере: на ПК нет ни процесса, ни адаптера.'
     },
     @{
         key   = 'launcher'
-        name  = '2. Проверка страны перед запуском — ярлыки'
+        name  = '2. Gate — проверка страны перед запуском (ярлыки)'
         does  = 'Ярлык спрашивает 3 сервиса о стране выходного IP и запускает ПО только при RU.'
         plus  = 'Рабочее ПО не запустится, если VPN на роутере уже включён.'
         minus = 'Не поймает VPN, включённый во время работы, и запуск мимо ярлыка.'
@@ -903,7 +903,6 @@ $LauncherScheme = @(
     '   нет ответа/разные  -> вопрос: проверьте VPN вручную'
 )
 $LauncherOldWarn = 'Прежние ярлыки и прямой запуск exe обходят проверку. Старые ярлыки не удаляются.'
-$LauncherTaskbarNote = 'Панель задач не предлагается: Windows не даёт закрепить ярлык программно.'
 
 function Get-LauncherApp([string]$id) {
     return ($LauncherApps | Where-Object { $_.id -eq $id } | Select-Object -First 1)
@@ -930,7 +929,6 @@ function Show-LauncherStepText([string]$StepTitle) {
     foreach ($line in $LauncherScheme) { Show-Info $line }
     Write-Host ''
     Show-Warn $LauncherOldWarn
-    Show-Info $LauncherTaskbarNote
     Write-Host ''
 }
 
@@ -998,12 +996,6 @@ function Select-LaunchersGui([string]$StepTitle) {
     $cbMenu.Location = New-Object System.Drawing.Point(200, 464)
     $cbMenu.Size = New-Object System.Drawing.Size(180, 22)
 
-    $note = New-Object System.Windows.Forms.Label
-    $note.Text = $LauncherTaskbarNote
-    $note.ForeColor = [System.Drawing.Color]::DimGray
-    $note.Location = New-Object System.Drawing.Point(12, 490)
-    $note.Size = New-Object System.Drawing.Size(660, 18)
-
     $ok = New-Object System.Windows.Forms.Button
     $ok.Text = 'Создать выбранные'
     $ok.Location = New-Object System.Drawing.Point(390, 516)
@@ -1015,7 +1007,7 @@ function Select-LaunchersGui([string]$StepTitle) {
     $skip.Size = New-Object System.Drawing.Size(120, 30)
     $skip.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
 
-    $form.Controls.AddRange(@($title, $expl, $scheme, $warn, $lbl, $list, $cbDesktop, $cbMenu, $note, $ok, $skip))
+    $form.Controls.AddRange(@($title, $expl, $scheme, $warn, $lbl, $list, $cbDesktop, $cbMenu, $ok, $skip))
     $form.AcceptButton = $ok
     $form.CancelButton = $skip
     $form.ClientSize = New-Object System.Drawing.Size(684, 558)

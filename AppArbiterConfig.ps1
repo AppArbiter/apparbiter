@@ -28,7 +28,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppTitle = 'AppArbiter — редактор конфигурации'
-$AppVersion = '1.12.0'
+$AppVersion = '1.12.1'
 $MonitorTaskName = 'AppArbiterMonitor'
 
 # %ProgramData% есть только на Windows; вне Windows (проверки в ВМ) — папка скрипта.
@@ -423,6 +423,28 @@ if (-not $Validate) {
     Add-Type -AssemblyName System.Drawing
     [System.Windows.Forms.Application]::EnableVisualStyles()
 }
+
+# Трей запускает редактор со скрытой консолью (-WindowStyle Hidden), поэтому
+# сбой запуска GUI иначе не виден никому: ни окна, ни текста ошибки.
+# Пишем editor.log и показываем окно с текстом ошибки.
+$EditorLogFile = Join-Path $env:ProgramData 'AppArbiter\editor.log'
+function Write-EditorLog([string]$Message) {
+    try {
+        $line = '{0} | {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message
+        [System.IO.File]::AppendAllText($EditorLogFile, $line + "`r`n", [System.Text.Encoding]::UTF8)
+    } catch { Write-Verbose "editor.log недоступен: $_" }
+}
+trap {
+    $err = $_.Exception.Message
+    Write-EditorLog ("ОШИБКА запуска: {0} | {1}" -f $err, $_.InvocationInfo.PositionMessage)
+    try {
+        [System.Windows.Forms.MessageBox]::Show(
+            "Редактор конфигурации не запустился:`r`n$err`r`n`r`nЛог: $EditorLogFile",
+            "AppArbiter $AppVersion — редактор", 'OK', 'Error') | Out-Null
+    } catch { Write-Verbose "окно ошибки недоступно: $_" }
+    exit 1
+}
+Write-EditorLog "запуск GUI, версия $AppVersion, каталог $PSScriptRoot"
 
 $script:Catalog = Get-CatalogMap $CatalogPath
 $script:Read = Read-ConfigRaw $ConfigPath
@@ -1122,3 +1144,4 @@ $btnClose.add_Click({ $form.Close() })
 Refresh-Ui
 [void]$form.ShowDialog()
 $form.Dispose()
+Write-EditorLog 'окно редактора закрыто'

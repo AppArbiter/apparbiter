@@ -11,3 +11,10 @@ stats.log
 
 # Рабочие копии агентов
 .worktrees/
+
+# Артефакты сборки (CI собирает их заново при релизе)
+dist/
+dist-macos/
+AppArbiter-*-win.zip
+AppArbiter-*-macos.tar.gz
+*.sha256

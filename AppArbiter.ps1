@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.0
 $ErrorActionPreference = 'SilentlyContinue'
 
-$AppVersion = '1.12.0'
+$AppVersion = '1.12.1'
 
 # Один экземпляр монитора (имя совпадает с проверкой в TrayIcon.ps1)
 $mutex = New-Object System.Threading.Mutex($false, 'Global\AppArbiterMonitor_v1')
@@ -240,7 +240,7 @@ function Get-ServiceStartupType {
 }
 
 $DataFileNames = @('config.json', 'config.json.bak', 'config.json.tmp', 'launchers.json',
-                  'learned-rules.txt', 'pending-decision.json', 'monitor.log', 'stats.log', 'tray.log')
+                  'learned-rules.txt', 'pending-decision.json', 'monitor.log', 'stats.log', 'tray.log', 'editor.log')
 $RuntimeScriptNames = @('AppArbiter.ps1', 'TrayIcon.ps1', 'AppArbiterConfig.ps1', 'clients.catalog.json')
 
 function Test-UsersRule {
@@ -262,12 +262,14 @@ function Get-ScriptWriteDenyRights {
 # Папка — чтение/выполнение и создание файлов; файлы данных наследуют Modify;
 # скрипты защищены явным запретом записи. Вызывается на каждом watchdog-тике,
 # чтобы новые файлы данных не оставались недоступными трею.
+# Папка данных в мониторе называется $LogDir (не $DataDir): необъявленная
+# переменная давала Get-Acl с пустым путём и ERROR на каждом тике.
 function Update-DataFileAcl {
     $changes = @()
     $users = $null
     try { $users = New-Object System.Security.Principal.SecurityIdentifier 'S-1-5-32-545' } catch { return }
     try {
-        $acl = Get-Acl -Path $DataDir
+        $acl = Get-Acl -Path $LogDir
         $dirty = $false
         $hasFolder = $false; $hasFiles = $false; $hasDirs = $false
         foreach ($r in @($acl.Access)) {
@@ -311,11 +313,11 @@ function Update-DataFileAcl {
                 [System.Security.AccessControl.AccessControlType]::Allow)
             $acl.AddAccessRule($rule); $dirty = $true; $changes += 'подпапки: Users чтение/выполнение'
         }
-        if ($dirty) { Set-Acl -Path $DataDir -AclObject $acl }
+        if ($dirty) { Set-Acl -Path $LogDir -AclObject $acl }
     } catch { [ProcessGuard]::Log("ERROR: acl папки данных: $($_.Exception.Message)"); return }
 
     foreach ($n in $RuntimeScriptNames) {
-        $p = Join-Path $DataDir $n
+        $p = Join-Path $LogDir $n
         if (-not (Test-Path -LiteralPath $p)) { continue }
         try {
             $sacl = Get-Acl -Path $p
@@ -336,8 +338,8 @@ function Update-DataFileAcl {
     }
 
     $files = @()
-    foreach ($n in $DataFileNames) { $files += (Join-Path $DataDir $n) }
-    $files += @(Get-ChildItem -Path $DataDir -Filter '*.log' -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+    foreach ($n in $DataFileNames) { $files += (Join-Path $LogDir $n) }
+    $files += @(Get-ChildItem -Path $LogDir -Filter '*.log' -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
     foreach ($f in $files) {
         if (-not (Test-Path -LiteralPath $f)) { continue }
         try {
@@ -546,9 +548,12 @@ public static class ProcessGuard
             bool hadWatcher = (_watcher != null);
             if (_watcher != null)
             {
-                try { _watcher.Stop(); } catch { }
-                try { _watcher.EventArrived -= OnProcessStart; } catch { }
+                // Обработчики снимаем ДО Stop(): иначе штатная остановка приходит
+                // в OnWatcherStopped как авария (CallCanceled) и запускает второе
+                // восстановление, оставляя в памяти лишний вотчер.
                 try { _watcher.Stopped -= OnWatcherStopped; } catch { }
+                try { _watcher.EventArrived -= OnProcessStart; } catch { }
+                try { _watcher.Stop(); } catch { }
                 try { _watcher.Dispose(); } catch { }
                 _watcher = null;
             }

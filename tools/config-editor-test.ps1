@@ -236,6 +236,25 @@ $script:Raw | Add-Member -NotePropertyName clientOverrides -NotePropertyValue ([
 Reset-Override 'ngate'
 Check 'сброс правок каталожной программы' ((Get-Prop $script:Raw 'clientOverrides').PSObject.Properties.Match('ngate').Count -eq 0)
 
+Write-Host '--- регресс 1.12.1: видимость запуска редактора, колонка статистики, тексты экранов ---'
+$traySrc = Get-Content (Join-Path $repo 'TrayIcon.ps1') -Raw
+$setupSrc = Get-Content (Join-Path $repo 'AppArbiterSetup.ps1') -Raw
+Check 'трей: каталог зафиксирован на верхнем уровне' ($traySrc -match '(?m)^\$ScriptDir\s*=\s*\$PSScriptRoot')
+Check 'трей: редактор ищется от $ScriptDir' ($traySrc -match 'Join-Path \$ScriptDir ''AppArbiterConfig\.ps1''')
+Check 'трей: Start-Process с -ErrorAction Stop' ($traySrc -match 'Start-Process powershell -WindowStyle Hidden -ErrorAction Stop')
+Check 'трей: отказ запуска показывается окном' ($traySrc -match 'Не удалось запустить редактор конфигурации')
+Check 'трей: запуск редактора логируется' ($traySrc -match 'editor: запуск')
+Check 'редактор: trap на сбой запуска' ($src -match '(?m)^trap \{')
+Check 'редактор: пишет editor.log' ($src -match 'AppArbiter\\editor\.log')
+Check 'редактор: сбой запуска показывается окном' ($src -match 'Редактор конфигурации не запустился')
+$statFn = [regex]::Match($traySrc, '(?s)function Show-Statistics \{.*?\r?\n\}').Value
+Check 'статистика: MessageBox заменён своим окном' (($statFn.Length -gt 0) -and ($statFn -notmatch 'MessageBox\]::Show'))
+Check 'статистика: моноширинный шрифт' ($statFn -match "Font\('Consolas'")
+Check 'статистика: колонка чисел сохранена' ($statFn -match '\{0,-14\}\{1,8\}')
+Check 'знакомство: Watch в карточке сторожа' ($setupSrc -match '1\. Watch — сторож процессов')
+Check 'знакомство: Gate в карточке проверки страны' ($setupSrc -match '2\. Gate — проверка страны')
+Check 'шаг ярлыков: примечание про панель задач убрано' ($setupSrc -notmatch 'LauncherTaskbarNote')
+
 Write-Host ''
 Write-Host ("итог: {0}/{1}" -f $script:pass, ($script:pass + $script:fail))
 if ($script:fail) { exit 1 }

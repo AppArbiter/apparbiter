@@ -4,7 +4,7 @@ $ErrorActionPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
-$AppVersion      = '1.12.0'
+$AppVersion      = '1.12.1'
 $AppName         = 'AppArbiter'
 $AppTitle        = "$AppName $AppVersion"
 $MonitorTaskName = 'AppArbiterMonitor'
@@ -16,6 +16,9 @@ $LearnedPath     = Join-Path $LogDir 'learned-rules.txt'
 $PendingPath     = Join-Path $LogDir 'pending-decision.json'
 $TrayLogFile     = Join-Path $LogDir 'tray.log'
 $CheckIntervalMs = 2000
+# Каталог скрипта фиксируем сразу: в обработчиках событий $PSScriptRoot
+# может оказаться пустым, и Join-Path молча прервёт обработчик.
+$ScriptDir       = $PSScriptRoot
 $MonitorMutex    = 'Global\AppArbiterMonitor_v1'
 
 $mutex = New-Object System.Threading.Mutex($false, 'Global\AppArbiterTray_v1')
@@ -137,7 +140,7 @@ function Resolve-PendingDecision {
 # Имена процессов активных клиентов (каталог + config.activeClients).
 function Get-ActiveProcessNames {
     $names = @()
-    $catPath = Join-Path $PSScriptRoot 'clients.catalog.json'
+    $catPath = Join-Path $ScriptDir 'clients.catalog.json'
     $catalog = $null
     if (Test-Path $catPath) {
         try { $catalog = (Get-Content $catPath -Raw -Encoding UTF8 | ConvertFrom-Json).clients } catch { $catalog = $null }
@@ -254,8 +257,41 @@ function Show-Statistics {
     }
     $lines += "Файл: $StatsFile"
     $text = $lines -join "`r`n"
-    [System.Windows.Forms.MessageBox]::Show($text, "$AppTitle — Статистика",
-        'OK', 'Information') | Out-Null
+
+    # MessageBox рисует пропорциональный шрифт: выравнивание пробелами ({0,-14}{1,8})
+    # в нём не даёт колонки. Моноширинный шрифт в своём окне даёт ровный столбик.
+    $dlg = New-Object System.Windows.Forms.Form
+    $dlg.Text = "$AppTitle — Статистика"
+    $dlg.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedDialog
+    $dlg.MaximizeBox = $false
+    $dlg.MinimizeBox = $false
+    $dlg.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
+    $dlg.TopMost = $true
+    $dlg.ShowInTaskbar = $false
+
+    $lbl = New-Object System.Windows.Forms.Label
+    $lbl.AutoSize = $true
+    try { $lbl.Font = New-Object System.Drawing.Font('Consolas', 10.0) }
+    catch { $lbl.Font = New-Object System.Drawing.Font('Courier New', 10.0) }
+    $lbl.Location = New-Object System.Drawing.Point(14, 14)
+    $lbl.Text = $text
+    $dlg.Controls.Add($lbl)
+
+    $ok = New-Object System.Windows.Forms.Button
+    $ok.Text = 'OK'
+    $ok.Size = New-Object System.Drawing.Size(84, 28)
+    $ok.DialogResult = [System.Windows.Forms.DialogResult]::OK
+    $dlg.Controls.Add($ok)
+    $dlg.AcceptButton = $ok
+
+    $sz = $lbl.PreferredSize
+    $w = [Math]::Max($sz.Width + 28, 340)
+    $h = $sz.Height + 72
+    $dlg.ClientSize = New-Object System.Drawing.Size($w, $h)
+    $ok.Location = New-Object System.Drawing.Point(($w - 98), ($h - 42))
+
+    [void]$dlg.ShowDialog()
+    $dlg.Dispose()
 }
 
 function Clear-Statistics {
@@ -402,18 +438,25 @@ $menuSettings.add_DropDownOpening({
     # Редактор конфигурации — отдельный процесс: сбой формы не трогает трей.
     $itemEditor = New-Object System.Windows.Forms.ToolStripMenuItem 'Редактор конфигурации…'
     $itemEditor.add_Click({
-        $editor = Join-Path $PSScriptRoot 'AppArbiterConfig.ps1'
-        if (-not (Test-Path $editor)) {
+        $editor = Join-Path $ScriptDir 'AppArbiterConfig.ps1'
+        Write-TrayLog "editor: запуск $editor"
+        if (-not (Test-Path -LiteralPath $editor)) {
+            Write-TrayLog "editor: файл не найден — $editor"
             [System.Windows.Forms.MessageBox]::Show(
                 'Файл AppArbiterConfig.ps1 не найден рядом с треем. Запустите установщик в режиме Update.',
                 $AppTitle) | Out-Null
             return
         }
+        # -ErrorAction Stop обязателен: в трее $ErrorActionPreference = 'SilentlyContinue',
+        # иначе отказ Start-Process не дойдёт до catch и клик выглядит «пустым».
         try {
-            Start-Process powershell -WindowStyle Hidden `
+            Start-Process powershell -WindowStyle Hidden -ErrorAction Stop `
                 -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$editor`""
         } catch {
             Write-TrayLog "editor: не удалось запустить ($($_.Exception.Message))"
+            [System.Windows.Forms.MessageBox]::Show(
+                "Не удалось запустить редактор конфигурации:`r`n$($_.Exception.Message)`r`n`r`nЛог: $TrayLogFile",
+                $AppTitle, 'OK', 'Error') | Out-Null
         }
     })
     $menuSettings.DropDownItems.Add($itemEditor) | Out-Null

@@ -167,6 +167,20 @@ Check 'Disabled -> Отключена' ((Get-StartTypeRu 'Disabled') -ceq 'От�
 Check 'неизвестный тип как есть' ((Get-StartTypeRu 'Unknown') -ceq 'Unknown')
 Check 'Get-SelectionValue: отсутствующий ключ' ($null -eq (Get-SelectionValue @{ active = @() } 'serviceManual'))
 
+Write-Host '--- регресс 1.12.1: ACL по фактическому пути, штатная остановка вотчера ---'
+$monSrc = Get-Content (Join-Path $repo 'AppArbiter.ps1') -Raw
+$aclFn = (Get-FunctionText 'AppArbiter.ps1' @('Update-DataFileAcl'))[0]
+Check 'ACL: путь папки данных — $LogDir' ($aclFn -match 'Get-Acl -Path \$LogDir')
+Check 'ACL: нет обращения к несуществующей $DataDir' ($aclFn -notmatch '\$DataDir')
+Check 'ACL: editor.log в списке файлов данных' ($monSrc -match "'tray\.log', 'editor\.log'\)")
+# RestartWatcher — метод C# внутри Add-Type, а не функция PowerShell
+$iRw = $monSrc.IndexOf('public static void RestartWatcher')
+$iNext = $monSrc.IndexOf('public static ', $iRw + 20)
+$rwFn = $monSrc.Substring($iRw, $iNext - $iRw)
+$iUnhook = $rwFn.IndexOf('_watcher.Stopped -= OnWatcherStopped')
+$iStop = $rwFn.IndexOf('_watcher.Stop()')
+Check 'вотчер: Stopped отключается до Stop()' (($iUnhook -ge 0) -and ($iStop -ge 0) -and ($iUnhook -lt $iStop))
+
 Remove-Item $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host ''
 Write-Host ("Итого: {0} ok, {1} FAIL" -f $script:pass, $script:fail)
