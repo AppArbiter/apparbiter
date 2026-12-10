@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.0
 $ErrorActionPreference = 'SilentlyContinue'
 
-$AppVersion = '1.12.7'
+$AppVersion = '1.13.0'
 
 # Один экземпляр монитора (имя совпадает с проверкой в TrayIcon.ps1)
 $mutex = New-Object System.Threading.Mutex($false, 'Global\AppArbiterMonitor_v1')
@@ -138,10 +138,17 @@ function Resolve-AppConfig {
         if (-not $byId.ContainsKey($id)) { $result.Logs += "config: неизвестный клиент '$id' пропущен"; continue }
         $c = $byId[$id]
         $match = $c.match; $service = $c.service; $label = $c.label
+        # служб у программы может быть несколько: catalogue service + services, override заменяет список
+        $services = @()
+        if ($c.PSObject.Properties.Match('services').Count -gt 0 -and $c.services) { $services = @($c.services) }
+        elseif ($service) { $services = @([string]$service) }
         if ($overrides -and $overrides.PSObject.Properties.Match($id).Count -gt 0) {
             $o = $overrides.$id
             if ($o.PSObject.Properties.Match('match').Count -gt 0 -and $o.match) { $match = $o.match }
-            if ($o.PSObject.Properties.Match('service').Count -gt 0) { $service = $o.service }
+            if ($o.PSObject.Properties.Match('services').Count -gt 0) { $services = @($o.services) }
+            elseif ($o.PSObject.Properties.Match('service').Count -gt 0) {
+                if ($o.service) { $services = @([string]$o.service) } else { $services = @() }
+            }
             if ($o.PSObject.Properties.Match('label').Count -gt 0 -and $o.label) { $label = $o.label }
         }
         # политика типа запуска службы: none — не трогать без явного согласия установщика
@@ -176,7 +183,11 @@ function Resolve-AppConfig {
                 $matcherSpecs += ($id + "`t" + 'personal' + "`t" + $nm + "`t" + $pc + "`t" + $pn + "`t" + $cc)
             }
         }
-        if ($service -and $guiName) { $serviceApps += $guiName; $serviceNames += $service; $servicePolicies += $svcPolicy }
+        foreach ($svc in @($services)) {
+            if (-not $svc) { continue }
+            if (-not $guiName) { continue }
+            $serviceApps += $guiName; $serviceNames += [string]$svc; $servicePolicies += $svcPolicy
+        }
     }
 
     # обученные правила
@@ -966,6 +977,7 @@ public static class ServiceManager
                 }
                 if ((DateTime.Now - rule.LastChangeTime).TotalSeconds < _graceSec) continue;
                 if (IsProcessRunning(rule.AppName)) continue;
+                if (AnyOwnerRunning(rule.ServiceName, rule.AppName)) continue;
                 try
                 {
                     using (var sc = new ServiceController(rule.ServiceName))
@@ -995,6 +1007,19 @@ public static class ServiceManager
     {
         try { return Process.GetProcessesByName(name).Length > 0; }
         catch { return false; }
+    }
+
+    // Служба может принадлежать нескольким программам: пока жива хоть одна другая,
+    // гасить службу нельзя (общий OpenVPNService у двух клиентов).
+    private static bool AnyOwnerRunning(string serviceName, string exceptApp)
+    {
+        foreach (var r in _rules)
+        {
+            if (!string.Equals(r.ServiceName, serviceName, StringComparison.OrdinalIgnoreCase)) continue;
+            if (string.Equals(r.AppName, exceptApp, StringComparison.OrdinalIgnoreCase)) continue;
+            if (IsProcessRunning(r.AppName)) return true;
+        }
+        return false;
     }
 
     private static void PollLoop()
@@ -1046,8 +1071,15 @@ public static class ServiceManager
                                     continue;
                                 }
                             }
-                            ControlService(rule.ServiceName, false);
-                            _idleCheckRequested = true;
+                            if (AnyOwnerRunning(rule.ServiceName, rule.AppName))
+                            {
+                                ProcessGuard.Log("service: " + rule.ServiceName + " kept by another owner, not stopping");
+                            }
+                            else
+                            {
+                                ControlService(rule.ServiceName, false);
+                                _idleCheckRequested = true;
+                            }
                         }
                     }
                 }

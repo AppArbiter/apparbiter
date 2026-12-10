@@ -28,7 +28,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppTitle = 'AppArbiter — редактор конфигурации'
-$AppVersion = '1.12.7'
+$AppVersion = '1.13.0'
 $MonitorTaskName = 'AppArbiterMonitor'
 
 # %ProgramData% есть только на Windows; вне Windows (проверки в ВМ) — папка скрипта.
@@ -98,11 +98,15 @@ function Get-EffectiveClients($Raw, $Catalog) {
         $lbl = Get-Prop $c 'label'; if (-not $lbl) { $lbl = $id }
         $byId[$id] = @{
             Id = $id; Label = [string]$lbl; Group = 'personal'; Service = ''
-            Matchers = @(); Source = 'catalog'
+            Services = @(); Matchers = @(); Source = 'catalog'
         }
         $dg = Get-Prop $c 'defaultGroup'
         if ($dg -eq 'work') { $byId[$id].Group = 'work' }
-        $svc = Get-Prop $c 'service'; if ($svc) { $byId[$id].Service = [string]$svc }
+        $svc = Get-Prop $c 'service'
+        $svcs = @(Get-List $c 'services')
+        if (-not $svcs -and $svc) { $svcs = @([string]$svc) }
+        if ($svcs) { $byId[$id].Services = @($svcs | ForEach-Object { [string]$_ } | Where-Object { $_.Trim() } | Select-Object -Unique) }
+        if ($svc) { $byId[$id].Service = [string]$svc }
         $m = Get-Prop $c 'match'; if ($m) { $byId[$id].Matchers = @($m) }
     }
 
@@ -118,9 +122,11 @@ function Get-EffectiveClients($Raw, $Catalog) {
         if ((Get-Prop $cc 'group') -eq 'work') { $grp = 'work' }
         $lbl = Get-Prop $cc 'label'; if (-not $lbl) { $lbl = $cid }
         $svc = Get-Prop $cc 'service'; if (-not $svc) { $svc = '' }
+        $csvcs = @(Get-List $cc 'services' | ForEach-Object { [string]$_ } | Where-Object { $_.Trim() } | Select-Object -Unique)
+        if (-not $csvcs -and $svc) { $csvcs = @([string]$svc) }
         $byId[$cid] = @{
             Id = $cid; Label = [string]$lbl; Group = $grp; Service = [string]$svc
-            Matchers = $cm; Source = 'custom'
+            Services = @($csvcs); Matchers = $cm; Source = 'custom'
         }
     }
 
@@ -144,9 +150,12 @@ function Get-EffectiveClients($Raw, $Catalog) {
             if ($o) {
                 $om = Get-Prop $o 'match'
                 if ($om) { $e.Matchers = @($om); $e.Source = 'override' }
-                if ($o.PSObject.Properties.Match('service').Count -gt 0) {
+                if ($o.PSObject.Properties.Match('services').Count -gt 0) {
+                    $e.Services = @(Get-List $o 'services' | ForEach-Object { [string]$_ } | Where-Object { $_.Trim() } | Select-Object -Unique)
+                    $e.Source = 'override'
+                } elseif ($o.PSObject.Properties.Match('service').Count -gt 0) {
                     $os = Get-Prop $o 'service'
-                    if ($os) { $e.Service = [string]$os } else { $e.Service = '' }
+                    if ($os) { $e.Service = [string]$os; $e.Services = @([string]$os) } else { $e.Service = ''; $e.Services = @() }
                     $e.Source = 'override'
                 }
                 $ol = Get-Prop $o 'label'
@@ -164,6 +173,7 @@ function Get-EffectiveClients($Raw, $Catalog) {
             Label    = $e.Label
             Group    = $e.Group
             Service  = $e.Service
+            Services = @($e.Services)
             Names    = $names
             Matchers = $e.Matchers
             Source   = $e.Source
@@ -183,6 +193,10 @@ function Test-ConfigIssues($Raw, $Catalog, [string]$ParseError) {
     if ($ParseError) {
         $issues += @{ Level = 'error'; Text = "config.json не разбирается как JSON: $ParseError" }
         return $issues
+    }
+    $sv = Get-Prop $Raw 'schemaVersion'
+    if ($null -ne $sv -and [string]$sv -ne '2') {
+        $issues += @{ Level = 'warn'; Text = "config.json: schemaVersion $sv — формат будет перезаписан как 2 при сохранении." }
     }
     if ($null -eq $Raw) {
         $issues += @{ Level = 'warn'; Text = 'config.json пуст или отсутствует — монитор использует состав по умолчанию.' }
@@ -252,8 +266,20 @@ function Test-ConfigIssues($Raw, $Catalog, [string]$ParseError) {
 
     # имена служб: они не могут быть членами групп
     $serviceNames = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
-    foreach ($id in $Catalog.Keys) { $s = Get-Prop $Catalog[$id] 'service'; if ($s) { [void]$serviceNames.Add([string]$s) } }
-    foreach ($cc in Get-List $Raw 'customClients') { $s = Get-Prop $cc 'service'; if ($s) { [void]$serviceNames.Add([string]$s) } }
+    foreach ($id in $Catalog.Keys) {
+        $s = Get-Prop $Catalog[$id] 'service'; if ($s) { [void]$serviceNames.Add([string]$s) }
+        foreach ($s2 in Get-List $Catalog[$id] 'services') { if ($s2) { [void]$serviceNames.Add([string]$s2) } }
+    }
+    foreach ($cc in Get-List $Raw 'customClients') {
+        $s = Get-Prop $cc 'service'; if ($s) { [void]$serviceNames.Add([string]$s) }
+        foreach ($s2 in Get-List $cc 'services') { if ($s2) { [void]$serviceNames.Add([string]$s2) } }
+    }
+    $ovAll = Get-Prop $Raw 'clientOverrides'
+    if ($ovAll) {
+        foreach ($n in $ovAll.PSObject.Properties.Name) {
+            foreach ($s2 in Get-List $ovAll.$n 'services') { if ($s2) { [void]$serviceNames.Add([string]$s2) } }
+        }
+    }
 
     # groups
     $seen = @{}
@@ -490,7 +516,11 @@ function Remove-EmptyIds {
 
 $script:Read = Read-ConfigRaw $ConfigPath
 $script:CleanedIds = $false
-if ($script:Read.Ok) { $script:CleanedIds = Remove-EmptyIds }
+if ($script:Read.Ok) {
+    $script:CleanedIds = Remove-EmptyIds
+    # формат 2: старые конфиги (schemaVersion 1) просто перезаписываются при сохранении
+    Set-RawProp 'schemaVersion' 2
+}
 Write-EditorLog ("конфиг прочитан: Ok={0}; пустые id вычищены={1}" -f $script:Read.Ok, $script:CleanedIds)
 if (-not $script:Read.Ok) {
     [System.Windows.Forms.MessageBox]::Show(
@@ -781,6 +811,135 @@ function Remove-CustomClient([string]$Id) {
     Set-ClientActive $Id $false
 }
 
+# ---------- программы: проверка конфликтов и запись ----------
+
+# Чистая проверка перед добавлением/изменением программы (покрыта харнессом).
+# Возвращает @{ Errors = @(); Warnings = @() }.
+function Test-ProgramConflict([string]$Label, [string[]]$Processes, [string]$Group, [string]$ExcludeId, $Effective) {
+    $errors = @(); $warnings = @()
+    $lbl = ([string]$Label).Trim()
+    if (-not $lbl) { $errors += 'Название не заполнено.' }
+    $procs = @($Processes | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ } | Select-Object -Unique)
+    if (@($procs).Count -eq 0) { $errors += 'Не указан ни один процесс.' }
+    $lblKey = $lbl.ToLowerInvariant()
+    $grpRu = 'личном'
+    if ($Group -eq 'work') { $grpRu = 'рабочем' }
+    foreach ($c in @($Effective)) {
+        if ($ExcludeId -and [string]$c.Id -eq $ExcludeId) { continue }
+        if ($lblKey -and ([string]$c.Label).ToLowerInvariant() -eq $lblKey) {
+            if ($c.Group -eq $Group) {
+                $errors += "Программа «$($c.Label)» уже есть в $grpRu списке."
+            } else {
+                $errors += "Программа «$($c.Label)» уже есть в другом списке. Перенесите её кнопкой «Перенести в другую группу», а не создавайте вторую."
+            }
+        }
+        $common = @($procs | Where-Object { @($c.Names) -contains $_ })
+        if (@($common).Count -gt 0) {
+            $allSame = (@($common).Count -eq @($procs).Count) -and (@($c.Names).Count -eq @($common).Count)
+            if ($allSame) {
+                $errors += "Те же процессы уже наблюдает «$($c.Label)»."
+            } elseif ($c.Group -ne $Group) {
+                $errors += "Процессы $($common -join ', ') уже указаны в другой группе («$($c.Label)»): при работающей рабочей программе монитор погасит их."
+            } else {
+                $warnings += "Процессы $($common -join ', ') уже есть у «$($c.Label)» в этой же группе — закрываться будут вместе."
+            }
+        }
+    }
+    return @{ Errors = @($errors); Warnings = @($warnings) }
+}
+
+# activeClients больше не редактируется руками: это объединение групп.
+function Sync-ActiveClients {
+    $work = @(); $personal = @()
+    foreach ($g in Get-List $script:Raw 'groups') {
+        if (-not $g) { continue }
+        $gid = [string](Get-Prop $g 'id')
+        $mem = @(Get-List $g 'members' | ForEach-Object { [string]$_ } | Where-Object { $_.Trim() } | Select-Object -Unique)
+        if ($gid -eq 'work') { $work = $mem } else { $personal = $mem }
+    }
+    Set-RawProp 'groups' @(
+        [pscustomobject]@{ id = 'work'; members = @($work) },
+        [pscustomobject]@{ id = 'personal'; members = @($personal) }
+    )
+    Set-RawProp 'activeClients' @(@($work) + @($personal) | Where-Object { $_ } | Select-Object -Unique)
+}
+
+# Запись программы: каталожной — в clientOverrides, своей — в customClients.
+function Set-Program([string]$Id, [string]$Label, [string[]]$Processes, [string[]]$Services, [string]$Group) {
+    if (-not $Id) { $Id = 'custom-' + ([guid]::NewGuid().ToString('N').Substring(0, 8)) }
+    $match = @()
+    foreach ($p in @($Processes | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ } | Select-Object -Unique)) {
+        $match += [pscustomobject]@{ name = [string]$p }
+    }
+    $svcs = @($Services | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ } | Select-Object -Unique)
+    if ($script:Catalog.ContainsKey($Id)) {
+        $ov = Get-Prop $script:Raw 'clientOverrides'
+        if (-not $ov) { $ov = [pscustomobject]@{}; Set-RawProp 'clientOverrides' $ov }
+        $cur = Get-Prop $ov $Id
+        if (-not $cur) { $cur = [pscustomobject]@{}; $ov | Add-Member -NotePropertyName $Id -NotePropertyValue $cur -Force }
+        $cur | Add-Member -NotePropertyName label -NotePropertyValue $Label -Force
+        $cur | Add-Member -NotePropertyName match -NotePropertyValue $match -Force
+        $cur | Add-Member -NotePropertyName services -NotePropertyValue $svcs -Force
+        if ($cur.PSObject.Properties.Match('serviceStartup').Count -eq 0) {
+            $cur | Add-Member -NotePropertyName serviceStartup -NotePropertyValue 'manual' -Force
+        }
+        Set-RawProp 'clientOverrides' $ov
+    } else {
+        $list = @()
+        foreach ($cc in Get-List $script:Raw 'customClients') {
+            if ($cc -and [string](Get-Prop $cc 'id') -ne $Id) { $list += $cc }
+        }
+        $list += [pscustomobject]@{ id = $Id; label = $Label; group = $Group; match = $match; services = $svcs }
+        Set-RawProp 'customClients' @($list)
+    }
+    Set-ClientGroup $Id $Group
+    Sync-ActiveClients
+    return $Id
+}
+
+# Убрать программу из списка: из групп, activeClients и customClients.
+function Remove-Program([string]$Id) {
+    $work = @(); $personal = @()
+    foreach ($g in Get-List $script:Raw 'groups') {
+        if (-not $g) { continue }
+        $gid = [string](Get-Prop $g 'id')
+        foreach ($m in Get-List $g 'members') {
+            $ms = [string]$m
+            if (-not $ms -or $ms -eq $Id) { continue }
+            if ($gid -eq 'work') { $work += $ms } else { $personal += $ms }
+        }
+    }
+    Set-RawProp 'groups' @(
+        [pscustomobject]@{ id = 'work'; members = @($work) },
+        [pscustomobject]@{ id = 'personal'; members = @($personal) }
+    )
+    Set-RawProp 'customClients' @(Get-List $script:Raw 'customClients' | Where-Object { $_ -and [string](Get-Prop $_ 'id') -ne $Id })
+    $ov = Get-Prop $script:Raw 'clientOverrides'
+    if ($ov -and $ov.PSObject.Properties.Match($Id).Count -gt 0) {
+        $ov.PSObject.Properties.Remove($Id)
+        Set-RawProp 'clientOverrides' $ov
+    }
+    Sync-ActiveClients
+}
+
+function Get-ClientPolicy([string]$Id) {
+    $ov = Get-Prop $script:Raw 'clientOverrides'
+    if (-not $ov) { return '' }
+    $o = Get-Prop $ov $Id
+    if (-not $o) { return '' }
+    $v = Get-Prop $o 'serviceStartup'
+    if (-not $v) { return '' }
+    return ([string]$v).ToLowerInvariant()
+}
+
+function Get-ServicePolicyRu([string]$Policy) {
+    switch ($Policy) {
+        'manual' { return 'Вручную' }
+        'auto'   { return 'Автоматически' }
+        default  { return 'не трогать' }
+    }
+}
+
 function Reset-Override([string]$Id) {
     $ov = Get-Prop $script:Raw 'clientOverrides'
     if ($ov -and $ov.PSObject.Properties.Match($Id).Count -gt 0) {
@@ -799,261 +958,479 @@ $form.MinimumSize = New-Object System.Drawing.Size 820, 560
 
 $tabs = New-Object System.Windows.Forms.TabControl
 $tabs.Location = New-Object System.Drawing.Point 10, 10
-$tabs.Size = New-Object System.Drawing.Size 880, 520
+$tabs.Size = New-Object System.Drawing.Size 880, 470
 $tabs.Anchor = 'Top,Left,Right,Bottom'
 $form.Controls.Add($tabs)
 
-$tabApps = New-Object System.Windows.Forms.TabPage 'Программы'
-$tabGroups = New-Object System.Windows.Forms.TabPage 'Группы'
+$tabPersonal = New-Object System.Windows.Forms.TabPage 'Личное ПО'
+$tabWork     = New-Object System.Windows.Forms.TabPage 'Рабочее ПО'
 $tabServices = New-Object System.Windows.Forms.TabPage 'Службы'
-[void]$tabs.TabPages.Add($tabApps)
-[void]$tabs.TabPages.Add($tabGroups)
+[void]$tabs.TabPages.Add($tabPersonal)
+[void]$tabs.TabPages.Add($tabWork)
 [void]$tabs.TabPages.Add($tabServices)
 
-# --- вкладка «Программы» ---
-$lvApps = New-Object System.Windows.Forms.ListView
-$lvApps.View = 'Details'
-$lvApps.CheckBoxes = $true
-$lvApps.FullRowSelect = $true
-$lvApps.HideSelection = $false
-$lvApps.Location = New-Object System.Drawing.Point 10, 34
-$lvApps.Size = New-Object System.Drawing.Size 852, 400
-$lvApps.Anchor = 'Top,Left,Right,Bottom'
-foreach ($h in @('Программа', 'Код', 'Группа', 'Процессы', 'Служба', 'Источник')) {
-    [void]$lvApps.Columns.Add($h, 140)
+function New-ProgramList {
+    $lv = New-Object System.Windows.Forms.ListView
+    $lv.Location = New-Object System.Drawing.Point 8, 8
+    $lv.Size = New-Object System.Drawing.Size 852, 400
+    $lv.View = 'Details'
+    $lv.FullRowSelect = $true
+    $lv.MultiSelect = $false
+    $lv.HideSelection = $false
+    [void]$lv.Columns.Add('Программа', 230)
+    [void]$lv.Columns.Add('Процессы', 340)
+    [void]$lv.Columns.Add('Службы', 250)
+    return $lv
 }
-$lvApps.Columns[0].Width = 190
-$lvApps.Columns[3].Width = 220
-$tabApps.Controls.Add($lvApps)
 
-$lblApps = New-Object System.Windows.Forms.Label
-$lblApps.Text = 'Галочка — наблюдать за программой. Каталог только для чтения: правки каталожных программ сохраняются отдельно.'
-$lblApps.Location = New-Object System.Drawing.Point 10, 8
-$lblApps.Size = New-Object System.Drawing.Size 852, 22
-$tabApps.Controls.Add($lblApps)
+$lvPersonal = New-ProgramList
+$lvWork     = New-ProgramList
+$tabPersonal.Controls.Add($lvPersonal)
+$tabWork.Controls.Add($lvWork)
 
-$btnAdd = New-Object System.Windows.Forms.Button
-$btnAdd.Text = 'Добавить свою…'
-$btnAdd.Location = New-Object System.Drawing.Point 10, 444
-$btnAdd.Size = New-Object System.Drawing.Size 130, 30
-$btnAdd.Anchor = 'Left,Bottom'
-$tabApps.Controls.Add($btnAdd)
+function New-ProgramButton([string]$Text, [int]$X, $Page, [int]$W = 158) {
+    $b = New-Object System.Windows.Forms.Button
+    $b.Text = $Text
+    $b.Location = New-Object System.Drawing.Point $X, 416
+    $b.Size = New-Object System.Drawing.Size $W, 30
+    $Page.Controls.Add($b)
+    return $b
+}
 
-$btnEdit = New-Object System.Windows.Forms.Button
-$btnEdit.Text = 'Изменить…'
-$btnEdit.Location = New-Object System.Drawing.Point 148, 444
-$btnEdit.Size = New-Object System.Drawing.Size 110, 30
-$btnEdit.Anchor = 'Left,Bottom'
-$tabApps.Controls.Add($btnEdit)
+$btnAddPersonal  = New-ProgramButton 'Добавить программу' 8   $tabPersonal
+$btnCatPersonal  = New-ProgramButton 'Из каталога…'       174 $tabPersonal
+$btnEditPersonal = New-ProgramButton 'Изменить…'          340 $tabPersonal
+$btnDelPersonal  = New-ProgramButton 'Убрать'             506 $tabPersonal
+$btnMovePersonal = New-ProgramButton '→ В рабочее'        672 $tabPersonal
 
-$btnDelete = New-Object System.Windows.Forms.Button
-$btnDelete.Text = 'Удалить свою'
-$btnDelete.Location = New-Object System.Drawing.Point 266, 444
-$btnDelete.Size = New-Object System.Drawing.Size 120, 30
-$btnDelete.Anchor = 'Left,Bottom'
-$tabApps.Controls.Add($btnDelete)
-
-$btnReset = New-Object System.Windows.Forms.Button
-$btnReset.Text = 'Вернуть каталожные'
-$btnReset.Location = New-Object System.Drawing.Point 394, 444
-$btnReset.Size = New-Object System.Drawing.Size 160, 30
-$btnReset.Anchor = 'Left,Bottom'
-$tabApps.Controls.Add($btnReset)
-
-# --- вкладка «Группы» ---
-$lblGroups = New-Object System.Windows.Forms.Label
-$lblGroups.Text = 'Рабочая и личная группы конфликтуют между собой. Программа может быть только в одной группе и только среди наблюдаемых.'
-$lblGroups.Location = New-Object System.Drawing.Point 10, 8
-$lblGroups.Size = New-Object System.Drawing.Size 852, 34
-$tabGroups.Controls.Add($lblGroups)
-
-$lblWork = New-Object System.Windows.Forms.Label
-$lblWork.Text = 'Рабочая группа'
-$lblWork.Location = New-Object System.Drawing.Point 10, 46
-$lblWork.AutoSize = $true
-$tabGroups.Controls.Add($lblWork)
-
-$clbWork = New-Object System.Windows.Forms.CheckedListBox
-$clbWork.Location = New-Object System.Drawing.Point 10, 66
-$clbWork.Size = New-Object System.Drawing.Size 410, 380
-$clbWork.CheckOnClick = $true
-$clbWork.Anchor = 'Top,Left,Bottom'
-$tabGroups.Controls.Add($clbWork)
-
-$lblPersonal = New-Object System.Windows.Forms.Label
-$lblPersonal.Text = 'Личная группа'
-$lblPersonal.Location = New-Object System.Drawing.Point 452, 46
-$lblPersonal.AutoSize = $true
-$tabGroups.Controls.Add($lblPersonal)
-
-$clbPersonal = New-Object System.Windows.Forms.CheckedListBox
-$clbPersonal.Location = New-Object System.Drawing.Point 452, 66
-$clbPersonal.Size = New-Object System.Drawing.Size 410, 380
-$clbPersonal.CheckOnClick = $true
-$clbPersonal.Anchor = 'Top,Right,Bottom'
-$tabGroups.Controls.Add($clbPersonal)
+$btnAddWork  = New-ProgramButton 'Добавить программу' 8   $tabWork
+$btnCatWork  = New-ProgramButton 'Из каталога…'       174 $tabWork
+$btnEditWork = New-ProgramButton 'Изменить…'          340 $tabWork
+$btnDelWork  = New-ProgramButton 'Убрать'             506 $tabWork
+$btnMoveWork = New-ProgramButton '→ В личное'         672 $tabWork
 
 # --- вкладка «Службы» ---
 $lblServices = New-Object System.Windows.Forms.Label
-$lblServices.Text = 'Службы останавливает и запускает ServiceManager. Здесь задаётся, какая служба относится к программе. В группы службы не входят.'
-$lblServices.Location = New-Object System.Drawing.Point 10, 8
-$lblServices.Size = New-Object System.Drawing.Size 852, 34
+$lblServices.Text = 'Службы программ. Режим «Вручную» применяется ко всем службам выбранной программы.'
+$lblServices.Location = New-Object System.Drawing.Point 8, 8
+$lblServices.Size = New-Object System.Drawing.Size 852, 20
 $tabServices.Controls.Add($lblServices)
 
 $lvServices = New-Object System.Windows.Forms.ListView
+$lvServices.Location = New-Object System.Drawing.Point 8, 32
+$lvServices.Size = New-Object System.Drawing.Size 852, 330
 $lvServices.View = 'Details'
 $lvServices.FullRowSelect = $true
-$lvServices.HideSelection = $false
-$lvServices.Location = New-Object System.Drawing.Point 10, 46
-$lvServices.Size = New-Object System.Drawing.Size 852, 330
-$lvServices.Anchor = 'Top,Left,Right,Bottom'
-[void]$lvServices.Columns.Add('Программа', 220)
-[void]$lvServices.Columns.Add('Код', 140)
-[void]$lvServices.Columns.Add('Служба', 240)
-[void]$lvServices.Columns.Add('Наблюдается', 120)
+$lvServices.MultiSelect = $false
+[void]$lvServices.Columns.Add('Программа', 250)
+[void]$lvServices.Columns.Add('Служба', 300)
+[void]$lvServices.Columns.Add('Режим', 140)
+[void]$lvServices.Columns.Add('Наблюдается', 110)
 $tabServices.Controls.Add($lvServices)
 
+$btnSvcManual = New-Object System.Windows.Forms.Button
+$btnSvcManual.Text = 'Вручную'
+$btnSvcManual.Location = New-Object System.Drawing.Point 8, 372
+$btnSvcManual.Size = New-Object System.Drawing.Size 150, 30
+$tabServices.Controls.Add($btnSvcManual)
+
+$btnSvcNone = New-Object System.Windows.Forms.Button
+$btnSvcNone.Text = 'Не менять'
+$btnSvcNone.Location = New-Object System.Drawing.Point 166, 372
+$btnSvcNone.Size = New-Object System.Drawing.Size 150, 30
+$tabServices.Controls.Add($btnSvcNone)
+
 $lblGrace = New-Object System.Windows.Forms.Label
-$lblGrace.Text = 'Пауза после старта монитора, сек (0..600):'
-$lblGrace.Location = New-Object System.Drawing.Point 10, 392
-$lblGrace.AutoSize = $true
-$lblGrace.Anchor = 'Left,Bottom'
+$lblGrace.Text = 'Задержка перед остановкой службы, с:'
+$lblGrace.Location = New-Object System.Drawing.Point 8, 418
+$lblGrace.Size = New-Object System.Drawing.Size 240, 20
 $tabServices.Controls.Add($lblGrace)
 
 $numGrace = New-Object System.Windows.Forms.NumericUpDown
+$numGrace.Location = New-Object System.Drawing.Point 250, 416
+$numGrace.Size = New-Object System.Drawing.Size 70, 24
 $numGrace.Minimum = 0; $numGrace.Maximum = 600
-$numGrace.Location = New-Object System.Drawing.Point 280, 389
-$numGrace.Size = New-Object System.Drawing.Size 80, 24
-$numGrace.Anchor = 'Left,Bottom'
 $tabServices.Controls.Add($numGrace)
 
 $lblSvcCheck = New-Object System.Windows.Forms.Label
-$lblSvcCheck.Text = 'Сверка служб, сек (0 — только при старте):'
-$lblSvcCheck.Location = New-Object System.Drawing.Point 400, 392
-$lblSvcCheck.AutoSize = $true
-$lblSvcCheck.Anchor = 'Left,Bottom'
+$lblSvcCheck.Text = 'Проверка режима служб, с (0 — только при старте):'
+$lblSvcCheck.Location = New-Object System.Drawing.Point 340, 418
+$lblSvcCheck.Size = New-Object System.Drawing.Size 300, 20
 $tabServices.Controls.Add($lblSvcCheck)
 
 $numSvcCheck = New-Object System.Windows.Forms.NumericUpDown
+$numSvcCheck.Location = New-Object System.Drawing.Point 640, 416
+$numSvcCheck.Size = New-Object System.Drawing.Size 70, 24
 $numSvcCheck.Minimum = 0; $numSvcCheck.Maximum = 600
-$numSvcCheck.Location = New-Object System.Drawing.Point 680, 389
-$numSvcCheck.Size = New-Object System.Drawing.Size 80, 24
-$numSvcCheck.Anchor = 'Left,Bottom'
 $tabServices.Controls.Add($numSvcCheck)
-
-$btnSvcEdit = New-Object System.Windows.Forms.Button
-$btnSvcEdit.Text = 'Изменить службу…'
-$btnSvcEdit.Location = New-Object System.Drawing.Point 10, 430
-$btnSvcEdit.Size = New-Object System.Drawing.Size 160, 30
-$btnSvcEdit.Anchor = 'Left,Bottom'
-$tabServices.Controls.Add($btnSvcEdit)
 
 # --- нижняя панель ---
 $btnCheck = New-Object System.Windows.Forms.Button
 $btnCheck.Text = 'Проверить'
 $btnCheck.Location = New-Object System.Drawing.Point 10, 545
-$btnCheck.Size = New-Object System.Drawing.Size 110, 32
-$btnCheck.Anchor = 'Left,Bottom'
+$btnCheck.Size = New-Object System.Drawing.Size 120, 30
 $form.Controls.Add($btnCheck)
+
+$lblStatus = New-Object System.Windows.Forms.Label
+$lblStatus.Location = New-Object System.Drawing.Point 140, 552
+$lblStatus.Size = New-Object System.Drawing.Size 380, 20
+$form.Controls.Add($lblStatus)
 
 $btnSave = New-Object System.Windows.Forms.Button
 $btnSave.Text = 'Сохранить и применить'
-$btnSave.Location = New-Object System.Drawing.Point 594, 545
-$btnSave.Size = New-Object System.Drawing.Size 190, 32
-$btnSave.Anchor = 'Right,Bottom'
+$btnSave.Location = New-Object System.Drawing.Point 560, 545
+$btnSave.Size = New-Object System.Drawing.Size 180, 30
 $form.Controls.Add($btnSave)
 
 $btnClose = New-Object System.Windows.Forms.Button
 $btnClose.Text = 'Закрыть'
-$btnClose.Location = New-Object System.Drawing.Point 792, 545
-$btnClose.Size = New-Object System.Drawing.Size 98, 32
-$btnClose.Anchor = 'Right,Bottom'
+$btnClose.Location = New-Object System.Drawing.Point 750, 545
+$btnClose.Size = New-Object System.Drawing.Size 120, 30
 $form.Controls.Add($btnClose)
 
-$lblStatus = New-Object System.Windows.Forms.Label
-$lblStatus.Location = New-Object System.Drawing.Point 130, 552
-$lblStatus.Size = New-Object System.Drawing.Size 450, 22
-$lblStatus.Anchor = 'Left,Right,Bottom'
-$form.Controls.Add($lblStatus)
+# ---------- диалоги и обработчики ----------
 
-$script:Refreshing = $false
+# Поиск служб по пути исполняемого файла (Win32_Service.PathName).
+function Find-ServicesForProcesses([string[]]$Processes) {
+    $found = @()
+    try {
+        foreach ($s in @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop)) {
+            $path = ([string]$s.PathName).ToLowerInvariant()
+            if (-not $path) { continue }
+            foreach ($pr in @($Processes)) {
+                $q = ([string]$pr).Trim().ToLowerInvariant()
+                if (-not $q) { continue }
+                if ($q.EndsWith('.exe')) { $q = $q.Substring(0, $q.Length - 4) }
+                if ($path.Contains($q)) { $found += [string]$s.Name; break }
+            }
+        }
+    } catch { Write-EditorLog ("поиск служб не удался: {0}" -f $_.Exception.Message) }
+    return @($found | Where-Object { $_ } | Select-Object -Unique)
+}
+
+function Show-ProgramCard($Client, [bool]$IsNew, [string]$Group) {
+    $script:CardResult = $null
+    $script:CardWarned = $false
+    $dlg = New-Object System.Windows.Forms.Form
+    $dlg.Text = 'Новая программа'
+    if (-not $IsNew -and $Client) { $dlg.Text = 'Программа — ' + $Client.Label }
+    $dlg.StartPosition = 'CenterParent'
+    $dlg.FormBorderStyle = 'FixedDialog'
+    $dlg.MaximizeBox = $false
+    $dlg.MinimizeBox = $false
+    $dlg.ClientSize = New-Object System.Drawing.Size 640, 500
+
+    $l1 = New-Object System.Windows.Forms.Label
+    $l1.Text = 'Название'
+    $l1.Location = New-Object System.Drawing.Point 12, 10
+    $l1.Size = New-Object System.Drawing.Size 600, 18
+    $dlg.Controls.Add($l1)
+
+    $tName = New-Object System.Windows.Forms.TextBox
+    $tName.Location = New-Object System.Drawing.Point 12, 30
+    $tName.Size = New-Object System.Drawing.Size 600, 24
+    $dlg.Controls.Add($tName)
+
+    $l2 = New-Object System.Windows.Forms.Label
+    $l2.Text = 'Процессы — по одному в строке, без .exe'
+    $l2.Location = New-Object System.Drawing.Point 12, 62
+    $l2.Size = New-Object System.Drawing.Size 600, 18
+    $dlg.Controls.Add($l2)
+
+    $tProc = New-Object System.Windows.Forms.TextBox
+    $tProc.Multiline = $true
+    $tProc.ScrollBars = 'Vertical'
+    $tProc.Location = New-Object System.Drawing.Point 12, 82
+    $tProc.Size = New-Object System.Drawing.Size 600, 120
+    $dlg.Controls.Add($tProc)
+
+    $l3 = New-Object System.Windows.Forms.Label
+    $l3.Text = 'Службы — по одной в строке, можно оставить пустым'
+    $l3.Location = New-Object System.Drawing.Point 12, 210
+    $l3.Size = New-Object System.Drawing.Size 440, 18
+    $dlg.Controls.Add($l3)
+
+    $tSvc = New-Object System.Windows.Forms.TextBox
+    $tSvc.Multiline = $true
+    $tSvc.ScrollBars = 'Vertical'
+    $tSvc.Location = New-Object System.Drawing.Point 12, 230
+    $tSvc.Size = New-Object System.Drawing.Size 440, 120
+    $dlg.Controls.Add($tSvc)
+
+    $btnFind = New-Object System.Windows.Forms.Button
+    $btnFind.Text = 'Найти службы'
+    $btnFind.Location = New-Object System.Drawing.Point 462, 230
+    $btnFind.Size = New-Object System.Drawing.Size 150, 30
+    $dlg.Controls.Add($btnFind)
+
+    $lblMsg = New-Object System.Windows.Forms.Label
+    $lblMsg.Location = New-Object System.Drawing.Point 12, 356
+    $lblMsg.Size = New-Object System.Drawing.Size 600, 90
+    $dlg.Controls.Add($lblMsg)
+
+    $ok = New-Object System.Windows.Forms.Button
+    $ok.Text = 'OK'
+    $ok.Location = New-Object System.Drawing.Point 420, 456
+    $ok.Size = New-Object System.Drawing.Size 90, 30
+    $dlg.Controls.Add($ok)
+
+    $cancel = New-Object System.Windows.Forms.Button
+    $cancel.Text = 'Отмена'
+    $cancel.Location = New-Object System.Drawing.Point 520, 456
+    $cancel.Size = New-Object System.Drawing.Size 90, 30
+    $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
+    $dlg.Controls.Add($cancel)
+    $dlg.CancelButton = $cancel
+    $dlg.AcceptButton = $ok
+
+    if ($Client) {
+        $tName.Text = [string]$Client.Label
+        $tProc.Text = (@($Client.Names) -join "`r`n")
+        $tSvc.Text = (@($Client.Services) -join "`r`n")
+    }
+
+    $btnFind.add_Click({
+        $procs = @($tProc.Text -split "\r?\n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        if (@($procs).Count -eq 0) { $lblMsg.ForeColor = [System.Drawing.Color]::Firebrick; $lblMsg.Text = 'Сначала укажите процессы.'; return }
+        $found = @(Find-ServicesForProcesses $procs)
+        if (@($found).Count -eq 0) {
+            $lblMsg.ForeColor = [System.Drawing.Color]::DimGray
+            $lblMsg.Text = 'Службы по этим процессам не найдены — впишите вручную.'
+            return
+        }
+        $have = @($tSvc.Text -split "\r?\n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        $tSvc.Text = (@(@($have) + @($found) | Select-Object -Unique) -join "`r`n")
+        $lblMsg.ForeColor = [System.Drawing.Color]::DarkGreen
+        $lblMsg.Text = 'Добавлено служб: ' + (@($found).Count)
+    })
+
+    $ok.add_Click({
+        $procs = @($tProc.Text -split "\r?\n" | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
+        $svcs = @($tSvc.Text -split "\r?\n" | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
+        $exId = ''
+        if ($Client) { $exId = [string]$Client.Id }
+        $chk = Test-ProgramConflict ([string]$tName.Text) $procs $Group $exId (Get-Effective)
+        $errs = @($chk.Errors); $warns = @($chk.Warnings)
+        if ($errs.Count -gt 0) {
+            $lblMsg.ForeColor = [System.Drawing.Color]::Firebrick
+            $lblMsg.Text = ($errs -join "`r`n")
+            $script:CardWarned = $false
+            return
+        }
+        if ($warns.Count -gt 0 -and -not $script:CardWarned) {
+            $lblMsg.ForeColor = [System.Drawing.Color]::DarkOrange
+            $lblMsg.Text = (($warns -join "`r`n") + "`r`nНажмите «OK» ещё раз, чтобы сохранить.")
+            $script:CardWarned = $true
+            return
+        }
+        $script:CardResult = @{ Label = ([string]$tName.Text).Trim(); Processes = $procs; Services = $svcs }
+        $dlg.DialogResult = [System.Windows.Forms.DialogResult]::OK
+        $dlg.Close()
+    })
+
+    [void]$dlg.ShowDialog()
+    $dlg.Dispose()
+    return $script:CardResult
+}
+
+function Show-CatalogPicker([string]$Group) {
+    $script:PickerResult = $null
+    $activeIds = @{}
+    foreach ($c in (Get-Effective)) { if ($c.Active) { $activeIds[$c.Id] = $true } }
+    $all = @()
+    foreach ($id in ($script:Catalog.Keys | Sort-Object)) {
+        if ($activeIds.ContainsKey($id)) { continue }
+        $c = $script:Catalog[$id]
+        $g = 'personal'
+        if ((Get-Prop $c 'defaultGroup') -eq 'work') { $g = 'work' }
+        $lb = [string](Get-Prop $c 'label')
+        if (-not $lb) { $lb = $id }
+        $all += [pscustomobject]@{ Id = $id; Label = $lb; Group = $g }
+    }
+    $dlg = New-Object System.Windows.Forms.Form
+    $dlg.Text = 'Добавить из каталога'
+    $dlg.StartPosition = 'CenterParent'
+    $dlg.FormBorderStyle = 'FixedDialog'
+    $dlg.MaximizeBox = $false
+    $dlg.MinimizeBox = $false
+    $dlg.ClientSize = New-Object System.Drawing.Size 520, 430
+
+    $tFind = New-Object System.Windows.Forms.TextBox
+    $tFind.Location = New-Object System.Drawing.Point 12, 12
+    $tFind.Size = New-Object System.Drawing.Size 496, 24
+    $dlg.Controls.Add($tFind)
+
+    $chkAll = New-Object System.Windows.Forms.CheckBox
+    $chkAll.Text = 'Показать все (не только эту группу)'
+    $chkAll.Location = New-Object System.Drawing.Point 12, 42
+    $chkAll.Size = New-Object System.Drawing.Size 320, 24
+    $dlg.Controls.Add($chkAll)
+
+    $lb = New-Object System.Windows.Forms.ListBox
+    $lb.DisplayMember = 'Text'
+    $lb.Location = New-Object System.Drawing.Point 12, 70
+    $lb.Size = New-Object System.Drawing.Size 496, 300
+    $dlg.Controls.Add($lb)
+
+    $ok = New-Object System.Windows.Forms.Button
+    $ok.Text = 'OK'
+    $ok.Location = New-Object System.Drawing.Point 330, 386
+    $ok.Size = New-Object System.Drawing.Size 84, 30
+    $dlg.Controls.Add($ok)
+
+    $cancel = New-Object System.Windows.Forms.Button
+    $cancel.Text = 'Отмена'
+    $cancel.Location = New-Object System.Drawing.Point 424, 386
+    $cancel.Size = New-Object System.Drawing.Size 84, 30
+    $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
+    $dlg.Controls.Add($cancel)
+    $dlg.CancelButton = $cancel
+    $dlg.AcceptButton = $ok
+
+    $fill = {
+        $q = ([string]$tFind.Text).Trim().ToLowerInvariant()
+        $lb.Items.Clear()
+        foreach ($a in $all) {
+            if (-not $chkAll.Checked -and $a.Group -ne $Group) { continue }
+            $txt = '{0}  ({1})' -f $a.Label, $a.Id
+            if ($q -and -not $txt.ToLowerInvariant().Contains($q)) { continue }
+            [void]$lb.Items.Add([pscustomobject]@{ Text = $txt; Id = $a.Id })
+        }
+        if ($lb.Items.Count -gt 0) { $lb.SelectedIndex = 0 }
+    }
+    & $fill
+    $tFind.add_TextChanged({ & $fill })
+    $chkAll.add_CheckedChanged({ & $fill })
+
+    $ok.add_Click({
+        if ($null -eq $lb.SelectedItem) { return }
+        $script:PickerResult = [string]$lb.SelectedItem.Id
+        $dlg.DialogResult = [System.Windows.Forms.DialogResult]::OK
+        $dlg.Close()
+    })
+
+    [void]$dlg.ShowDialog()
+    $dlg.Dispose()
+    return $script:PickerResult
+}
+
+function Get-SelectedId($lv) {
+    if ($lv.SelectedItems.Count -gt 0) { return [string]$lv.SelectedItems[0].Tag }
+    return $null
+}
+
+function Get-ClientById([string]$Id) {
+    foreach ($c in (Get-Effective)) { if ($c.Id -eq $Id) { return $c } }
+    return $null
+}
+
+function Add-ProgramInteractive([string]$Group) {
+    $res = Show-ProgramCard $null $true $Group
+    if (-not $res) { return }
+    $id = Set-Program '' $res.Label $res.Processes $res.Services $Group
+    Write-EditorLog ("добавлена программа {0} ({1}, {2})" -f $res.Label, $id, $Group)
+    Queue-Refresh
+}
+
+function Edit-ProgramInteractive($lv, [string]$Group) {
+    $id = Get-SelectedId $lv
+    if (-not $id) { [System.Windows.Forms.MessageBox]::Show('Выберите программу в списке.', $AppTitle) | Out-Null; return }
+    $c = Get-ClientById $id
+    $res = Show-ProgramCard $c $false $Group
+    if (-not $res) { return }
+    [void](Set-Program $id $res.Label $res.Processes $res.Services $Group)
+    Write-EditorLog ("изменена программа {0} ({1})" -f $res.Label, $id)
+    Queue-Refresh
+}
+
+function Remove-ProgramInteractive($lv) {
+    $id = Get-SelectedId $lv
+    if (-not $id) { return }
+    $c = Get-ClientById $id
+    $extra = ''
+    if ($c.Source -ne 'catalog') { $extra = "`r`nЗапись своей программы будет удалена из конфигурации." }
+    $q = "Убрать «$($c.Label)» из списка?$extra"
+    if ([System.Windows.Forms.MessageBox]::Show($q, $AppTitle, 'YesNo', 'Question') -ne 'Yes') { return }
+    Remove-Program $id
+    Write-EditorLog ("убрана программа {0} ({1})" -f $c.Label, $id)
+    Queue-Refresh
+}
+
+function Move-ProgramInteractive($lv, [string]$To) {
+    $id = Get-SelectedId $lv
+    if (-not $id) { return }
+    $c = Get-ClientById $id
+    Set-ClientGroup $id $To
+    Sync-ActiveClients
+    Write-EditorLog ("перенесена программа {0} -> {1}" -f $c.Label, $To)
+    Queue-Refresh
+}
+
+function Apply-ServicePolicyInteractive($lv, [string]$Policy) {
+    $id = Get-SelectedId $lv
+    if (-not $id) { [System.Windows.Forms.MessageBox]::Show('Выберите программу в списке.', $AppTitle) | Out-Null; return }
+    Set-ClientServicePolicy $id $Policy
+    Queue-Refresh
+}
 
 function Refresh-Ui {
     $script:Refreshing = $true
     try {
-    $eff = Get-Effective
-    $lvApps.BeginUpdate()
-    $lvApps.Items.Clear()
-    foreach ($c in $eff) {
-        $src = 'каталог'
-        if ($c.Source -eq 'custom') { $src = 'своя' }
-        if ($c.Source -eq 'override') { $src = 'каталог + правки' }
-        $grp = 'личная'
-        if ($c.Group -eq 'work') { $grp = 'рабочая' }
-        $item = New-Object System.Windows.Forms.ListViewItem $c.Label
-        [void]$item.SubItems.Add($c.Id)
-        [void]$item.SubItems.Add($grp)
-        [void]$item.SubItems.Add(($c.Names -join ', '))
-        [void]$item.SubItems.Add($c.Service)
-        [void]$item.SubItems.Add($src)
-        $item.Tag = $c.Id
-        $item.Checked = $c.Active
-        [void]$lvApps.Items.Add($item)
-    }
-    $lvApps.EndUpdate()
+        Sync-ActiveClients
+        $eff = Get-Effective
+        foreach ($pair in @(@{ lv = $lvPersonal; grp = 'personal' }, @{ lv = $lvWork; grp = 'work' })) {
+            $lv = $pair.lv
+            $lv.BeginUpdate()
+            $lv.Items.Clear()
+            foreach ($c in $eff) {
+                if (-not $c.Active) { continue }
+                if ($c.Group -ne $pair.grp) { continue }
+                $it = New-Object System.Windows.Forms.ListViewItem $c.Label
+                [void]$it.SubItems.Add((@($c.Names) -join ', '))
+                $sv = '—'
+                if (@($c.Services).Count -gt 0) { $sv = (@($c.Services) -join ', ') }
+                [void]$it.SubItems.Add($sv)
+                $it.Tag = $c.Id
+                if ($c.Source -ne 'catalog') { $it.ForeColor = [System.Drawing.Color]::FromArgb(0, 90, 160) }
+                [void]$lv.Items.Add($it)
+            }
+            $lv.EndUpdate()
+        }
 
-    $clbWork.Items.Clear(); $clbPersonal.Items.Clear()
-    foreach ($c in $eff) {
-        if (-not $c.Active) { continue }
-        $text = "$($c.Label)  [$($c.Id)]"
-        $iw = $clbWork.Items.Add($text, ($c.Group -eq 'work'))
-        $ip = $clbPersonal.Items.Add($text, ($c.Group -ne 'work'))
-        $clbWork.Tag = $null
-    }
-    # соответствие индексов и id хранится отдельно
-    $script:GroupIds = @()
-    foreach ($c in $eff) { if ($c.Active) { $script:GroupIds += $c.Id } }
+        $lvServices.BeginUpdate()
+        $lvServices.Items.Clear()
+        foreach ($c in $eff) {
+            if (-not $c.Active) { continue }
+            foreach ($s in @($c.Services)) {
+                if (-not $s) { continue }
+                $it = New-Object System.Windows.Forms.ListViewItem $c.Label
+                [void]$it.SubItems.Add([string]$s)
+                [void]$it.SubItems.Add((Get-ServicePolicyRu (Get-ClientPolicy $c.Id)))
+                [void]$it.SubItems.Add('да')
+                $it.Tag = $c.Id
+                [void]$lvServices.Items.Add($it)
+            }
+        }
+        $lvServices.EndUpdate()
 
-    $lvServices.BeginUpdate()
-    $lvServices.Items.Clear()
-    foreach ($c in $eff) {
-        $item = New-Object System.Windows.Forms.ListViewItem $c.Label
-        [void]$item.SubItems.Add($c.Id)
-        [void]$item.SubItems.Add($c.Service)
-        $obs = 'нет'; if ($c.Active) { $obs = 'да' }
-        [void]$item.SubItems.Add($obs)
-        $item.Tag = $c.Id
-        [void]$lvServices.Items.Add($item)
-    }
-    $lvServices.EndUpdate()
+        $g = Get-Prop $script:Raw 'startupGraceSec'
+        if ($null -eq $g) { $g = 10 }
+        $gi = 10
+        if ([int]::TryParse([string]$g, [ref]$gi)) { if ($gi -ge 0 -and $gi -le 600) { $numGrace.Value = $gi } }
+        $sc = Get-Prop $script:Raw 'serviceCheckSec'
+        if ($null -eq $sc) { $sc = 60 }
+        $sci = 60
+        if ([int]::TryParse([string]$sc, [ref]$sci)) { if ($sci -eq 0 -or ($sci -ge 10 -and $sci -le 600)) { $numSvcCheck.Value = $sci } }
 
-    $g = Get-Prop $script:Raw 'startupGraceSec'
-    if ($null -eq $g) { $g = Get-Prop $script:Raw 'StartupGraceSec' }
-    if ($null -eq $g) { $g = 10 }
-    $gi = 10
-    if ([int]::TryParse([string]$g, [ref]$gi)) {
-        if ($gi -ge 0 -and $gi -le 600) { $numGrace.Value = $gi }
-    }
-
-    $sc = Get-Prop $script:Raw 'serviceCheckSec'
-    if ($null -eq $sc) { $sc = 60 }
-    $sci = 60
-    if ([int]::TryParse([string]$sc, [ref]$sci)) {
-        if ($sci -eq 0 -or ($sci -ge 10 -and $sci -le 600)) { $numSvcCheck.Value = $sci }
-    }
-
-    $issues = Test-ConfigIssues $script:Raw $script:Catalog $null
-    $err = 0; $warn = 0
-    foreach ($i in $issues) { if ($i.Level -eq 'error') { $err++ } else { $warn++ } }
-    $lblStatus.Text = "Ошибок: $err, предупреждений: $warn"
+        $issues = Test-ConfigIssues $script:Raw $script:Catalog $null
+        $err = 0; $warn = 0
+        foreach ($i in $issues) { if ($i.Level -eq 'error') { $err++ } else { $warn++ } }
+        $lblStatus.Text = "Ошибок: $err, предупреждений: $warn"
     } finally {
-        # сброс в finally: исключение не должно оставить флаг поднятым навсегда
         $script:Refreshing = $false
     }
 }
 
-# Отложенная перерисовка. Перестраивать списки внутри ItemCheck нельзя: Clear()
-# пересоздаёт элементы и повторно поднимает событие — редактор падал (WER).
 $script:RefreshQueued = $false
 function Queue-Refresh {
     if ($script:RefreshQueued) { return }
@@ -1064,100 +1441,43 @@ function Queue-Refresh {
     }
     try { [void]$form.BeginInvoke($cb) }
     catch {
-        # форма ещё не создана — обновляем сразу
         $script:RefreshQueued = $false
         Refresh-Ui
     }
 }
 
-function Get-SelectedId {
-    if ($lvApps.SelectedItems.Count -gt 0) { return [string]$lvApps.SelectedItems[0].Tag }
-    return $null
-}
-
-function Get-ClientById([string]$Id) {
-    foreach ($c in (Get-Effective)) { if ($c.Id -eq $Id) { return $c } }
-    return $null
-}
-
-$lvApps.add_ItemCheck({
-    if ($script:Refreshing) { return }
-    try {
-        $id = [string]$_.Item.Tag
-        # событие приходит до смены состояния: NewValue — то, что будет
-        Set-ClientActive $id ($_.NewValue -eq [System.Windows.Forms.CheckState]::Checked)
-        Queue-Refresh
-    } catch { Write-EditorLog ("ОШИБКА ItemCheck: {0}" -f $_.Exception.Message) }
-})
-
-$btnAdd.add_Click({
-    $edit = Show-ClientDialog $null $true
-    if ($edit -and (Set-ClientEdit $edit $true)) { Refresh-Ui }
-})
-
-$btnEdit.add_Click({
-    $id = Get-SelectedId
-    if (-not $id) { [System.Windows.Forms.MessageBox]::Show('Выберите программу в списке.', $AppTitle) | Out-Null; return }
-    $c = Get-ClientById $id
-    $edit = Show-ClientDialog $c $false
-    if ($edit -and (Set-ClientEdit $edit $false)) { Refresh-Ui }
-})
-
-$btnDelete.add_Click({
-    $id = Get-SelectedId
+# ---------- привязка обработчиков ----------
+$btnAddPersonal.add_Click({ Add-ProgramInteractive 'personal' })
+$btnAddWork.add_Click({ Add-ProgramInteractive 'work' })
+$btnCatPersonal.add_Click({
+    $id = Show-CatalogPicker 'personal'
     if (-not $id) { return }
-    $c = Get-ClientById $id
-    if ($c.Source -ne 'custom') {
-        [System.Windows.Forms.MessageBox]::Show('Удалить можно только свою программу. Каталожную можно снять с наблюдения галочкой.', $AppTitle) | Out-Null
-        return
-    }
-    $r = [System.Windows.Forms.MessageBox]::Show("Удалить свою программу '$($c.Label)'?", $AppTitle, 'YesNo', 'Question')
-    if ($r -eq 'Yes') { Remove-CustomClient $id; Refresh-Ui }
+    Set-ClientGroup $id 'personal'
+    Sync-ActiveClients
+    Queue-Refresh
 })
-
-$btnReset.add_Click({
-    $id = Get-SelectedId
+$btnCatWork.add_Click({
+    $id = Show-CatalogPicker 'work'
     if (-not $id) { return }
-    Reset-Override $id
-    Refresh-Ui
+    Set-ClientGroup $id 'work'
+    Sync-ActiveClients
+    Queue-Refresh
 })
-
-$clbWork.add_ItemCheck({
-    if ($script:Refreshing) { return }
-    try {
-        $id = $script:GroupIds[$_.Index]
-        if ($_.NewValue -eq [System.Windows.Forms.CheckState]::Checked) { Set-ClientGroup $id 'work' }
-        else { Set-ClientGroup $id 'personal' }
-        Queue-Refresh
-    } catch { Write-EditorLog ("ОШИБКА ItemCheck work: {0}" -f $_.Exception.Message) }
-})
-
-$clbPersonal.add_ItemCheck({
-    if ($script:Refreshing) { return }
-    try {
-        $id = $script:GroupIds[$_.Index]
-        if ($_.NewValue -eq [System.Windows.Forms.CheckState]::Checked) { Set-ClientGroup $id 'personal' }
-        else { Set-ClientGroup $id 'work' }
-        Queue-Refresh
-    } catch { Write-EditorLog ("ОШИБКА ItemCheck personal: {0}" -f $_.Exception.Message) }
-})
-
-$btnSvcEdit.add_Click({
-    if ($lvServices.SelectedItems.Count -eq 0) {
-        [System.Windows.Forms.MessageBox]::Show('Выберите программу в списке.', $AppTitle) | Out-Null
-        return
-    }
-    $id = [string]$lvServices.SelectedItems[0].Tag
-    $c = Get-ClientById $id
-    $edit = Show-ClientDialog $c $false
-    if ($edit -and (Set-ClientEdit $edit $false)) { Refresh-Ui }
-})
+$btnEditPersonal.add_Click({ Edit-ProgramInteractive $lvPersonal 'personal' })
+$btnEditWork.add_Click({ Edit-ProgramInteractive $lvWork 'work' })
+$btnDelPersonal.add_Click({ Remove-ProgramInteractive $lvPersonal })
+$btnDelWork.add_Click({ Remove-ProgramInteractive $lvWork })
+$btnMovePersonal.add_Click({ Move-ProgramInteractive $lvPersonal 'work' })
+$btnMoveWork.add_Click({ Move-ProgramInteractive $lvWork 'personal' })
+$lvPersonal.add_DoubleClick({ Edit-ProgramInteractive $lvPersonal 'personal' })
+$lvWork.add_DoubleClick({ Edit-ProgramInteractive $lvWork 'work' })
+$btnSvcManual.add_Click({ Apply-ServicePolicyInteractive $lvServices 'manual' })
+$btnSvcNone.add_Click({ Apply-ServicePolicyInteractive $lvServices 'none' })
 
 $numGrace.add_ValueChanged({
     if ($script:Refreshing) { return }
     Set-RawProp 'startupGraceSec' ([int]$numGrace.Value)
 })
-
 $numSvcCheck.add_ValueChanged({
     if ($script:Refreshing) { return }
     Set-RawProp 'serviceCheckSec' ([int]$numSvcCheck.Value)
@@ -1169,6 +1489,8 @@ $btnCheck.add_Click({
 })
 
 $btnSave.add_Click({
+    Sync-ActiveClients
+    Set-RawProp 'schemaVersion' 2
     $issues = Test-ConfigIssues $script:Raw $script:Catalog $null
     if (Test-HasErrors $issues) {
         [System.Windows.Forms.MessageBox]::Show(
@@ -1198,8 +1520,7 @@ $btnSave.add_Click({
         $AppTitle, 'YesNo', 'Question')
     if ($r -eq 'Yes') {
         try {
-            $cmd = "Stop-ScheduledTask -TaskName '$MonitorTaskName' -ErrorAction SilentlyContinue; " +
-                   "Start-Sleep 2; Start-ScheduledTask -TaskName '$MonitorTaskName'"
+            $cmd = "Stop-ScheduledTask -TaskName '$MonitorTaskName' -ErrorAction SilentlyContinue; Start-Sleep 2; Start-ScheduledTask -TaskName '$MonitorTaskName'"
             Start-Process powershell -Verb RunAs -WindowStyle Hidden `
                 -ArgumentList "-NoProfile -ExecutionPolicy Bypass -Command `"$cmd`""
         } catch {
@@ -1214,6 +1535,7 @@ $btnSave.add_Click({
 $btnClose.add_Click({ $form.Close() })
 
 Write-EditorLog 'окно построено'
+
 $form.ShowInTaskbar = $true
 $form.WindowState = 'Normal'
 $form.add_Shown({ Write-EditorLog 'окно показано (видимо пользователю)' })

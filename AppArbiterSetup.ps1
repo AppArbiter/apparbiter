@@ -28,7 +28,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.12.7'
+$AppVersion   = '1.13.0'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -315,6 +315,7 @@ function Build-Config($selection, $existing) {
     $overrides = @{}
     $learned = @()
     $svcOriginal = @{}
+    $custom = @()
     if ($null -ne $existing) {
         if ($existing.PSObject.Properties.Name -contains 'startupGraceSec') { $grace = [int]$existing.startupGraceSec }
         elseif ($existing.PSObject.Properties.Name -contains 'StartupGraceSec') { $grace = [int]$existing.StartupGraceSec }
@@ -327,6 +328,7 @@ function Build-Config($selection, $existing) {
             }
         }
         if ($existing.PSObject.Properties.Name -contains 'learnedRules' -and $existing.learnedRules) { $learned = @($existing.learnedRules) }
+        if ($existing.PSObject.Properties.Name -contains 'customClients' -and $existing.customClients) { $custom = @($existing.customClients) }
         if ($existing.PSObject.Properties.Name -contains 'serviceStartupOriginal' -and $existing.serviceStartupOriginal) {
             foreach ($n in $existing.serviceStartupOriginal.PSObject.Properties.Name) { $svcOriginal[$n] = $existing.serviceStartupOriginal.$n }
         }
@@ -354,13 +356,14 @@ function Build-Config($selection, $existing) {
         @{ id = 'personal'; label = 'Личные'; members = @($personalIds) }
     )
     return [ordered]@{
-        schemaVersion   = 1
+        schemaVersion   = 2
         startupGraceSec = $grace
         serviceCheckSec = $svcCheck
-        activeClients   = @($activeIds)
+        activeClients   = @(@($workIds) + @($personalIds) | Where-Object { $_ } | Select-Object -Unique)
         groups          = $groups
         clientOverrides = $overrides
         learnedRules    = $learned
+        customClients   = @($custom)
         serviceStartupOriginal = $svcOriginal
     }
 }
@@ -608,13 +611,19 @@ function Get-ClientServices($cat, $active) {
     $found = @()
     foreach ($id in @($active)) {
         $c = @($cat | Where-Object { $_.id -eq $id }) | Select-Object -First 1
-        if (-not $c -or -not $c.service) { continue }
-        $svc = Get-Service -Name $c.service -ErrorAction SilentlyContinue
-        if (-not $svc) { Show-Info "Служба $($c.service) ($($c.label)) не найдена — пропущена"; continue }
+        if (-not $c) { continue }
+        $svcs = @()
+        if ($c.PSObject.Properties.Name -contains 'services' -and $c.services) { $svcs = @($c.services) }
+        elseif ($c.service) { $svcs = @([string]$c.service) }
         $gui = ''
         foreach ($m in @($c.match)) { if ($m.name) { $gui = $m.name; break } }
-        $start = Get-ServiceStartType $c.service
-        $found += [pscustomobject]@{ id = $id; label = $c.label; service = $c.service; gui = $gui; start = $start }
+        foreach ($name in $svcs) {
+            if (-not $name) { continue }
+            $svc = Get-Service -Name $name -ErrorAction SilentlyContinue
+            if (-not $svc) { Show-Info "Служба $name ($($c.label)) не найдена — пропущена"; continue }
+            $start = Get-ServiceStartType $name
+            $found += [pscustomobject]@{ id = $id; label = $c.label; service = $name; gui = $gui; start = $start }
+        }
     }
     return ,$found
 }

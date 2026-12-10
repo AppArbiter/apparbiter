@@ -9,7 +9,8 @@ if ($perr.Count) { throw "синтаксис: $($perr[0].Message)" }
 
 $want = @('Read-ConfigRaw','Get-CatalogMap','Get-Prop','Get-List','Get-EffectiveClients','Test-ConfigIssues',
           'Format-IssueReport','Test-HasErrors','Save-ConfigAtomic','Set-RawProp','Set-ClientActive',
-          'Remove-FromGroups','Set-ClientGroup','Remove-CustomClient','Reset-Override','Remove-EmptyIds')
+          'Remove-FromGroups','Set-ClientGroup','Remove-CustomClient','Reset-Override','Remove-EmptyIds',
+          'Test-ProgramConflict','Sync-ActiveClients','Set-Program','Remove-Program','Get-ClientPolicy','Get-ServicePolicyRu')
 $defs = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)
 foreach ($name in $want) {
     $f = $defs | Where-Object { $_.Name -eq $name }
@@ -247,13 +248,11 @@ Check 'редактор: скрывает собственную консоль'
 Check 'редактор: перехват исключений UI в лог' ($src -match 'add_ThreadException')
 Check 'редактор: лог «окно показано»' ($src -match 'окно показано')
 Check 'редактор: перерисовка откладывается из ItemCheck' ($src -match 'function Queue-Refresh')
-$handlers = [regex]::Matches($src, '(?s)\$(lvApps|clbWork|clbPersonal)\.add_ItemCheck\(\{.*?\r?\n\}\)')
-Check 'редактор: три обработчика ItemCheck найдены' ($handlers.Count -eq 3)
-$bad = 0
-foreach ($h in $handlers) { if ($h.Value -match 'Refresh-Ui') { $bad++ } }
-Check 'редактор: ItemCheck не вызывает Refresh-Ui напрямую' ($bad -eq 0)
-Check 'редактор: сброс флага в finally' ($src -match '(?s)function Refresh-Ui \{.*?finally \{\s*#.*\r?\n\s*\$script:Refreshing = \$false')
-Check 'редактор: ошибки ItemCheck в лог' ($src -match 'ОШИБКА ItemCheck')
+Check 'редактор: списки без галочек (нет ItemCheck)' ($src -notmatch 'add_ItemCheck')
+Check 'редактор: перерисовка откладывается' ($src -match 'function Queue-Refresh')
+Check 'редактор: сброс флага в finally' ($src -match '(?s)function Refresh-Ui \{.*?finally \{\s*\$script:Refreshing = \$false')
+Check 'редактор: ошибки перерисовки в лог' ($src -match 'ОШИБКА Refresh-Ui')
+Check 'редактор: журнал добавления/переноса программ' (($src -match 'добавлена программа') -and ($src -match 'перенесена программа'))
 Check 'редактор: лог причины закрытия окна' ($src -match 'окно закрывается \(причина')
 Check 'шаг 3: кнопка «Выбрать все»' ($setupSrc -match "\`$all3\.Text = 'Выбрать все'")
 Check 'выбор клиентов: подпись «Выберите программы»' ($setupSrc -match "\`$hint\.Text = 'Выберите программы'")
@@ -299,7 +298,7 @@ Check 'трей: редактор запускается в STA' ($traySrc -matc
 Write-Host '--- регресс 1.12.6: пустые id в activeClients, дефолт Happ ---'
 $setupSrc3 = Get-Content (Join-Path $repo 'AppArbiterSetup.ps1') -Raw
 Check 'дефолт личного VPN — только Happ' ($setupSrc3 -match "\`$DefaultPersonalActive = @\('happ'\)")
-Check 'Build-Config чистит пустые и вложенные id' ($setupSrc3 -match '(?s)activeClients   = @\(\$activeIds\)')
+Check 'Build-Config чистит пустые и вложенные id' ($setupSrc3 -match 'activeClients   = @\(@\(\$workIds\) \+ @\(\$personalIds\)')
 
 $setupParsed = [System.Management.Automation.Language.Parser]::ParseInput((Get-Content (Join-Path $repo 'AppArbiterSetup.ps1') -Raw), [ref]$null, [ref]$null)
 $defs3 = $setupParsed.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)
@@ -332,6 +331,43 @@ Check 'редактор: пустые id вычищаются при загру�
 Check 'редактор: activeClients после чистки' (@($script:Raw.activeClients).Count -eq 1 -and [string]$script:Raw.activeClients[0] -eq 'happ')
 Check 'редактор: members work после чистки' (@($script:Raw.groups[0].members).Count -eq 1)
 Check 'редактор: повторная чистка ничего не меняет' ((Remove-EmptyIds) -eq $false)
+
+Write-Host '--- регресс 1.13.0: проверки конфликтов и службы ---'
+$eff = @(
+    [pscustomobject]@{ Id='happ'; Label='Happ'; Group='personal'; Names=@('Happ','xray'); Services=@('HappService') },
+    [pscustomobject]@{ Id='ngate'; Label='NGate'; Group='work'; Names=@('ngateclient'); Services=@('ngatetunservice') },
+    [pscustomobject]@{ Id='onexray'; Label='OneXray'; Group='personal'; Names=@('OneXray','xray'); Services=@() }
+)
+$c1 = Test-ProgramConflict 'Happ' @('Happ') 'personal' '' $eff
+Check 'конфликт: дубликат названия в своём списке' (@($c1.Errors).Count -gt 0)
+$c2 = Test-ProgramConflict 'NGate' @('other') 'personal' '' $eff
+Check 'конфликт: программа из другого списка' (@($c2.Errors).Count -gt 0)
+$c3 = Test-ProgramConflict 'Новая' @() 'personal' '' $eff
+Check 'конфликт: пустые процессы' (@($c3.Errors).Count -gt 0)
+$c4 = Test-ProgramConflict 'Новая' @('myproc') 'personal' 'happ' $eff
+Check 'конфликт: своя запись не считается дубликатом' (@($c4.Errors).Count -eq 0)
+$c5 = Test-ProgramConflict 'Новая' @('myproc','xray') 'personal' '' $eff
+Check 'конфликт: частичное совпадение в своей группе — предупреждение' ((@($c5.Errors).Count -eq 0) -and (@($c5.Warnings).Count -gt 0))
+$c6 = Test-ProgramConflict 'Новая' @('myproc','ngateclient') 'personal' '' $eff
+Check 'конфликт: пересечение с другой группой — ошибка' (@($c6.Errors).Count -gt 0)
+$c7 = Test-ProgramConflict 'Новая' @('Happ','xray') 'personal' '' $eff
+Check 'конфликт: те же процессы — ошибка' (@($c7.Errors).Count -gt 0)
+
+$script:Raw = [pscustomobject]@{
+    schemaVersion = 2
+    activeClients = @('happ')
+    groups = @([pscustomobject]@{ id='work'; members=@() }, [pscustomobject]@{ id='personal'; members=@('happ','custom-1') })
+    customClients = @([pscustomobject]@{ id='custom-1'; label='Мой VPN'; group='personal'; match=@([pscustomobject]@{name='myvpn'}); services=@('myvpn-svc','openvpn') })
+}
+$eff2 = Get-EffectiveClients $script:Raw $catalog
+$mine = One $eff2 'custom-1'
+Check 'модель: у своей программы две службы' (@($mine.Services).Count -eq 2)
+$happC = One $eff2 'happ'
+Check 'модель: каталожная служба попала в Services' ((@($happC.Services).Count -eq 1) -and ($happC.Services[0] -eq 'HappService'))
+
+$script:Raw.activeClients = @('happ','ngate','')
+Sync-ActiveClients
+Check 'модель: activeClients = объединение групп' ((@($script:Raw.activeClients) -join ',') -eq 'happ,custom-1')
 
 Write-Host ''
 Write-Host ("итог: {0}/{1}" -f $script:pass, ($script:pass + $script:fail))
