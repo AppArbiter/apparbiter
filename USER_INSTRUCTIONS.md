@@ -1,4 +1,4 @@
-﻿# AppArbiter 1.12.5
+﻿# AppArbiter 1.12.6
 
 Монитор, который не даёт одновременно работать программам из двух групп. Плюс автоматическое управление связанными службами Windows, иконка в трее и статистика срабатываний.
 
@@ -22,6 +22,14 @@
 В Releases два отдельных архива: `AppArbiter-<версия>-win.zip` для Windows и
 `AppArbiter-<версия>-macos.tar.gz` для macOS (только Gate). Скачивайте нужный
 для своей ОС; файлы macOS лежат также в папке `macos/` репозитория.
+
+## Что нового в 1.12.6
+
+- **По умолчанию из VPN-клиентов отмечен только Happ.** Раньше предлагались ещё
+  FlClash и v2rayN.
+- **Исправлена ошибка «activeClients: пустой id»** в редакторе. При выборе клиентов
+  с пустым списком в конфиг попадал вложенный пустой массив: сборка конфига и редактор
+  теперь вычищают пустые и вложенные пустые id, сохранение больше не блокируется.
 
 ## Что нового в 1.12.5
 
@@ -311,7 +319,7 @@ Citrix не предлагается: он запускается из скач�
 
 Меню (ПКМ):
 
-- Заголовок **AppArbiter 1.12.5** (полужирный) и текущий статус
+- Заголовок **AppArbiter 1.12.6** (полужирный) и текущий статус
 - Показать лог / Открыть папку лога / Очистить лог
 - **Очистить статистику**
 - **Настройки** (подменю: grace period и «Открыть config.json»)
@@ -583,8 +591,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "C:\ProgramData\AppArbiter\A
 Версия хранится в константе `$AppVersion` в четырёх файлах: `AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1` и `AppArbiterConfig.ps1`. Меняйте её одновременно во всех четырёх, чтобы в трее, в логе и в установщике отображалось одно и то же. Версия дублируется также в `README.md`, `docs/ARCHITECTURE.md` и этом файле.
 
 Версия видна:
-- в трее — в первой строке меню (**AppArbiter 1.12.5**);
-- в логе — в строке запуска: `AppArbiter 1.12.5 started (event-driven; active: NGate, IVA Connect, …; services: ngatetunservice, …)`.
+- в трее — в первой строке меню (**AppArbiter 1.12.6**);
+- в логе — в строке запуска: `AppArbiter 1.12.6 started (event-driven; active: NGate, IVA Connect, …; services: ngatetunservice, …)`.
 
 ## Полезные команды
 
@@ -665,7 +673,7 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force -ErrorAction SilentlyCont
   `powershell -NoProfile -ExecutionPolicy Bypass -File "C:\ProgramData\AppArbiter\AppArbiterConfig.ps1"`
 
 **Статистика пустая, хотя конфликты были.**
-- Убедитесь, что версия монитора — 1.12.5 (в логе есть `AppArbiter v1.12.5 started`).
+- Убедитесь, что версия монитора — 1.12.6 (в логе есть `AppArbiter v1.12.6 started`).
 - Проверьте `C:\ProgramData\AppArbiter\stats.log`. Если файл есть и в нём строки — трей их прочитает при следующем открытии окна «Статистика».
 - Если файла нет — конфликты возникли до обновления, либо у монитора нет прав на запись в папку.
 

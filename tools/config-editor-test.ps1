@@ -9,7 +9,7 @@ if ($perr.Count) { throw "синтаксис: $($perr[0].Message)" }
 
 $want = @('Read-ConfigRaw','Get-CatalogMap','Get-Prop','Get-List','Get-EffectiveClients','Test-ConfigIssues',
           'Format-IssueReport','Test-HasErrors','Save-ConfigAtomic','Set-RawProp','Set-ClientActive',
-          'Remove-FromGroups','Set-ClientGroup','Remove-CustomClient','Reset-Override')
+          'Remove-FromGroups','Set-ClientGroup','Remove-CustomClient','Reset-Override','Remove-EmptyIds')
 $defs = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)
 foreach ($name in $want) {
     $f = $defs | Where-Object { $_.Name -eq $name }
@@ -292,6 +292,43 @@ Check 'редактор: точка «конфиг прочитан»' ($src -ma
 Check 'редактор: точка «окно построено»' ($src -match 'окно построено')
 Check 'редактор: точка «показ окна начат»' ($src -match 'показ окна начат')
 Check 'трей: редактор запускается в STA' ($traySrc -match '-NoProfile -STA -ExecutionPolicy Bypass')
+
+Write-Host '--- регресс 1.12.6: пустые id в activeClients, дефолт Happ ---'
+$setupSrc3 = Get-Content (Join-Path $repo 'AppArbiterSetup.ps1') -Raw
+Check 'дефолт личного VPN — только Happ' ($setupSrc3 -match "\`$DefaultPersonalActive = @\('happ'\)")
+Check 'Build-Config чистит пустые и вложенные id' ($setupSrc3 -match '(?s)activeClients   = @\(\$activeIds\)')
+
+$setupParsed = [System.Management.Automation.Language.Parser]::ParseInput((Get-Content (Join-Path $repo 'AppArbiterSetup.ps1') -Raw), [ref]$null, [ref]$null)
+$defs3 = $setupParsed.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)
+foreach ($name in @('Get-SelectionValue','Build-Config')) {
+    $f = $defs3 | Where-Object { $_.Name -eq $name }
+    if (-not $f) { throw "функция не найдена: $name" }
+    . ([ScriptBlock]::Create($f.Extent.Text))
+}
+$sel = @{
+    active   = @(@(), 'ngate', '', 'ngate')
+    work     = @(@(), 'ngate')
+    personal = @()
+}
+$cfg = Build-Config $sel $null
+Check 'Build-Config: в activeClients нет пустых id' (@($cfg.activeClients | Where-Object { -not ([string]$_).Trim() }).Count -eq 0)
+Check 'Build-Config: activeClients без дублей' (@($cfg.activeClients).Count -eq 1 -and [string]$cfg.activeClients[0] -eq 'ngate')
+Check 'Build-Config: work без пустых' (@($cfg.groups[0].members | Where-Object { -not ([string]$_).Trim() }).Count -eq 0)
+Check 'Build-Config: personal пуст, но без null' (@($cfg.groups[1].members).Count -eq 0)
+
+# Get-Prop/Get-List/Set-RawProp/Remove-EmptyIds загружены выше через $want
+$script:Raw = [pscustomobject]@{
+    activeClients = @(@(), 'happ', '')
+    groups = @(
+        [pscustomobject]@{ id = 'work'; members = @(@(), 'ngate', ' ') },
+        [pscustomobject]@{ id = 'personal'; members = @('happ') }
+    )
+}
+$changed = Remove-EmptyIds
+Check 'редактор: пустые id вычищаются при загрузке' ($changed -eq $true)
+Check 'редактор: activeClients после чистки' (@($script:Raw.activeClients).Count -eq 1 -and [string]$script:Raw.activeClients[0] -eq 'happ')
+Check 'редактор: members work после чистки' (@($script:Raw.groups[0].members).Count -eq 1)
+Check 'редактор: повторная чистка ничего не меняет' ((Remove-EmptyIds) -eq $false)
 
 Write-Host ''
 Write-Host ("итог: {0}/{1}" -f $script:pass, ($script:pass + $script:fail))

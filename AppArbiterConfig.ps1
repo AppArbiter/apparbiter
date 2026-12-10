@@ -28,7 +28,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppTitle = 'AppArbiter — редактор конфигурации'
-$AppVersion = '1.12.5'
+$AppVersion = '1.12.6'
 $MonitorTaskName = 'AppArbiterMonitor'
 
 # %ProgramData% есть только на Windows; вне Windows (проверки в ВМ) — папка скрипта.
@@ -471,8 +471,27 @@ Write-EditorLog "запуск GUI, версия $AppVersion, каталог $PSS
 
 $script:Catalog = Get-CatalogMap $CatalogPath
 Write-EditorLog ("каталог загружен: {0} записей" -f @($script:Catalog.Keys).Count)
+# Лечим конфиг, испорченный сборкой: пустые и вложенные пустые id в activeClients
+# и members раньше блокировали сохранение ошибкой «пустой id».
+function Remove-EmptyIds {
+    $changed = $false
+    $before = @(Get-List $script:Raw 'activeClients')
+    $after = @($before | ForEach-Object { [string]$_ } | Where-Object { $_.Trim() } | Select-Object -Unique)
+    if ($before.Count -ne $after.Count) { Set-RawProp 'activeClients' $after; $changed = $true }
+    foreach ($g in @(Get-List $script:Raw 'groups')) {
+        if (-not $g) { continue }
+        $mid = [string](Get-Prop $g 'id')
+        $mb = @(Get-List $g 'members')
+        $ma = @($mb | ForEach-Object { [string]$_ } | Where-Object { $_.Trim() } | Select-Object -Unique)
+        if ($mb.Count -ne $ma.Count) { $g | Add-Member -NotePropertyName 'members' -NotePropertyValue $ma -Force; $changed = $true }
+    }
+    return $changed
+}
+
 $script:Read = Read-ConfigRaw $ConfigPath
-Write-EditorLog ("конфиг прочитан: Ok={0}" -f $script:Read.Ok)
+$script:CleanedIds = $false
+if ($script:Read.Ok) { $script:CleanedIds = Remove-EmptyIds }
+Write-EditorLog ("конфиг прочитан: Ok={0}; пустые id вычищены={1}" -f $script:Read.Ok, $script:CleanedIds)
 if (-not $script:Read.Ok) {
     [System.Windows.Forms.MessageBox]::Show(
         "config.json не разбирается как JSON:`r`n$($script:Read.Error)`r`n`r`nИсправьте файл вручную или восстановите config.json.bak.",

@@ -3,6 +3,19 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.12.6] — 2026-12-10
+
+### Исправлено
+- **«activeClients: пустой id» в редакторе.** `Select-Clients` возвращает результат через
+  `,$g`, поэтому при пустом выборе в `activeClients`/`members` попадал вложенный пустой
+  массив и в JSON — элемент без id. `Build-Config` теперь нормализует три списка
+  (active/work/personal) в строки и выбрасывает пустые; редактор при загрузке
+  вычищает пустые id из `activeClients` и `members` (`Remove-EmptyIds`) и пишет результат
+  в `editor.log`. Сохранение больше не блокируется старой порчей конфига.
+
+### Изменено
+- Дефолтный набор личного VPN: только `happ` (было `happ`, `flclash`, `v2rayn`).
+
 ## [1.12.5] — 2026-12-10
 
 ### Исправлено

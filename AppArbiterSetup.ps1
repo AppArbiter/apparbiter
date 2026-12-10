@@ -28,7 +28,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.12.5'
+$AppVersion   = '1.12.6'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -38,7 +38,7 @@ $CatalogSrc = Join-Path $InstallDir 'clients.catalog.json'
 # Это список «кого мониторить» (activeClients), а не принадлежность к группе:
 # группа каждого клиента берётся из его defaultGroup в clients.catalog.json.
 $DefaultWorkActive     = @('ngate', 'iva', 'onyx', 'citrix')  # рабочая группа
-$DefaultPersonalActive = @('happ', 'flclash', 'v2rayn')       # личный VPN (Happ, FlClash, v2rayN)
+$DefaultPersonalActive = @('happ')                            # личный VPN: по умолчанию только Happ
 $DefaultActive = @($DefaultWorkActive + $DefaultPersonalActive)
 $RuntimeFiles  = @('AppArbiter.ps1', 'TrayIcon.ps1', 'AppArbiterConfig.ps1', 'clients.catalog.json')
 # Лаунчер копируется отдельно — в подпапку launchers\ (см. Copy-LauncherRuntime).
@@ -327,15 +327,25 @@ function Build-Config($selection, $existing) {
     }
     $newOriginal = Get-SelectionValue $selection 'serviceOriginal'
     if ($newOriginal) { foreach ($n in $newOriginal.Keys) { $svcOriginal[$n] = $newOriginal[$n] } }
+    # Select-Clients возвращает результат через `,$g`, поэтому при пустом выборе
+    # в active/members попадал вложенный пустой массив, а в JSON — элемент без id
+    # (редактор потом ругался «activeClients: пустой id» и не давал сохранить).
+    $clean = {
+        param($v)
+        return @($v | ForEach-Object { [string]$_ } | Where-Object { $_.Trim() } | Select-Object -Unique)
+    }
+    $activeIds = & $clean $selection.active
+    $workIds = & $clean $selection.work
+    $personalIds = & $clean $selection.personal
     $groups = @(
-        @{ id = 'work'; label = 'Рабочие'; members = @($selection.work) },
-        @{ id = 'personal'; label = 'Личные'; members = @($selection.personal) }
+        @{ id = 'work'; label = 'Рабочие'; members = @($workIds) },
+        @{ id = 'personal'; label = 'Личные'; members = @($personalIds) }
     )
     return [ordered]@{
         schemaVersion   = 1
         startupGraceSec = $grace
         serviceCheckSec = $svcCheck
-        activeClients   = @($selection.active)
+        activeClients   = @($activeIds)
         groups          = $groups
         clientOverrides = $overrides
         learnedRules    = $learned
