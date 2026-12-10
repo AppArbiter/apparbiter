@@ -2,10 +2,10 @@
 
 ### Requirement: Double-click install entry point
 
-Поставка SHALL содержать `Установить.cmd`, запускающий установщик по двойному клику с самостоятельным запросом прав администратора; запуск `AppArbiterSetup.ps1` из консоли SHALL оставаться работоспособным.
+Поставка SHALL содержать `INSTALL.cmd`, запускающий установщик по двойному клику с самостоятельным запросом прав администратора; запуск `AppArbiterSetup.ps1` из консоли SHALL оставаться работоспособным.
 
 #### Scenario: Double click without elevation
-- **WHEN** пользователь дважды кликает `Установить.cmd` без прав администратора
+- **WHEN** пользователь дважды кликает `INSTALL.cmd` без прав администратора
 - **THEN** обёртка перезапускает себя с запросом UAC и после подтверждения запускает установщик из своей папки
 
 #### Scenario: Run as administrator from context menu
@@ -13,8 +13,12 @@
 - **THEN** обёртка сразу запускает установщик, без повторного запроса прав
 
 #### Scenario: Missing script next to wrapper
-- **WHEN** рядом с `Установить.cmd` нет `AppArbiterSetup.ps1`
+- **WHEN** рядом с `INSTALL.cmd` нет `AppArbiterSetup.ps1`
 - **THEN** обёртка сообщает, что архив нужно распаковать целиком, и не запускает ничего
+
+#### Scenario: Latin entry point name
+- **WHEN** пользователь распаковывает архив
+- **THEN** файл входа называется `INSTALL.cmd` (латиница), файла `Установить.cmd` в поставке нет
 
 #### Scenario: Elevation declined
 - **WHEN** пользователь отказывает в запросе UAC
@@ -34,4 +38,4 @@
 
 #### Scenario: Archive contents
 - **WHEN** пользователь распаковывает архив релиза
-- **THEN** внутри ровно поставочные файлы (скрипты, каталог клиентов, `Установить.cmd`, QUICKSTART, LICENSE и `docs/`), без `openspec/`, `tools/` и прочих файлов разработки
+- **THEN** внутри ровно поставочные файлы (скрипты, каталог клиентов, `INSTALL.cmd`, QUICKSTART, LICENSE и `docs/`), без `openspec/`, `tools/` и прочих файлов разработки
