@@ -1,6 +1,6 @@
 # AppArbiter — техническое описание для передачи в разработку
 
-**Версия:** 1.15.0
+**Версия:** 1.15.1
 **Платформа:** Windows 10/11
 **Стек:** PowerShell 5.1 + C# (inline через `Add-Type`)
 
@@ -911,3 +911,26 @@ Runner в `Contents/MacOS/` вызывает ядро из своего банд
 ---
 
 *Документ подготовлен 2026-11-09. Исходные 4 файла `.ps1` и README.md прилагаются отдельно.*
+
+## macOS Gate: формат `launchers.conf`
+
+Построчный, UTF-8 без BOM, комментарии — `#`. Поля разделены `|`:
+
+```
+id|label|bundleid|path|country_enabled|country_mode|country_code|host_enabled|host_method|host_host|host_port|host_url|host_expect|host_timeout|onFail
+```
+
+- `country_enabled` — `1`/`0`; `country_mode` — `allow`/`deny`; `country_code` — ISO 3166-1 alpha-2.
+- `host_enabled` — `1`/`0`; `host_method` — `tcp`/`ping`/`http`; `host_expect` — `up`/`down`;
+  `host_timeout` — секунды.
+- `onFail` — `block`/`warn`/`allow`; при отсутствии поля — `warn`.
+
+Старые записи из четырёх полей (`id|label|bundleid|path`) остаются валидными:
+недостающие поля получают значения по умолчанию (RU, allow, хост выключен, `warn`),
+поэтому поведение прежних установок не меняется. Некорректные значения полей
+откатываются к этим же умолчаниям, а не ломают запуск.
+
+Проверки: `gate_verdict_code` (код страны / `mixed` / `noanswer`),
+`gate_country_decision` (`allow`/`deny` → `ok`/`fail`/`unknown`),
+`gate_host_probe` (`tcp` через `nc -z -G`, `ping -c 1 -t`, `http` через `curl` → 200),
+`gate_host_decision` (сравнение с ожиданием). Настройка — `macos/set-AppArbiterGateCheck.sh`.

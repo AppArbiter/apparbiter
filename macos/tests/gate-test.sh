@@ -195,7 +195,7 @@ assert_eq 'ru → launch' "$(sed -n 's/.*action=\([a-z]*\).*/\1/p' "$APPARBITER_
 assert_true 'open -b вызван' "$(grep -q -- '-b ru.cryptopro.ngate' "$STUB_LOG" && echo 1 || echo 0)"
 assert_true 'диалог с 3 с'  "$(grep -q 'giving up after 3' "$STUB_LOG" && echo 1 || echo 0)"
 
-FAKE_CF='loc=DE'; FAKE_IPAPI='{"country":"Germany"}'; FAKE_IPINFO='DE'
+FAKE_CF='loc=DE'; FAKE_IPAPI='{"country":"DE"}'; FAKE_IPINFO='DE'
 FAKE_BUTTON='Отмена'
 export FAKE_CF FAKE_IPAPI FAKE_IPINFO FAKE_BUTTON
 rm -f "$APPARBITER_LOG_DIR/launcher.log" "$STUB_LOG"
@@ -210,15 +210,16 @@ gate_main 'ngate'
 assert_eq 'nonru + согласие → override' "$(sed -n 's/.*action=\([a-z]*\).*/\1/p' "$APPARBITER_LOG_DIR/launcher.log")" 'override'
 
 FAKE_CF='FAIL'; FAKE_IPAPI='FAIL'; FAKE_IPINFO='FAIL'
-FAKE_BUTTON='Запустить'
+FAKE_BUTTON='Всё равно запустить'
 export FAKE_CF FAKE_IPAPI FAKE_IPINFO FAKE_BUTTON
 rm -f "$APPARBITER_LOG_DIR/launcher.log" "$STUB_LOG"
 gate_main 'ngate'
 assert_eq 'noanswer + согласие → manual' "$(sed -n 's/.*action=\([a-z]*\).*/\1/p' "$APPARBITER_LOG_DIR/launcher.log")" 'manual'
 assert_true 'текст ручной проверки' "$(grep -q 'Нет ответа от сервисов проверки гео-IP' "$STUB_LOG" && echo 1 || echo 0)"
 
-FAKE_CF='loc=RU'; FAKE_IPAPI='{"country":"Germany"}'; FAKE_IPINFO='RU'
-export FAKE_CF FAKE_IPAPI FAKE_IPINFO
+FAKE_CF='loc=RU'; FAKE_IPAPI='{"country":"DE"}'; FAKE_IPINFO='RU'
+FAKE_BUTTON='Всё равно запустить'
+export FAKE_CF FAKE_IPAPI FAKE_IPINFO FAKE_BUTTON
 rm -f "$APPARBITER_LOG_DIR/launcher.log" "$STUB_LOG"
 gate_main 'ngate'
 assert_eq 'mixed + согласие → manual' "$(sed -n 's/.*action=\([a-z]*\).*/\1/p' "$APPARBITER_LOG_DIR/launcher.log")" 'manual'
@@ -242,6 +243,57 @@ EOF
 rm -f "$APPARBITER_LOG_DIR/launcher.log"
 gate_main 'ngate'
 assert_eq 'нет приложения → noexe' "$(sed -n 's/.*action=\([a-z]*\).*/\1/p' "$APPARBITER_LOG_DIR/launcher.log")" 'noexe'
+
+printf '\nПроверки страны и хоста (1.15.0):\n'
+assert_eq 'вердикт: одна страна'      "$(gate_verdict_code 'RU' 'RU' '')" 'RU'
+assert_eq 'вердикт: разные страны'    "$(gate_verdict_code 'RU' 'NL' '')" 'mixed'
+assert_eq 'вердикт: ни одного ответа' "$(gate_verdict_code '' '' '')" 'noanswer'
+assert_eq 'вердикт: два из трёх'      "$(gate_verdict_code 'NL' 'NL' '')" 'NL'
+
+assert_eq 'allow: страна совпала'        "$(gate_country_decision 'RU' 'allow' 'RU')" 'ok'
+assert_eq 'allow: страна другая'         "$(gate_country_decision 'NL' 'allow' 'RU')" 'fail'
+assert_eq 'deny: страна совпала'         "$(gate_country_decision 'RU' 'deny' 'RU')" 'fail'
+assert_eq 'deny: страна другая'          "$(gate_country_decision 'NL' 'deny' 'RU')" 'ok'
+assert_eq 'mixed всегда unknown'         "$(gate_country_decision 'mixed' 'allow' 'RU')" 'unknown'
+assert_eq 'noanswer всегда unknown'      "$(gate_country_decision 'noanswer' 'deny' 'RU')" 'unknown'
+
+assert_eq 'хост: up при ожидании up'     "$(gate_host_decision 'up' 'up')" 'ok'
+assert_eq 'хост: up при ожидании down'   "$(gate_host_decision 'up' 'down')" 'fail'
+assert_eq 'хост: down при ожидании down' "$(gate_host_decision 'down' 'down')" 'ok'
+assert_eq 'хост: down при ожидании up'   "$(gate_host_decision 'down' 'up')" 'fail'
+
+# конфиг: полные 15 полей
+G_CONF="$WORK/data/full.conf"
+printf 'corp|Корп||/Applications/Corp.app|1|deny|NL|1|http|corp.local|8443|https://corp.local/health|down|4|warn\n' > "$G_CONF"
+gate_config_lookup 'corp' >/dev/null
+assert_eq 'конфиг: страна включена'    "$G_C_EN" '1'
+assert_eq 'конфиг: направление deny'   "$G_C_MODE" 'deny'
+assert_eq 'конфиг: код NL'             "$G_C_CODE" 'NL'
+assert_eq 'конфиг: хост включён'       "$G_H_EN" '1'
+assert_eq 'конфиг: способ http'        "$G_H_METHOD" 'http'
+assert_eq 'конфиг: хост и порт'        "$G_H_HOST:$G_H_PORT" 'corp.local:8443'
+assert_eq 'конфиг: url'                "$G_H_URL" 'https://corp.local/health'
+assert_eq 'конфиг: ожидание down'      "$G_H_EXPECT" 'down'
+assert_eq 'конфиг: таймаут 4'          "$G_H_TIMEOUT" '4'
+assert_eq 'конфиг: onFail warn'        "$G_ONFAIL" 'warn'
+
+# конфиг: старый формат из 4 полей — значения по умолчанию
+G_CONF="$WORK/data/legacy.conf"
+printf 'old|Старая||/Applications/Old.app\n' > "$G_CONF"
+gate_config_lookup 'old' >/dev/null
+assert_eq 'старый формат: страна RU'   "$G_C_CODE" 'RU'
+assert_eq 'старый формат: allow'       "$G_C_MODE" 'allow'
+assert_eq 'старый формат: хост выкл'   "$G_H_EN" '0'
+assert_eq 'старый формат: onFail warn (как раньше)' "$G_ONFAIL" 'warn'
+
+# конфиг: мусор в полях не ломает проверки
+G_CONF="$WORK/data/junk.conf"
+printf 'j|J||/Applications/J.app|1|what|RU|1|dig|h|1||?|x|??|???\n' > "$G_CONF"
+gate_config_lookup 'j' >/dev/null
+assert_eq 'мусор: режим откатился к allow' "$G_C_MODE" 'allow'
+assert_eq 'мусор: способ откатился к tcp'  "$G_H_METHOD" 'tcp'
+assert_eq 'мусор: ожидание откатилось к up' "$G_H_EXPECT" 'up'
+assert_eq 'мусор: onFail откатился к warn' "$G_ONFAIL" 'warn'
 
 printf '\nИТОГ: %s PASS, %s FAIL\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1

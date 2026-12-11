@@ -9,7 +9,7 @@
 #
 # Рабочее ПО: NGate и IVA Connect. Citrix исключён. VPN-клиенты не предлагаются.
 
-G_VERSION='macos-1.0'
+G_VERSION='macos-1.1'
 G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}"
 G_LOG_DIR="${APPARBITER_LOG_DIR:-$HOME/Library/Logs/AppArbiter}"
 G_CONF="$G_DATA_DIR/launchers.conf"
@@ -172,7 +172,10 @@ RUNNER
             warn "не удалось скопировать иконку для $_w_label"
     fi
 
-    printf '%s|%s|%s|%s\n' "$_w_id" "$_w_label" "$_w_bid" "$_w_target" >> "$G_CONF.new"
+    # 15 полей: проверки по умолчанию — страна RU (allow), хост выключен, onFail=block
+    printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' \
+        "$_w_id" "$_w_label" "$_w_bid" "$_w_target" \
+        '1' 'allow' 'RU' '0' 'tcp' '' '443' '' 'up' '3' 'block' >> "$G_CONF.new"
     say "  создана: $_w_bundle"
     return 0
 }

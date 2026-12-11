@@ -63,8 +63,10 @@ printf '\nКонфиг:\n'
 CONF="$APPARBITER_DATA_DIR/launchers.conf"
 assert_true 'конфиг создан'      "$([ -f "$CONF" ] && echo 1 || echo 0)"
 assert_eq 'строк данных'         "$(grep -vc '^#' "$CONF")" '2'
-assert_true 'путь NGate'         "$(grep -q "^ngate|CryptoPro NGate|.*|$APPS/NGate.app$" "$CONF" && echo 1 || echo 0)"
-assert_true 'пробел в пути IVA'  "$(grep -q "^iva|IVA Connect|.*|$APPS/IVA Connect.app$" "$CONF" && echo 1 || echo 0)"
+assert_true 'путь NGate'         "$(grep -q "^ngate|CryptoPro NGate|[^|]*|$APPS/NGate.app|" "$CONF" && echo 1 || echo 0)"
+assert_true 'пробел в пути IVA'  "$(grep -q "^iva|IVA Connect|[^|]*|$APPS/IVA Connect.app|" "$CONF" && echo 1 || echo 0)"
+assert_true 'проверки по умолчанию в записи' "$(grep -q "^ngate|CryptoPro NGate|[^|]*|[^|]*|1|allow|RU|0|tcp||443||up|3|block$" "$CONF" && echo 1 || echo 0)"
+assert_true 'ярлык умеет проверку хоста' "$(grep -q 'gate_host_probe' "$W1/Contents/Resources/AppArbiterGate.sh" && echo 1 || echo 0)"
 assert_true 'Citrix нет в конфиге' "$(grep -qi citrix "$CONF" && echo 0 || echo 1)"
 
 printf '\nПовторная установка: существующее не перезаписывается без согласия:\n'

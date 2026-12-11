@@ -110,3 +110,47 @@ sh tools/check-sh.sh             # синтаксис и переносимос�
 Реальные `osascript`-диалоги, JXA-разбор JSON, `open -b`/`open -a`, генерация
 `.app` и поведение Gatekeeper проверяются только на macOS — см. CI
 (`.github/workflows/macos.yml`).
+
+## Проверки перед запуском
+
+У каждой обёртки две независимые проверки — как в Windows-версии.
+
+**Страна выхода.** По умолчанию требуется RU. Направление и код меняются:
+
+```sh
+sh set-AppArbiterGateCheck.sh 1c --country deny --code RU   # пускать только при НЕ-RU
+sh set-AppArbiterGateCheck.sh 1c --country allow --code NL  # пускать только при NL
+sh set-AppArbiterGateCheck.sh 1c --country off              # не проверять страну
+```
+
+Код — ISO 3166-1 alpha-2 (`RU`, `NL`, `US`). Проверка опрашивает три публичных
+geo-ip сервиса; если они ответили разными странами или не ответили — Gate спросит,
+запускать ли программу.
+
+**Доступность хоста.** Три способа, по умолчанию выключена:
+
+```sh
+sh set-AppArbiterGateCheck.sh 1c --host tcp  --host-name corp.local --host-port 443 --host-expect up
+sh set-AppArbiterGateCheck.sh 1c --host ping --host-name 10.0.0.1 --host-expect down
+sh set-AppArbiterGateCheck.sh 1c --host http --host-name corp.local --host-port 8443 \
+    --host-url https://corp.local/health --host-expect up
+sh set-AppArbiterGateCheck.sh 1c --host off
+```
+
+`tcp` открывает TCP-соединение (nc), `ping` шлёт один ICMP-пакет (часто режется
+файрволами), `http` ждёт код 200. `--host-expect down` — наоборот, требует, чтобы
+хост не отвечал (удобно проверять, что VPN на роутере выключен).
+
+**Что делать при провале:** `--on-fail block` (не пускать), `--on-fail warn`
+(спросить, по умолчанию), `--on-fail allow` (пускать всегда, только писать в лог).
+
+Посмотреть текущие настройки:
+
+```sh
+sh set-AppArbiterGateCheck.sh        # список записей
+sh set-AppArbiterGateCheck.sh 1c     # проверки одной записи
+```
+
+Файл настроек — `~/Library/Application Support/AppArbiter/launchers.conf`,
+формат: `id|label|bundleid|path|country_enabled|country_mode|country_code|`
+`host_enabled|host_method|host_host|host_port|host_url|host_expect|host_timeout|onFail`.

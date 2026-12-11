@@ -202,3 +202,29 @@ The system SHALL распространяться как скрипт, запу�
 
 - **WHEN** выполняется удаление
 - **THEN** удаляются только обёртки с идентификатором AppArbiter, конфиг и лог; сторонние приложения и их файлы не затрагиваются
+
+## ADDED Requirements
+
+### Requirement: Gate checks parity
+
+Обёртка Gate на macOS SHALL поддерживать те же проверки перед запуском, что и Windows: страну выхода с направлением `allow`/`deny` и доступность хоста одним из способов `tcp`, `ping`, `http`. Настройки SHALL храниться в `launchers.conf` и SHALL иметь значения по умолчанию, чтобы записи прежнего формата продолжали работать.
+
+#### Scenario: Legacy launcher keeps working
+
+- **WHEN** в `launchers.conf` запись содержит только четыре поля `id|label|bundleid|path`
+- **THEN** Gate проверяет страну RU (allow), не проверяет хост и при провале спрашивает пользователя
+
+#### Scenario: Country denied
+
+- **WHEN** задано `country_mode=deny`, `country_code=NL`, а geo-сервисы ответили `NL`
+- **THEN** запуск блокируется согласно `onFail` или решается пользователем
+
+#### Scenario: Host must be down
+
+- **WHEN** задано `host_method=tcp`, `host_host=corp.local`, `host_port=443`, `host_expect=down`, но порт принимает соединения
+- **THEN** проверка считается непройденной и применяется `onFail`
+
+#### Scenario: Configuration without GUI
+
+- **WHEN** пользователь запускает `set-AppArbiterGateCheck.sh <id> --country deny --code RU --host off`
+- **THEN** запись в `launchers.conf` перезаписывается с новыми значениями, остальные записи не меняются

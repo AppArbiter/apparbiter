@@ -17,13 +17,19 @@
 #   APPARBITER_DATA_DIR, APPARBITER_LOG_DIR, APPARBITER_CONF
 #   APPARBITER_CURL, APPARBITER_OSASCRIPT, APPARBITER_OPEN
 
-G_VERSION='macos-1.0'
+G_VERSION='macos-1.1'
 G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}"
 G_LOG_DIR="${APPARBITER_LOG_DIR:-$HOME/Library/Logs/AppArbiter}"
 G_CONF="${APPARBITER_CONF:-$G_DATA_DIR/launchers.conf}"
 G_CURL="${APPARBITER_CURL:-/usr/bin/curl}"
 G_OSASCRIPT="${APPARBITER_OSASCRIPT:-/usr/bin/osascript}"
 G_OPEN="${APPARBITER_OPEN:-open}"
+# Для проверки хоста: ping и nc есть в macOS всегда, но пути настраиваемые — тесты
+# подменяют их заглушками.
+G_PING="${APPARBITER_PING:-/sbin/ping}"
+G_NC="${APPARBITER_NC:-/usr/bin/nc}"
+if [ ! -x "$G_PING" ]; then G_PING=$(command -v ping 2>/dev/null); fi
+if [ ! -x "$G_NC" ]; then G_NC=$(command -v nc 2>/dev/null); fi
 G_TIMEOUT=2
 
 # Три независимых сервиса, замеренные из RU. Остальные кандидаты (ip-api, ifconfig.co,
@@ -112,6 +118,76 @@ gate_verdict() {
     fi
 }
 
+# Код страны по трём ответам: 'RU' / 'mixed' / 'noanswer'.
+gate_verdict_code() {
+    _w_n=0
+    _w_code=''
+    _w_mixed=0
+    for _w_c in "$1" "$2" "$3"; do
+        if [ -z "$_w_c" ]; then continue; fi
+        _w_n=$((_w_n + 1))
+        if [ -z "$_w_code" ]; then
+            _w_code=$_w_c
+        elif [ "$_w_c" != "$_w_code" ]; then
+            _w_mixed=1
+        fi
+    done
+    if [ "$_w_n" -eq 0 ]; then printf 'noanswer'; return 0; fi
+    if [ "$_w_mixed" -eq 1 ]; then printf 'mixed'; return 0; fi
+    printf '%s' "$_w_code"
+}
+
+# ok | fail | unknown — устраивает ли страну проверка (allow/deny).
+gate_country_decision() {
+    _k_verdict=$1; _k_mode=$2; _k_code=$3
+    case "$_k_verdict" in
+        mixed|noanswer) printf 'unknown'; return 0 ;;
+    esac
+    if [ "$_k_mode" = 'deny' ]; then
+        if [ "$_k_verdict" = "$_k_code" ]; then printf 'fail'; else printf 'ok'; fi
+    else
+        if [ "$_k_verdict" = "$_k_code" ]; then printf 'ok'; else printf 'fail'; fi
+    fi
+}
+
+# up | down. Способы: tcp (nc -z), ping, http (curl -> код 200).
+gate_host_probe() {
+    _q_method=$1; _q_host=$2; _q_port=$3; _q_url=$4; _q_timeout=$5
+    case "$_q_method" in
+        ping)
+            if [ -n "$G_PING" ] && "$G_PING" -c 1 -t "$_q_timeout" "$_q_host" >/dev/null 2>&1; then
+                printf 'up'
+            else
+                printf 'down'
+            fi
+            ;;
+        http)
+            if [ -z "$_q_url" ]; then _q_url="http://$_q_host:$_q_port/"; fi
+            _q_code=''
+            if [ -n "$G_CURL" ]; then
+                _q_code=$("$G_CURL" -s -o /dev/null -w '%{http_code}' --max-time "$_q_timeout" "$_q_url" 2>/dev/null)
+            fi
+            if [ "$_q_code" = '200' ]; then printf 'up'; else printf 'down'; fi
+            ;;
+        *)
+            if [ -n "$G_NC" ] && "$G_NC" -z -G "$_q_timeout" "$_q_host" "$_q_port" >/dev/null 2>&1; then
+                printf 'up'
+            else
+                printf 'down'
+            fi
+            ;;
+    esac
+}
+
+# ok | fail — совпало ли фактическое состояние с ожиданием.
+gate_host_decision() {
+    if [ "$2" = 'down' ]; then
+        if [ "$1" = 'down' ]; then printf 'ok'; else printf 'fail'; fi
+    else
+        if [ "$1" = 'up' ]; then printf 'ok'; else printf 'fail'; fi
+    fi
+}
+
 gate_format_services() {
     _f_out=''
     for _f_pair in "cf:$1" "ipapi:$2" "ipinfo:$3"; do
@@ -175,11 +251,25 @@ gate_clean_reason() {
 }
 
 # ---------- конфиг ----------
-# Плоский построчный формат: id|label|bundleid|path. Пустые строки и '#' игнорируются.
+# Формат строки (поля после пути необязательны, пустые — значения по умолчанию):
+# id|label|bundleid|path|country_enabled|country_mode|country_code|host_enabled|
+# host_method|host_host|host_port|host_url|host_expect|host_timeout|onFail
+# country_mode: allow|deny; host_method: tcp|ping|http; host_expect: up|down;
+# onFail: block|warn|allow.
+gate_config_defaults() {
+    G_C_EN='1'; G_C_MODE='allow'; G_C_CODE='RU'
+    G_H_EN='0'; G_H_METHOD='tcp'; G_H_HOST=''; G_H_PORT='443'
+    G_H_URL=''; G_H_EXPECT='up'; G_H_TIMEOUT='3'
+    # по умолчанию спрашиваем (как вели себя записи старого формата);
+    # block задаётся явно установщиком или set-AppArbiterGateCheck.sh
+    G_ONFAIL='warn'
+}
+
 gate_config_lookup() {
     G_LABEL="$1"
     G_BUNDLEID=''
     G_PATH=''
+    gate_config_defaults
     if [ ! -f "$G_CONF" ]; then
         return 1
     fi
@@ -191,11 +281,27 @@ gate_config_lookup() {
         if [ "$_c_id" != "$1" ]; then
             continue
         fi
-        _c_rest=${_c_line#*|}
-        G_LABEL=${_c_rest%%|*}
-        _c_rest=${_c_rest#*|}
-        G_BUNDLEID=${_c_rest%%|*}
-        G_PATH=${_c_rest#*|}
+        IFS='|' read -r _f_id _f_label _f_bid _f_path _f_cen _f_cmode _f_ccode _f_hen _f_hm _f_hh _f_hp _f_hu _f_he _f_ht _f_of <<EOF
+$_c_line
+EOF
+        G_LABEL=$_f_label
+        G_BUNDLEID=$_f_bid
+        G_PATH=$_f_path
+        if [ -n "$_f_cen" ]; then G_C_EN=$_f_cen; fi
+        if [ -n "$_f_cmode" ]; then G_C_MODE=$_f_cmode; fi
+        if [ -n "$_f_ccode" ]; then G_C_CODE=$(printf '%s' "$_f_ccode" | tr '[:lower:]' '[:upper:]'); fi
+        if [ -n "$_f_hen" ]; then G_H_EN=$_f_hen; fi
+        if [ -n "$_f_hm" ]; then G_H_METHOD=$_f_hm; fi
+        if [ -n "$_f_hh" ]; then G_H_HOST=$_f_hh; fi
+        if [ -n "$_f_hp" ]; then G_H_PORT=$_f_hp; fi
+        if [ -n "$_f_hu" ]; then G_H_URL=$_f_hu; fi
+        if [ -n "$_f_he" ]; then G_H_EXPECT=$_f_he; fi
+        if [ -n "$_f_ht" ]; then G_H_TIMEOUT=$_f_ht; fi
+        if [ -n "$_f_of" ]; then G_ONFAIL=$_f_of; fi
+        case "$G_C_MODE" in allow|deny) : ;; *) G_C_MODE='allow' ;; esac
+        case "$G_H_METHOD" in tcp|ping|http) : ;; *) G_H_METHOD='tcp' ;; esac
+        case "$G_H_EXPECT" in up|down) : ;; *) G_H_EXPECT='up' ;; esac
+        case "$G_ONFAIL" in block|warn|allow) : ;; *) G_ONFAIL='warn' ;; esac
         return 0
     done < "$G_CONF"
     return 1
@@ -278,70 +384,102 @@ gate_main() {
         return 1
     fi
 
-    gate_probe 'cf';     _m_cf=$G_COUNTRY;     _m_cf_ip=$G_IP
-    gate_probe 'ipapi';  _m_ipapi=$G_COUNTRY;  _m_ipapi_ip=$G_IP
-    gate_probe 'ipinfo'; _m_ipinfo=$G_COUNTRY; _m_ipinfo_ip=$G_IP
-
-    _m_verdict=$(gate_verdict "$_m_cf" "$_m_ipapi" "$_m_ipinfo")
-    _m_svc=$(gate_format_services "$_m_cf" "$_m_ipapi" "$_m_ipinfo")
-    _m_details=$(gate_service_details "$_m_cf" "$_m_ipapi" "$_m_ipinfo" "$_m_cf_ip" "$_m_ipapi_ip" "$_m_ipinfo_ip")
-
+    _m_verdict='skip'
+    _m_svc='-'
+    _m_details=''
     _m_launch=0
     _m_action='cancel'
     _m_extra=''
     _m_fail=''
+    _m_fail_lines=''
+    _m_unknown=0
 
-    case "$_m_verdict" in
-        ru)
-            gate_dialog "Регион RU — запускаю $G_LABEL.
+    if [ "$G_C_EN" = '1' ]; then
+        gate_probe 'cf';     _m_cf=$G_COUNTRY;     _m_cf_ip=$G_IP
+        gate_probe 'ipapi';  _m_ipapi=$G_COUNTRY;  _m_ipapi_ip=$G_IP
+        gate_probe 'ipinfo'; _m_ipinfo=$G_COUNTRY; _m_ipinfo_ip=$G_IP
+        _m_verdict=$(gate_verdict_code "$_m_cf" "$_m_ipapi" "$_m_ipinfo")
+        _m_svc=$(gate_format_services "$_m_cf" "$_m_ipapi" "$_m_ipinfo")
+        _m_details=$(gate_service_details "$_m_cf" "$_m_ipapi" "$_m_ipinfo" "$_m_cf_ip" "$_m_ipapi_ip" "$_m_ipinfo_ip")
+        _m_dec=$(gate_country_decision "$_m_verdict" "$G_C_MODE" "$G_C_CODE")
+        if [ "$_m_dec" = 'fail' ]; then
+            _m_want="должна быть $G_C_CODE"
+            if [ "$G_C_MODE" = 'deny' ]; then _m_want="НЕ должна быть $G_C_CODE"; fi
+            _m_fail_lines="Страна выхода: $_m_verdict. Ожидалось: $_m_want.
+$_m_details"
+        elif [ "$_m_dec" = 'unknown' ]; then
+            _m_unknown=1
+            if [ "$_m_verdict" = 'mixed' ]; then
+                _m_fail_lines="Сервисы проверки гео-IP вернули разные страны.
+$_m_details"
+            else
+                _m_fail_lines="Нет ответа от сервисов проверки гео-IP.
+$_m_details"
+            fi
+        fi
+    fi
+
+    if [ "$G_H_EN" = '1' ]; then
+        _m_up=$(gate_host_probe "$G_H_METHOD" "$G_H_HOST" "$G_H_PORT" "$G_H_URL" "$G_H_TIMEOUT")
+        _m_svc="$_m_svc|host=$G_H_METHOD:$G_H_HOST:$G_H_PORT:$_m_up"
+        _m_hd=$(gate_host_decision "$_m_up" "$G_H_EXPECT")
+        if [ "$_m_hd" = 'fail' ]; then
+            _m_exp='доступен'
+            if [ "$G_H_EXPECT" = 'down' ]; then _m_exp='недоступен'; fi
+            _m_got='недоступен'
+            if [ "$_m_up" = 'up' ]; then _m_got='доступен'; fi
+            if [ -n "$_m_fail_lines" ]; then
+                _m_fail_lines="$_m_fail_lines
+
+Проверка хоста $G_H_METHOD $G_H_HOST:$G_H_PORT: $_m_got, ожидалось — $_m_exp."
+            else
+                _m_fail_lines="Проверка хоста $G_H_METHOD $G_H_HOST:$G_H_PORT: $_m_got, ожидалось — $_m_exp."
+            fi
+        fi
+    fi
+
+    if [ -z "$_m_fail_lines" ]; then
+        if [ "$G_C_EN" = '1' ]; then
+            gate_dialog "Регион $_m_verdict — запускаю $G_LABEL.
 
 $_m_details
 
 Окно закроется через 3 секунды." 'Запустить' 'Запустить' 3 note >/dev/null
+        fi
+        _m_launch=1
+        _m_action='launch'
+    elif [ "$_m_unknown" -eq 1 ]; then
+        # результат проверки не определён — решает пользователь, как при провале
+        _m_ans=$(gate_dialog "$_m_fail_lines
+
+Всё равно запустить $G_LABEL?" 'Отмена|Всё равно запустить' 'Отмена' 0 caution)
+        _m_btn=$(gate_dialog_button "$_m_ans")
+        if [ "$_m_btn" = 'Всё равно запустить' ]; then
             _m_launch=1
-            _m_action='launch'
-            ;;
-        nonru)
-            _m_ans=$(gate_dialog "Выходной IP НЕ в России — вероятно, VPN на роутере включён.
-
-$_m_details
-
-Запуск '$G_LABEL' заблокирован.
-Выключите VPN на роутере и попробуйте снова.
-
-Всё равно запустить $G_LABEL?" 'Отмена|Всё равно запустить' 'Отмена' 0 stop)
-            if [ "$(gate_dialog_button "$_m_ans")" = 'Всё равно запустить' ]; then
+            _m_action='manual'
+        fi
+    else
+        case "$G_ONFAIL" in
+            allow)
                 _m_launch=1
                 _m_action='override'
-            fi
-            ;;
-        mixed)
-            _m_ans=$(gate_dialog "Сервисы проверки гео-IP вернули разные страны.
+                ;;
+            warn)
+                _m_ans=$(gate_dialog "$_m_fail_lines
 
-$_m_details
+Всё равно запустить $G_LABEL?" 'Отмена|Всё равно запустить' 'Отмена' 0 stop)
+                if [ "$(gate_dialog_button "$_m_ans")" = 'Всё равно запустить' ]; then
+                    _m_launch=1
+                    _m_action='override'
+                fi
+                ;;
+            *)
+                gate_dialog "$_m_fail_lines
 
-Перед запуском '$G_LABEL' проверьте вручную, что VPN на роутере выключен.
-
-Проверено: VPN выключен — запустить $G_LABEL?" 'Отмена|Запустить' 'Отмена' 0 caution)
-            if [ "$(gate_dialog_button "$_m_ans")" = 'Запустить' ]; then
-                _m_launch=1
-                _m_action='manual'
-            fi
-            ;;
-        noanswer)
-            _m_ans=$(gate_dialog "Нет ответа от сервисов проверки гео-IP.
-
-$_m_details
-
-Перед запуском '$G_LABEL' проверьте вручную, что VPN на роутере выключен.
-
-Проверено: VPN выключен — запустить $G_LABEL?" 'Отмена|Запустить' 'Отмена' 0 caution)
-            if [ "$(gate_dialog_button "$_m_ans")" = 'Запустить' ]; then
-                _m_launch=1
-                _m_action='manual'
-            fi
-            ;;
-    esac
+Запуск $G_LABEL заблокирован." 'OK' 'OK' 0 stop >/dev/null
+                ;;
+        esac
+    fi
 
     if [ "$_m_launch" -eq 1 ]; then
         if ! gate_launch "$G_BUNDLEID" "$G_PATH"; then

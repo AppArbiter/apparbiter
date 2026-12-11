@@ -3,6 +3,30 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.15.1] — 2026-12-11
+
+### Добавлено
+- **macOS Gate: те же проверки, что на Windows.** `launchers.conf` расширен до 15 полей:
+  `id|label|bundleid|path|country_enabled|country_mode|country_code|host_enabled|
+  host_method|host_host|host_port|host_url|host_expect|host_timeout|onFail`.
+  Старые записи из 4 полей читаются, отсутствующие поля берут значения по умолчанию
+  (страна RU, allow; хост выключен; `onFail=warn` — как вело себя прежнее окно).
+- Проверка страны с направлением: `gate_verdict_code` возвращает код страны или
+  `mixed`/`noanswer`, `gate_country_decision` применяет `allow`/`deny`; при разнобое
+  сервисов решение принимает пользователь.
+- Проверка хоста: `gate_host_probe` — `tcp` (`nc -z -G`), `ping` (`-c 1 -t`),
+  `http` (`curl`, успех только на 200); `gate_host_decision` сравнивает с ожиданием.
+- **`macos/set-AppArbiterGateCheck.sh`** — консольный конструктор проверок:
+  `--country allow|deny|off`, `--code RU`, `--host off|tcp|ping|http`, `--host-name`,
+  `--host-port`, `--host-url`, `--host-expect up|down`, `--host-timeout`, `--on-fail`.
+  Без аргументов печатает список записей, с id — текущие проверки.
+- Установщик macOS пишет полные строки с проверками по умолчанию.
+
+### Проверки
+- `macos/tests/gate-test.sh` — 91 проверка (решения, разбор конфига, старый формат, мусор в полях).
+- `macos/tests/check-cli-test.sh` — 30 проверок консольного конструктора.
+- `macos/tests/install-test.sh` — 37 проверок (включая 15 полей и наличие проверки хоста).
+
 ## [1.15.0] — 2026-12-11
 
 ### Добавлено

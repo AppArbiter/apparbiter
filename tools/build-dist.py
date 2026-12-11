@@ -47,6 +47,7 @@ MACOS_LAYOUT = [
     ("macos/AppArbiterGate.sh", "AppArbiterGate.sh"),
     ("macos/install-AppArbiterGate.sh", "install-AppArbiterGate.sh"),
     ("macos/uninstall-AppArbiterGate.sh", "uninstall-AppArbiterGate.sh"),
+    ("macos/set-AppArbiterGateCheck.sh", "set-AppArbiterGateCheck.sh"),
     ("macos/QUICKSTART.md", "QUICKSTART.md"),
     ("LICENSE", "LICENSE"),
 ]
