@@ -31,13 +31,15 @@ concurrency:
 jobs:
   macos:
     name: Gate на macOS
-    # macos-latest (arm64) не выдаёт раннер: задача отменяется через 15 минут
-    # ожидания (actions/runner#4833). Intel-пул отдельный — пробуем его.
-    runs-on: macos-13
+    # macos-13 отключён GitHub 04.12.2025, macos-14 — 02.11.2026: задачи на этих
+    # ярлыках не получают раннер вообще. Живые ярлыки: macos-15, macos-26,
+    # macos-15-intel, macos-26-intel; macos-latest = macOS 26 (arm64).
+    # Ближайший поддерживаемый к прежнему — macos-15 (arm64, Apple M1).
+    runs-on: macos-15
     # Лимит считается вместе с ожиданием свободного macOS-раннера: очередь
     # на публичном репозитории доходит до 15+ минут, при 15 задача отменялась,
     # не начав ни одного шага.
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 

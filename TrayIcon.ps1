@@ -4,7 +4,7 @@ $ErrorActionPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
-$AppVersion      = '1.13.0'
+$AppVersion      = '1.14.0'
 $AppName         = 'AppArbiter'
 $AppTitle        = "$AppName $AppVersion"
 $MonitorTaskName = 'AppArbiterMonitor'
@@ -464,6 +464,26 @@ $menuSettings.add_DropDownOpening({
         }
     })
     $menuSettings.DropDownItems.Add($itemEditor) | Out-Null
+
+    # Конструктор ярлыков — отдельная утилита; пункт есть только если она установлена.
+    $shortcutsTool = Join-Path $ScriptDir 'AppArbiterShortcuts.ps1'
+    if (Test-Path -LiteralPath $shortcutsTool) {
+        $itemShortcuts = New-Object System.Windows.Forms.ToolStripMenuItem 'Конструктор ярлыков…'
+        $itemShortcuts.add_Click({
+            $tool = Join-Path $ScriptDir 'AppArbiterShortcuts.ps1'
+            Write-TrayLog "shortcuts: запуск $tool"
+            try {
+                Start-Process powershell -ErrorAction Stop `
+                    -ArgumentList "-NoProfile -STA -ExecutionPolicy Bypass -File `"$tool`""
+            } catch {
+                Write-TrayLog "shortcuts: не удалось запустить ($($_.Exception.Message))"
+                [System.Windows.Forms.MessageBox]::Show(
+                    "Не удалось запустить Конструктор ярлыков:`r`n$($_.Exception.Message)`r`n`r`nЛог: $TrayLogFile",
+                    $AppTitle, 'OK', 'Error') | Out-Null
+            }
+        })
+        $menuSettings.DropDownItems.Add($itemShortcuts) | Out-Null
+    }
 })
 $menu.Items.Add($menuSettings) | Out-Null
 

@@ -141,16 +141,60 @@ function Format-ServiceDetails($results) {
 # WScript.Shell.Popup умеет автозакрытие и Yes/No без WinForms.
 # 4096 (vbSystemModal) — окно поверх остальных: процесс скрытый, иначе окно уходит назад.
 function Show-Popup([string]$text, [int]$seconds, [string]$title, [int]$flags) {
-    $ws = New-Object -ComObject WScript.Shell
-    return $ws.Popup($text, $seconds, $title, ($flags -bor 4096))
+    # WScript.Shell.Popup подмешивал в текст служебные числа (счётчик секунд и код
+    # иконки: «... 3 AppArbiter — проверка VPN 64»), поэтому окна рисуем сами.
+    Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+    $icon = [System.Windows.Forms.MessageBoxIcon]::Information
+    if ($flags -band 16) { $icon = [System.Windows.Forms.MessageBoxIcon]::Error }
+    elseif ($flags -band 48) { $icon = [System.Windows.Forms.MessageBoxIcon]::Warning }
+    if ($seconds -le 0) {
+        $btns = [System.Windows.Forms.MessageBoxButtons]::OK
+        if ($flags -band 4) { $btns = [System.Windows.Forms.MessageBoxButtons]::YesNo }
+        $r = [System.Windows.Forms.MessageBox]::Show($text, $title, $btns, $icon)
+        if ($r -eq [System.Windows.Forms.DialogResult]::Yes) { return 6 }
+        return 2
+    }
+    $dlg = New-Object System.Windows.Forms.Form
+    $dlg.Text = $title
+    $dlg.StartPosition = 'CenterScreen'
+    $dlg.FormBorderStyle = 'FixedDialog'
+    $dlg.MaximizeBox = $false
+    $dlg.MinimizeBox = $false
+    $dlg.TopMost = $true
+    $lbl = New-Object System.Windows.Forms.Label
+    $lbl.Text = $text
+    $lbl.AutoSize = $true
+    $lbl.Location = New-Object System.Drawing.Point 14, 14
+    $dlg.Controls.Add($lbl)
+    $sz = $lbl.PreferredSize
+    $w = [Math]::Max($sz.Width + 28, 360)
+    $h = $sz.Height + 76
+    $dlg.ClientSize = New-Object System.Drawing.Size($w, $h)
+    $ok = New-Object System.Windows.Forms.Button
+    $ok.Text = 'OK'
+    $ok.Size = New-Object System.Drawing.Size(84, 28)
+    $ok.Location = New-Object System.Drawing.Point (($w - 98), ($h - 40))
+    $ok.DialogResult = [System.Windows.Forms.DialogResult]::OK
+    $dlg.Controls.Add($ok)
+    $dlg.AcceptButton = $ok
+    $timer = New-Object System.Windows.Forms.Timer
+    $timer.Interval = [Math]::Max($seconds, 1) * 1000
+    $timer.add_Tick({ $timer.Stop(); $dlg.Close() })
+    $timer.Start()
+    [void]$dlg.ShowDialog()
+    $timer.Dispose()
+    $dlg.Dispose()
+    return 1
 }
 
 # ---------- основной поток ----------
 $cfgPath = $ConfigPath
 if (-not $cfgPath) { $cfgPath = Join-Path $DataDir 'launchers.json' }
 
-$label   = $App
-$exePath = ''
+$label     = $App
+$exePath   = ''
+$checkType = 'country'
+$onFail    = 'block'
 try {
     if (-not (Test-Path $cfgPath)) { throw "Не найден конфиг лаунчеров: $cfgPath" }
     $cfg = Get-Content $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -160,6 +204,11 @@ try {
     if ($null -eq $entry) { throw "Программа '$App' не найдена в launchers.json" }
     if ($entry.PSObject.Properties.Name -contains 'label') { $label = [string]$entry.label }
     $exePath = [string]$entry.exePath
+    if ($entry.PSObject.Properties.Name -contains 'check' -and $entry.check) {
+        $chk = $entry.check
+        if ($chk.PSObject.Properties.Name -contains 'type' -and $chk.type) { $checkType = ([string]$chk.type).ToLowerInvariant() }
+        if ($chk.PSObject.Properties.Name -contains 'onFail' -and $chk.onFail) { $onFail = ([string]$chk.onFail).ToLowerInvariant() }
+    }
 } catch {
     $reason = Get-CleanReason $_.Exception.Message
     Write-Result $App 'error' '-' 'error' $reason
@@ -180,8 +229,12 @@ $extra = ''
 if ($null -eq $curlExe) { $extra = 'ipv4=unavailable' }
 
 $results = @()
-foreach ($svc in $GeoServices) { $results += (Invoke-GeoProbe $svc $curlExe) }
-$verdict = Get-Verdict $results
+if ($checkType -eq 'none') {
+    $verdict = 'skip'
+} else {
+    foreach ($svc in $GeoServices) { $results += (Invoke-GeoProbe $svc $curlExe) }
+    $verdict = Get-Verdict $results
+}
 $svcLog  = Format-Services $results
 $details = Format-ServiceDetails $results
 
@@ -190,15 +243,28 @@ $action  = 'cancel'
 $failMsg = ''
 
 switch ($verdict) {
+    'skip' {
+        $launch = $true
+        $action = 'launch'
+    }
     'ru' {
         [void](Show-Popup ("Регион RU — запускаю $label.`r`n`r`n$details`r`n`r`nОкно закроется через 3 секунды."), 3, 'AppArbiter — проверка VPN', 64)
         $launch = $true
         $action = 'launch'
     }
     'nonru' {
-        $text = "Выходной IP НЕ в России — вероятно, VPN на роутере включён.`r`n`r`n$details`r`n`r`nЗапуск '$label' заблокирован.`r`nВыключите VPN на роутере и попробуйте снова.`r`n`r`nВсё равно запустить ${label}?"
-        $ans = Show-Popup $text 0 'AppArbiter — проверка VPN' (4 + 48)
-        if ($ans -eq 6) { $launch = $true; $action = 'override' }
+        $head = "Выходной IP НЕ в России — вероятно, VPN на роутере включён.`r`n`r`n$details"
+        if ($onFail -eq 'allow') {
+            $launch = $true
+            $action = 'override'
+        } elseif ($onFail -eq 'warn') {
+            $text = $head + "`r`n`r`nЗапуск '$label' без проверки. Выключить VPN на роутере и попробовать снова?`r`n`r`nВсё равно запустить ${label}?"
+            $ans = Show-Popup $text 0 'AppArbiter — проверка VPN' (4 + 48)
+            if ($ans -eq 6) { $launch = $true; $action = 'override' }
+        } else {
+            $text = $head + "`r`n`r`nЗапуск '$label' заблокирован. Выключите VPN на роутере и попробуйте снова."
+            [void](Show-Popup $text 0 'AppArbiter — проверка VPN' 16)
+        }
     }
     'mixed' {
         $text = "Сервисы проверки гео-IP вернули разные страны.`r`n`r`n$details`r`n`r`nПеред запуском '$label' проверьте вручную, что VPN на роутере выключен.`r`n`r`nПроверено: VPN выключен — запустить ${label}?"

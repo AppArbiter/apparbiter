@@ -256,9 +256,27 @@ Check 'редактор: журнал добавления/переноса пр
 Check 'редактор: лог причины закрытия окна' ($src -match 'окно закрывается \(причина')
 Check 'шаг 3: кнопка «Выбрать все»' ($setupSrc -match "\`$all3\.Text = 'Выбрать все'")
 Check 'выбор клиентов: подпись «Выберите программы»' ($setupSrc -match "\`$hint\.Text = 'Выберите программы'")
-Check 'выбор клиентов: метка «не проверялся»' ($setupSrc -match '\(не проверялся\)')
-Check 'выбор клиентов: пояснение к метке' ($setupSrc -match 'уточним поддержку')
+Check 'выбор клиентов: метка «не тестировался»' ($setupSrc -match '\(не тестировался\)')
+Check 'выбор клиентов: email для отклика' ($setupSrc -match 'apparbiterwg@gmail\.com')
 Check 'выбор клиентов: старой метки «уточнить» нет' ($setupSrc -notmatch '\[уточнить\]')
+Check 'установщик: «ярлыки с проверкой на VPN»' ($setupSrc -match 'ярлыки с проверкой на VPN перед запуском')
+Check 'установщик: подпись про VPN на роутере' ($setupSrc -match 'Не спасёт от включения VPN на роутере')
+Check 'шаг 3: галочка «Установить Конструктор»' ($setupSrc -match 'Установить Конструктор ярлыков')
+Check 'шаг 3: описание Конструктора' ($setupSrc -match 'не трогая уже созданные ярлыки')
+$ctorPath = Join-Path $repo 'AppArbiterShortcuts.ps1'
+Check 'конструктор: файл в репозитории' (Test-Path $ctorPath)
+$ctorSrc = ''
+if (Test-Path $ctorPath) { $ctorSrc = Get-Content $ctorPath -Raw }
+Check 'конструктор: режим -Validate' ($ctorSrc -match '\[switch\]\$Validate')
+Check 'конструктор: пишет launchers.json версии 2' ($ctorSrc -match 'version = 2')
+Check 'конструктор: спрашивает «Если проверка не прошла»' ($ctorSrc -match 'Если проверка не прошла')
+$buildSrc2 = Get-Content (Join-Path $repo 'tools/build-dist.py') -Raw
+Check 'поставка: конструктор включён' ($buildSrc2 -match 'AppArbiterShortcuts.ps1')
+Check 'трей: пункт «Конструктор ярлыков…»' ($traySrc -match 'Конструктор ярлыков…')
+$gateSrc = Get-Content (Join-Path $repo 'Start-WorkApp.ps1') -Raw
+Check 'gate: учитывает check.onFail' ($gateSrc -match "onFail -eq 'warn'")
+Check 'gate: тип проверки none' ($gateSrc -match "checkType -eq 'none'")
+Check 'gate: попап на WinForms, без числовых артефактов' ($gateSrc -match 'MessageBoxIcon')
 $consentFn = [regex]::Match($setupSrc, '(?s)function Show-ServiceStartupConsent[^\r\n]*\{.*?\r?\n\}').Value
 Check 'согласие по службам: ListView вместо ListBox' ($consentFn -match "New-Object System\.Windows\.Forms\.ListView")
 Check 'согласие по службам: подсветка предлагаемых строк' ($consentFn -match 'FromArgb\(192, 64, 0\)')
@@ -291,6 +309,7 @@ Check 'выбор клиентов: ручное снятие сбрасывае
 Check 'выбор клиентов: переключатель добавлен на форму' ($selFn -match 'AddRange\(@\(\$list, \$all,')
 Check 'редактор: точка «каталог загружен»' ($src -match 'каталог загружен')
 Check 'редактор: точка «конфиг прочитан»' ($src -match 'конфиг прочитан')
+Check 'редактор: конфиг читается после объявлений' ($src.IndexOf('function Set-RawProp') -lt $src.IndexOf("`$script:Read = Read-ConfigRaw"))
 Check 'редактор: точка «окно построено»' ($src -match 'окно построено')
 Check 'редактор: точка «показ окна начат»' ($src -match 'показ окна начат')
 Check 'трей: редактор запускается в STA' ($traySrc -match '-NoProfile -STA -ExecutionPolicy Bypass')

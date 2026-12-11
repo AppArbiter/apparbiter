@@ -28,7 +28,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppTitle = 'AppArbiter — редактор конфигурации'
-$AppVersion = '1.13.0'
+$AppVersion = '1.14.0'
 $MonitorTaskName = 'AppArbiterMonitor'
 
 # %ProgramData% есть только на Windows; вне Windows (проверки в ВМ) — папка скрипта.
@@ -514,23 +514,6 @@ function Remove-EmptyIds {
     return $changed
 }
 
-$script:Read = Read-ConfigRaw $ConfigPath
-$script:CleanedIds = $false
-if ($script:Read.Ok) {
-    $script:CleanedIds = Remove-EmptyIds
-    # формат 2: старые конфиги (schemaVersion 1) просто перезаписываются при сохранении
-    Set-RawProp 'schemaVersion' 2
-}
-Write-EditorLog ("конфиг прочитан: Ok={0}; пустые id вычищены={1}" -f $script:Read.Ok, $script:CleanedIds)
-if (-not $script:Read.Ok) {
-    [System.Windows.Forms.MessageBox]::Show(
-        "config.json не разбирается как JSON:`r`n$($script:Read.Error)`r`n`r`nИсправьте файл вручную или восстановите config.json.bak.",
-        $AppTitle, 'OK', 'Error') | Out-Null
-    exit 1
-}
-$script:Raw = $script:Read.Data
-if ($null -eq $script:Raw) { $script:Raw = [pscustomobject]@{} }
-$script:OriginalJson = ($script:Raw | ConvertTo-Json -Depth 12)
 
 function Set-RawProp([string]$Name, $Value) {
     $script:Raw | Add-Member -NotePropertyName $Name -NotePropertyValue $Value -Force
@@ -947,6 +930,22 @@ function Reset-Override([string]$Id) {
         Set-RawProp 'clientOverrides' $ov
     }
 }
+
+# Загрузка конфига — после всех определений: Remove-EmptyIds вызывает Set-RawProp,
+# а в PowerShell функции доступны только после выполнения их объявления.
+$script:Read = Read-ConfigRaw $ConfigPath
+if (-not $script:Read.Ok) {
+    [System.Windows.Forms.MessageBox]::Show(
+        "config.json не разбирается как JSON:`r`n$($script:Read.Error)`r`n`r`nИсправьте файл вручную или восстановите config.json.bak.",
+        $AppTitle, 'OK', 'Error') | Out-Null
+    exit 1
+}
+$script:Raw = $script:Read.Data
+if ($null -eq $script:Raw) { $script:Raw = [pscustomobject]@{} }
+$script:OriginalJson = ($script:Raw | ConvertTo-Json -Depth 12)
+$script:CleanedIds = Remove-EmptyIds
+Set-RawProp 'schemaVersion' 2
+Write-EditorLog ("конфиг прочитан: Ok={0}; пустые id вычищены={1}" -f $script:Read.Ok, $script:CleanedIds)
 
 # ---------- главное окно ----------
 

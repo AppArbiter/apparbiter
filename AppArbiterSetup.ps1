@@ -28,7 +28,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.13.0'
+$AppVersion   = '1.14.0'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -40,7 +40,7 @@ $CatalogSrc = Join-Path $InstallDir 'clients.catalog.json'
 $DefaultWorkActive     = @('ngate', 'iva', 'onyx', 'citrix')  # рабочая группа
 $DefaultPersonalActive = @('happ')                            # личный VPN: по умолчанию только Happ
 $DefaultActive = @($DefaultWorkActive + $DefaultPersonalActive)
-$RuntimeFiles  = @('AppArbiter.ps1', 'TrayIcon.ps1', 'AppArbiterConfig.ps1', 'clients.catalog.json')
+$RuntimeFiles  = @('AppArbiter.ps1', 'TrayIcon.ps1', 'AppArbiterConfig.ps1', 'AppArbiterShortcuts.ps1', 'clients.catalog.json')
 # Лаунчер копируется отдельно — в подпапку launchers\ (см. Copy-LauncherRuntime).
 $LauncherScript = 'Start-WorkApp.ps1'
 
@@ -81,9 +81,9 @@ $IntroFooter = @(
     'к публичным сервисам и не передаёт ваши данные.'
 )
 $ComponentChoices = @(
-    @{ key = 'all';      label = 'Всё вместе (рекомендуется)'; hint = 'Сторож процессов + проверка страны перед запуском. Закрывает оба случая.' },
+    @{ key = 'all';      label = 'Всё вместе (рекомендуется)'; hint = 'Сторож процессов + ярлыки с проверкой на VPN перед запуском. Закрывает оба случая.' },
     @{ key = 'guard';    label = 'Только сторож процессов';    hint = 'Конфликт личного VPN и рабочего ПО на этом ПК. VPN на роутере не ловит.' },
-    @{ key = 'launcher'; label = 'Только проверку страны';     hint = 'Ярлыки: рабочее ПО не стартует при VPN на роутере. Одновременный запуск не ловит.' }
+    @{ key = 'launcher'; label = 'Ярлыки с проверкой на VPN перед запуском'; hint = 'Рабочее ПО не стартует при включённом VPN. Не спасёт от включения VPN на роутере в процессе использования рабочего ПО.' }
 )
 
 # ---------- вывод ----------
@@ -162,7 +162,7 @@ function Select-ClientsGui($clients, [string]$title, [string[]]$preselect) {
     foreach ($c in $clients) {
         $label = "{0}  ({1})" -f $c.label, $c.id
         # «не проверялся» понятнее, чем «уточнить»: поддержка есть, но на практике клиент не проверен
-        if ($c.confidence -and $c.confidence -ne 'verified') { $label += '  (не проверялся)' }
+        if ($c.confidence -and $c.confidence -ne 'verified') { $label += '  (не тестировался)' }
         $idx = $list.Items.Add($label)
         if ($preselect -contains $c.id) { $list.SetItemChecked($idx, $true) }
     }
@@ -204,8 +204,8 @@ function Select-ClientsGui($clients, [string]$title, [string[]]$preselect) {
     $hint.Location = New-Object System.Drawing.Point(12, 344)
     $hint.Size = New-Object System.Drawing.Size(436, 20)
     $note = New-Object System.Windows.Forms.Label
-    $note.Text = '«не проверялся» — поддержка добавлена, но этого клиента мы ещё не проверяли на практике.' + "`r`n" +
-                 'Работает он у вас или нет — напишите, и мы уточним поддержку.'
+    $note.Text = '(не тестировался) — поддержка есть, но этого клиента мы ещё не проверяли.' + "`r`n" +
+                 'Отклик: apparbiterwg@gmail.com — уточним поддержку.'
     $note.ForeColor = [System.Drawing.Color]::DimGray
     $note.Location = New-Object System.Drawing.Point(12, 366)
     $note.Size = New-Object System.Drawing.Size(436, 38)
@@ -234,13 +234,13 @@ function Select-ClientsConsole($clients, [string]$title, [string[]]$preselect) {
         $mark = ' '
         if ($preselect -contains $clients[$i].id) { $mark = 'x' }
         $conf = ''
-        if ($clients[$i].confidence -and $clients[$i].confidence -ne 'verified') { $conf = ' (не проверялся)' }
+        if ($clients[$i].confidence -and $clients[$i].confidence -ne 'verified') { $conf = ' (не тестировался)' }
         Show-Info ("[{0}] [{1}] {2} ({3}){4}" -f ($i + 1), $mark, $clients[$i].label, $clients[$i].id, $conf)
     }
     $unverified = @($clients | Where-Object { $_.confidence -and $_.confidence -ne 'verified' })
     if ($unverified.Count -gt 0) {
-        Show-Info '«не проверялся» — поддержка добавлена, но этого клиента мы ещё не проверяли на практике.'
-        Show-Info 'Работает он у вас или нет — напишите, и мы уточним поддержку.'
+        Show-Info '(не тестировался) — поддержка есть, но этого клиента мы ещё не проверяли.'
+        Show-Info 'Отклик: apparbiterwg@gmail.com — уточним поддержку.'
     }
     Show-Info "Введите номера через запятую, 'all', 'none' или Enter — оставить отмеченные [x]."
     $ans = Read-Host 'Выбор'
@@ -1198,19 +1198,29 @@ function Select-LaunchersGui([string]$StepTitle) {
 
     $ok = New-Object System.Windows.Forms.Button
     $ok.Text = 'Создать выбранные'
-    $ok.Location = New-Object System.Drawing.Point(390, 516)
+    $ok.Location = New-Object System.Drawing.Point(390, 556)
     $ok.Size = New-Object System.Drawing.Size(150, 30)
     $ok.DialogResult = [System.Windows.Forms.DialogResult]::OK
     $skip = New-Object System.Windows.Forms.Button
     $skip.Text = 'Пропустить'
-    $skip.Location = New-Object System.Drawing.Point(550, 516)
+    $skip.Location = New-Object System.Drawing.Point(550, 556)
     $skip.Size = New-Object System.Drawing.Size(120, 30)
     $skip.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
 
-    $form.Controls.AddRange(@($title, $expl, $scheme, $warn, $lbl, $list, $cbDesktop, $cbMenu, $all3, $ok, $skip))
+    $cbCtor = New-Object System.Windows.Forms.CheckBox
+    $cbCtor.Text = 'Установить Конструктор ярлыков'
+    $cbCtor.Location = New-Object System.Drawing.Point(12, 492)
+    $cbCtor.Size = New-Object System.Drawing.Size(320, 22)
+    $lblCtor = New-Object System.Windows.Forms.Label
+    $lblCtor.Text = 'Отдельная программа: добавляет свои программы и проверки, не трогая уже созданные ярлыки. Запускается из меню трея или своим ярлыком.'
+    $lblCtor.ForeColor = [System.Drawing.Color]::DimGray
+    $lblCtor.Location = New-Object System.Drawing.Point(32, 514)
+    $lblCtor.Size = New-Object System.Drawing.Size(640, 32)
+
+    $form.Controls.AddRange(@($title, $expl, $scheme, $warn, $lbl, $list, $cbDesktop, $cbMenu, $all3, $cbCtor, $lblCtor, $ok, $skip))
     $form.AcceptButton = $ok
     $form.CancelButton = $skip
-    $form.ClientSize = New-Object System.Drawing.Size(684, 558)
+    $form.ClientSize = New-Object System.Drawing.Size(684, 598)
 
     $res = $form.ShowDialog()
     $apps = @()
@@ -1222,8 +1232,10 @@ function Select-LaunchersGui([string]$StepTitle) {
         if ($cbDesktop.Checked) { $locations += 'desktop' }
         if ($cbMenu.Checked) { $locations += 'startmenu' }
     }
+    $wantCtor = $false
+    if ($res -eq [System.Windows.Forms.DialogResult]::OK) { $wantCtor = $cbCtor.Checked }
     $form.Dispose()
-    return @{ apps = @($apps); locations = @($locations) }
+    return @{ apps = @($apps); locations = @($locations); ctor = $wantCtor }
 }
 
 function Select-LaunchersConsole([string]$StepTitle) {
@@ -1256,7 +1268,10 @@ function Select-LaunchersConsole([string]$StepTitle) {
             default { $locations = @('desktop') }
         }
     }
-    return @{ apps = $apps; locations = $locations }
+    $c = Read-Host 'Установить Конструктор ярлыков — отдельную программу? (y/N)'
+    $wantCtor = $false
+    if ($c -match '^(y|yes|д|да)$') { $wantCtor = $true }
+    return @{ apps = $apps; locations = $locations; ctor = $wantCtor }
 }
 
 function Resolve-LauncherSelection([bool]$useGui, [int]$step, [int]$total) {
@@ -1333,10 +1348,45 @@ function New-LauncherShortcut($entry, [string]$location, [string]$scriptPath) {
     return $true
 }
 
+# Конструктор ярлыков: отдельная утилита + её ярлык.
+function Install-ShortcutBuilder($locations) {
+    $src = Join-Path $InstallDir 'AppArbiterShortcuts.ps1'
+    $dst = Join-Path $DataDir 'AppArbiterShortcuts.ps1'
+    if (Test-Path -LiteralPath $src) {
+        Unprotect-RuntimeFile $dst
+        Copy-Item -LiteralPath $src -Destination $dst -Force
+        Show-Ok "Конструктор: $dst"
+    }
+    if (-not (Test-Path -LiteralPath $dst)) { Show-Warn 'AppArbiterShortcuts.ps1 не найден — Конструктор не установлен.'; return }
+    $locs = @($locations)
+    if ($locs.Count -eq 0) { $locs = @('desktop') }
+    $n = 0
+    foreach ($loc in $locs) {
+        $dir = Get-LauncherShortcutDir $loc
+        if (-not $dir) { continue }
+        if (-not (Test-Path -LiteralPath $dir)) { New-Item -Path $dir -ItemType Directory -Force | Out-Null }
+        $lnkPath = Join-Path $dir 'Конструктор ярлыков.lnk'
+        $ws = New-Object -ComObject WScript.Shell
+        $lnk = $ws.CreateShortcut($lnkPath)
+        $lnk.TargetPath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+        $lnk.Arguments = '-NoProfile -STA -ExecutionPolicy Bypass -File "' + $dst + '"'
+        $lnk.WorkingDirectory = $DataDir
+        $lnk.WindowStyle = 7
+        $lnk.Description = 'AppArbiter: конструктор ярлыков с проверкой VPN перед запуском'
+        $lnk.Save()
+        $n++
+    }
+    if ($n -gt 0) { Show-Ok "Ярлык «Конструктор ярлыков»: $n" }
+}
+
 function Install-Launchers($sel) {
     $ids = @()
     if ($null -ne $sel -and $sel.apps) { $ids = @($sel.apps) }
-    if ($ids.Count -eq 0) { Show-Info 'Шаг 3: ярлыки-лаунчеры не создавались.'; return }
+    $wantCtor = $false
+    if ($null -ne $sel -and $sel.PSObject.Properties.Name -contains 'ctor') { $wantCtor = [bool]$sel.ctor }
+    $locsForCtor = @()
+    if ($null -ne $sel -and $sel.PSObject.Properties.Name -contains 'locations') { $locsForCtor = @($sel.locations) }
+    if ($ids.Count -eq 0 -and -not $wantCtor) { Show-Info 'Шаг 3: ярлыки-лаунчеры не создавались.'; return }
     $locations = @()
     if ($sel.locations) { $locations = @($sel.locations) }
     if ($locations.Count -eq 0) {
@@ -1356,11 +1406,13 @@ function Install-Launchers($sel) {
         $entries += @{ id = $a.id; label = $a.label; exePath = $exe }
         Show-Ok ("{0}: {1}" -f $a.label, $exe)
     }
-    if ($entries.Count -eq 0) { Show-Warn 'Ни один exe не найден — launchers.json и ярлыки не созданы.'; return }
+    if ($entries.Count -eq 0 -and -not $wantCtor) { Show-Warn 'Ни один exe не найден — launchers.json и ярлыки не созданы.'; return }
 
     $cfgPath = Join-Path $DataDir 'launchers.json'
-    @{ version = 1; apps = $entries } | ConvertTo-Json -Depth 6 | Set-Content -Path $cfgPath -Encoding UTF8
-    Show-Ok "Конфиг лаунчеров: $cfgPath"
+    if ($entries.Count -gt 0 -or -not (Test-Path -LiteralPath $cfgPath)) {
+        @{ version = 2; apps = $entries } | ConvertTo-Json -Depth 6 | Set-Content -Path $cfgPath -Encoding UTF8
+        Show-Ok "Конфиг лаунчеров: $cfgPath"
+    }
 
     $scriptPath = Join-Path (Join-Path $DataDir 'launchers') $LauncherScript
     $n = 0
@@ -1370,6 +1422,7 @@ function Install-Launchers($sel) {
         }
     }
     Show-Ok "Создано ярлыков: $n"
+    if ($wantCtor) { Install-ShortcutBuilder $locsForCtor }
     Show-Warn $LauncherOldWarn
 }
 
