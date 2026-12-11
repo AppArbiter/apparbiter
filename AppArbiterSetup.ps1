@@ -28,7 +28,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.14.0'
+$AppVersion   = '1.14.1'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -56,7 +56,7 @@ $LauncherApps = @(
 # Тексты общие для GUI и консоли: расхождение формулировок между ветками запрещено.
 # Границы защиты совпадают с USER_INSTRUCTIONS.md — не сокращать «не защищает».
 $IntroLead = @(
-    'AppArbiter не даёт «личному» и «рабочему» работать одновременно.',
+    'AppArbiter не даёт программам из «личного» и «рабочего» списков работать одновременно.',
     'Два компонента закрывают разные случаи. Можно поставить оба или один.'
 )
 $ComponentCards = @(
@@ -77,13 +77,14 @@ $ComponentCards = @(
 )
 $IntroFooter = @(
     'Вместе они закрывают оба случая — это рекомендуемый вариант.',
-    'Сторож работает локально и никуда не ходит. Проверка страны делает 3 HTTPS-запроса',
-    'к публичным сервисам и не передаёт ваши данные.'
+    'Watch — сторож работает локально и не выполняет сетевых запросов.',
+    'Gate — при запуске через ярлык скрипт делает 3 HTTPS-запроса к публичным geo-ip',
+    'сервисам для определения выходного IP; никаких данных не передаёт — только получает.'
 )
 $ComponentChoices = @(
-    @{ key = 'all';      label = 'Всё вместе (рекомендуется)'; hint = 'Сторож процессов + ярлыки с проверкой на VPN перед запуском. Закрывает оба случая.' },
-    @{ key = 'guard';    label = 'Только сторож процессов';    hint = 'Конфликт личного VPN и рабочего ПО на этом ПК. VPN на роутере не ловит.' },
-    @{ key = 'launcher'; label = 'Ярлыки с проверкой на VPN перед запуском'; hint = 'Рабочее ПО не стартует при включённом VPN. Не спасёт от включения VPN на роутере в процессе использования рабочего ПО.' }
+    @{ key = 'all';      label = 'Watch + Gate — всё вместе (рекомендуется)'; hint = 'Сторож процессов + ярлыки с проверкой на VPN перед запуском. Закрывает оба случая.' },
+    @{ key = 'guard';    label = 'Только Watch — сторож процессов';           hint = 'Предотвращает одновременный запуск программ из «личного» и «рабочего» списков, например, личного и рабочего VPN.' },
+    @{ key = 'launcher'; label = 'Только Gate — ярлыки с проверкой на VPN перед запуском'; hint = 'Рабочее ПО не стартует при включённом VPN. Не спасёт от включения VPN на роутере в процессе использования рабочего ПО.' }
 )
 
 # ---------- вывод ----------
@@ -143,7 +144,7 @@ function Resolve-ClientParam([string]$spec, $cat) {
 }
 
 # ---------- выбор клиентов: GUI (CheckedListBox) ----------
-function Select-ClientsGui($clients, [string]$title, [string[]]$preselect) {
+function Select-ClientsGui($clients, [string]$title, [string[]]$preselect, [bool]$ShowNote = $true) {
     try {
         Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
         Add-Type -AssemblyName System.Drawing -ErrorAction Stop
@@ -154,11 +155,11 @@ function Select-ClientsGui($clients, [string]$title, [string[]]$preselect) {
     $form.FormBorderStyle = 'FixedDialog'
     $form.MaximizeBox = $false
     $form.MinimizeBox = $false
-    $form.ClientSize = New-Object System.Drawing.Size(460, 452)
+    $form.ClientSize = New-Object System.Drawing.Size(470, 482)
     $list = New-Object System.Windows.Forms.CheckedListBox
     $list.CheckOnClick = $true
     $list.Location = New-Object System.Drawing.Point(12, 12)
-    $list.Size = New-Object System.Drawing.Size(436, 296)
+    $list.Size = New-Object System.Drawing.Size(446, 286)
     foreach ($c in $clients) {
         $label = "{0}  ({1})" -f $c.label, $c.id
         # «не проверялся» понятнее, чем «уточнить»: поддержка есть, но на практике клиент не проверен
@@ -169,7 +170,7 @@ function Select-ClientsGui($clients, [string]$title, [string[]]$preselect) {
     # «Выбрать все»: включает все отметки, повторное нажатие снимает все.
     $all = New-Object System.Windows.Forms.CheckBox
     $all.Text = 'Выбрать все'
-    $all.Location = New-Object System.Drawing.Point(12, 316)
+    $all.Location = New-Object System.Drawing.Point(12, 302)
     $all.Size = New-Object System.Drawing.Size(200, 24)
     $script:AllSync = $false
     $all.add_CheckedChanged({
@@ -194,22 +195,31 @@ function Select-ClientsGui($clients, [string]$title, [string[]]$preselect) {
     $ok = New-Object System.Windows.Forms.Button
     $ok.Text = 'ОК'
     $ok.DialogResult = [System.Windows.Forms.DialogResult]::OK
-    $ok.Location = New-Object System.Drawing.Point(280, 410)
+    $ok.Location = New-Object System.Drawing.Point(280, 440)
     $cancel = New-Object System.Windows.Forms.Button
     $cancel.Text = 'Отмена'
     $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
-    $cancel.Location = New-Object System.Drawing.Point(360, 410)
+    $cancel.Location = New-Object System.Drawing.Point(360, 440)
     $hint = New-Object System.Windows.Forms.Label
     $hint.Text = 'Выберите программы'
-    $hint.Location = New-Object System.Drawing.Point(12, 344)
-    $hint.Size = New-Object System.Drawing.Size(436, 20)
-    $note = New-Object System.Windows.Forms.Label
-    $note.Text = '(не тестировался) — поддержка есть, но этого клиента мы ещё не проверяли.' + "`r`n" +
-                 'Отклик: apparbiterwg@gmail.com — уточним поддержку.'
-    $note.ForeColor = [System.Drawing.Color]::DimGray
-    $note.Location = New-Object System.Drawing.Point(12, 366)
-    $note.Size = New-Object System.Drawing.Size(436, 38)
-    $form.Controls.AddRange(@($list, $all, $hint, $note, $ok, $cancel))
+    $hint.Location = New-Object System.Drawing.Point(12, 330)
+    $hint.Size = New-Object System.Drawing.Size(446, 18)
+    $tip = New-Object System.Windows.Forms.Label
+    $tip.Text = 'Свою программу можно добавить после установки: меню трея → «Настройки» → «Редактор конфигурации…» → «Добавить программу».'
+    $tip.ForeColor = [System.Drawing.Color]::DimGray
+    $tip.Location = New-Object System.Drawing.Point(12, 392)
+    $tip.Size = New-Object System.Drawing.Size(446, 38)
+    $form.Controls.AddRange(@($list, $all, $hint, $tip, $ok, $cancel))
+    if ($ShowNote) {
+        $note = New-Object System.Windows.Forms.Label
+        $note.Text = '(не тестировался) — поддержка есть, но этого клиента мы ещё не проверяли.' + "`r`n" +
+                     'Отклик: apparbiterwg@gmail.com — сообщите о проверке, снимем пометку «не тестировался»' + "`r`n" +
+                     'и по необходимости внесём правки.'
+        $note.ForeColor = [System.Drawing.Color]::DimGray
+        $note.Location = New-Object System.Drawing.Point(12, 350)
+        $note.Size = New-Object System.Drawing.Size(446, 44)
+        $form.Controls.Add($note)
+    }
     $form.AcceptButton = $ok
     $form.CancelButton = $cancel
     $script:AllSync = $true
@@ -228,7 +238,7 @@ function Select-ClientsGui($clients, [string]$title, [string[]]$preselect) {
 }
 
 # ---------- выбор клиентов: консоль ----------
-function Select-ClientsConsole($clients, [string]$title, [string[]]$preselect) {
+function Select-ClientsConsole($clients, [string]$title, [string[]]$preselect, [bool]$ShowNote = $true) {
     Show-Title $title
     for ($i = 0; $i -lt $clients.Count; $i++) {
         $mark = ' '
@@ -238,10 +248,12 @@ function Select-ClientsConsole($clients, [string]$title, [string[]]$preselect) {
         Show-Info ("[{0}] [{1}] {2} ({3}){4}" -f ($i + 1), $mark, $clients[$i].label, $clients[$i].id, $conf)
     }
     $unverified = @($clients | Where-Object { $_.confidence -and $_.confidence -ne 'verified' })
-    if ($unverified.Count -gt 0) {
+    if ($ShowNote -and $unverified.Count -gt 0) {
         Show-Info '(не тестировался) — поддержка есть, но этого клиента мы ещё не проверяли.'
-        Show-Info 'Отклик: apparbiterwg@gmail.com — уточним поддержку.'
+        Show-Info 'Отклик: apparbiterwg@gmail.com — сообщите о проверке, снимем пометку «не тестировался»'
+        Show-Info 'и по необходимости внесём правки.'
     }
+    Show-Info 'Свою программу можно добавить после установки: меню трея → «Настройки» → «Редактор конфигурации…».'
     Show-Info "Введите номера через запятую, 'all', 'none' или Enter — оставить отмеченные [x]."
     $ans = Read-Host 'Выбор'
     if ($null -eq $ans) { $ans = '' }
@@ -259,13 +271,13 @@ function Select-ClientsConsole($clients, [string]$title, [string[]]$preselect) {
     return ,@($picked | Select-Object -Unique)
 }
 
-function Select-Clients($clients, [string]$title, [string[]]$preselect, [bool]$useGui) {
+function Select-Clients($clients, [string]$title, [string[]]$preselect, [bool]$useGui, [bool]$ShowNote = $true) {
     if ($useGui) {
-        $g = Select-ClientsGui $clients $title $preselect
+        $g = Select-ClientsGui $clients $title $preselect $ShowNote
         if ($null -ne $g) { return ,$g }
         Show-Warn 'GUI недоступен — переключаюсь на консольный выбор.'
     }
-    $c = Select-ClientsConsole $clients $title $preselect
+    $c = Select-ClientsConsole $clients $title $preselect $ShowNote
     return ,$c
 }
 
@@ -277,6 +289,8 @@ function Resolve-InteractiveSelection($cat, [bool]$useGui, [string]$components) 
     $total = 0
     if ($wantGuard) { $total += 2 }
     if ($wantLauncher) { $total += 1 }
+    # шаг типов запуска служб показывается отдельным шагом (последним)
+    if ($wantGuard) { $total += 1 }
     $step = 0
     $personal = @()
     $work = @()
@@ -296,7 +310,8 @@ function Resolve-InteractiveSelection($cat, [bool]$useGui, [string]$components) 
         $step++
         Show-Title ("Шаг {0} из {1} — рабочая группа (NGate, IVA, Onyx, Citrix)" -f $step, $total)
         Show-Info 'По умолчанию выбраны все. Можно выбрать отдельные программы или ничего (свой конфиг загрузите позже).'
-        $work = Select-Clients $workClients 'Рабочая группа' $defWork $useGui
+        # рабочая группа проверена целиком — пометку «не тестировался» здесь не показываем
+        $work = Select-Clients $workClients 'Рабочая группа' $defWork $useGui $false
     }
 
     if ($wantLauncher) {
@@ -305,7 +320,8 @@ function Resolve-InteractiveSelection($cat, [bool]$useGui, [string]$components) 
     }
 
     $active = @(@($personal) + @($work) | Select-Object -Unique)
-    return @{ active = $active; work = @($work); personal = @($personal); launchers = $launchers }
+    return @{ active = $active; work = @($work); personal = @($personal); launchers = $launchers
+              svcStep = ($step + 1); total = $total }
 }
 
 # Сборка config.json (сохраняет learnedRules/clientOverrides/grace)
@@ -888,7 +904,7 @@ function Show-IntroGui {
     $title.Text = 'Что делает AppArbiter'
     $title.Font = New-Object System.Drawing.Font('Segoe UI', 12, [System.Drawing.FontStyle]::Bold)
     $title.Location = New-Object System.Drawing.Point(12, 10)
-    $title.Size = New-Object System.Drawing.Size(676, 26)
+    $title.Size = New-Object System.Drawing.Size(692, 26)
 
     $lead = New-Object System.Windows.Forms.Label
     $lead.Text = ($IntroLead -join "`r`n")
@@ -962,12 +978,12 @@ function Select-ComponentsGui {
     $title.Text = 'Что установить?'
     $title.Font = New-Object System.Drawing.Font('Segoe UI', 12, [System.Drawing.FontStyle]::Bold)
     $title.Location = New-Object System.Drawing.Point(12, 10)
-    $title.Size = New-Object System.Drawing.Size(676, 26)
+    $title.Size = New-Object System.Drawing.Size(692, 26)
 
     $lead = New-Object System.Windows.Forms.Label
     $lead.Text = 'Каждый компонент закрывает свой случай. Можно поставить оба или один.'
     $lead.Location = New-Object System.Drawing.Point(12, 42)
-    $lead.Size = New-Object System.Drawing.Size(676, 20)
+    $lead.Size = New-Object System.Drawing.Size(692, 20)
 
     $radios = @()
     $y = 72
@@ -978,32 +994,33 @@ function Select-ComponentsGui {
         $rb.Checked = ($c.key -eq 'all')
         $rb.Font = New-Object System.Drawing.Font('Segoe UI', 10, [System.Drawing.FontStyle]::Bold)
         $rb.Location = New-Object System.Drawing.Point(16, $y)
-        $rb.Size = New-Object System.Drawing.Size(660, 24)
+        $rb.Size = New-Object System.Drawing.Size(680, 24)
         $hint = New-Object System.Windows.Forms.Label
         $hint.Text = $c.hint
         $hint.ForeColor = [System.Drawing.Color]::DimGray
-        $hint.Location = New-Object System.Drawing.Point(36, ($y + 24))
-        $hint.Size = New-Object System.Drawing.Size(640, 20)
+        # подсказки длинные и переносятся на две строки — иначе низ срезался
+        $hint.Location = New-Object System.Drawing.Point(36, ($y + 26))
+        $hint.Size = New-Object System.Drawing.Size(660, 38)
         $form.Controls.Add($rb)
         $form.Controls.Add($hint)
         $radios += $rb
-        $y += 62
+        $y += 76
     }
 
     $ok = New-Object System.Windows.Forms.Button
     $ok.Text = 'Далее'
-    $ok.Location = New-Object System.Drawing.Point(452, $y)
+    $ok.Location = New-Object System.Drawing.Point(452, ($y + 6))
     $ok.Size = New-Object System.Drawing.Size(110, 30)
     $ok.DialogResult = [System.Windows.Forms.DialogResult]::OK
     $cancel = New-Object System.Windows.Forms.Button
     $cancel.Text = 'Отмена'
-    $cancel.Location = New-Object System.Drawing.Point(572, $y)
+    $cancel.Location = New-Object System.Drawing.Point(572, ($y + 6))
     $cancel.Size = New-Object System.Drawing.Size(116, 30)
     $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
     $form.Controls.AddRange(@($title, $lead, $ok, $cancel))
     $form.AcceptButton = $ok
     $form.CancelButton = $cancel
-    $form.ClientSize = New-Object System.Drawing.Size(700, ($y + 42))
+    $form.ClientSize = New-Object System.Drawing.Size(716, ($y + 56))
 
     $res = $form.ShowDialog()
     $key = $null
@@ -1176,7 +1193,7 @@ function Select-LaunchersGui([string]$StepTitle) {
     $cbMenu.Location = New-Object System.Drawing.Point(200, 464)
     $cbMenu.Size = New-Object System.Drawing.Size(180, 22)
 
-    # «Выбрать все»: все программы списка и оба места ярлыков; повторное нажатие снимает всё
+    # «Выбрать все» влияет ТОЛЬКО на программы списка, места ярлыков не трогает
     $all3 = New-Object System.Windows.Forms.Button
     $all3.Text = 'Выбрать все'
     $all3.Location = New-Object System.Drawing.Point(400, 462)
@@ -1184,16 +1201,7 @@ function Select-LaunchersGui([string]$StepTitle) {
     $all3.add_Click({
         $allOn = $true
         for ($i = 0; $i -lt $list.Items.Count; $i++) { if (-not $list.GetItemChecked($i)) { $allOn = $false; break } }
-        if (-not ($cbDesktop.Checked -and $cbMenu.Checked)) { $allOn = $false }
-        if ($allOn) {
-            for ($i = 0; $i -lt $list.Items.Count; $i++) { $list.SetItemChecked($i, $false) }
-            $cbDesktop.Checked = $false
-            $cbMenu.Checked = $false
-        } else {
-            for ($i = 0; $i -lt $list.Items.Count; $i++) { $list.SetItemChecked($i, $true) }
-            $cbDesktop.Checked = $true
-            $cbMenu.Checked = $true
-        }
+        for ($i = 0; $i -lt $list.Items.Count; $i++) { $list.SetItemChecked($i, (-not $allOn)) }
     })
 
     $ok = New-Object System.Windows.Forms.Button
@@ -1211,6 +1219,7 @@ function Select-LaunchersGui([string]$StepTitle) {
     $cbCtor.Text = 'Установить Конструктор ярлыков'
     $cbCtor.Location = New-Object System.Drawing.Point(12, 492)
     $cbCtor.Size = New-Object System.Drawing.Size(320, 22)
+    $cbCtor.Checked = $true
     $lblCtor = New-Object System.Windows.Forms.Label
     $lblCtor.Text = 'Отдельная программа: добавляет свои программы и проверки, не трогая уже созданные ярлыки. Запускается из меню трея или своим ярлыком.'
     $lblCtor.ForeColor = [System.Drawing.Color]::DimGray
@@ -1506,7 +1515,15 @@ function Invoke-Install {
 
     # шаг служб: перевод в «Вручную» только с явного согласия
     if ($wantGuard) {
+        if ($interactive) {
+            $svcStepNo = 1
+            $svcTotalNo = 1
+            if ($selection -and $selection.ContainsKey('svcStep')) { $svcStepNo = [int]$selection.svcStep }
+            if ($selection -and $selection.ContainsKey('total')) { $svcTotalNo = [int]$selection.total }
+            Show-Title ("Шаг {0} из {1} — тип запуска служб" -f $svcStepNo, $svcTotalNo)
+        }
         $svcs = Get-ClientServices $cat $selection.active
+        if (@($svcs).Count -eq 0) { Show-Info 'Служб у выбранных программ нет — менять нечего.' }
         if (@($svcs).Count -gt 0) {
             $consent = $false
             if ($KeepServiceStartup) {

@@ -28,7 +28,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppTitle = 'AppArbiter — редактор конфигурации'
-$AppVersion = '1.14.0'
+$AppVersion = '1.14.1'
 $MonitorTaskName = 'AppArbiterMonitor'
 
 # %ProgramData% есть только на Windows; вне Windows (проверки в ВМ) — папка скрипта.
@@ -953,7 +953,7 @@ $form = New-Object System.Windows.Forms.Form
 $form.Text = "$AppTitle $AppVersion"
 $form.StartPosition = 'CenterScreen'
 $form.ClientSize = New-Object System.Drawing.Size 900, 620
-$form.MinimumSize = New-Object System.Drawing.Size 820, 560
+$form.MinimumSize = New-Object System.Drawing.Size 820, 600
 
 $tabs = New-Object System.Windows.Forms.TabControl
 $tabs.Location = New-Object System.Drawing.Point 10, 10
@@ -1087,21 +1087,39 @@ $btnClose.Location = New-Object System.Drawing.Point 750, 545
 $btnClose.Size = New-Object System.Drawing.Size 120, 30
 $form.Controls.Add($btnClose)
 
+# нижняя панель держится за низ окна: при уменьшении её не срезает
+$btnCheck.Anchor = 'Bottom,Left'
+$lblStatus.Anchor = 'Bottom,Left,Right'
+$btnSave.Anchor = 'Bottom,Right'
+$btnClose.Anchor = 'Bottom,Right'
+
 # ---------- диалоги и обработчики ----------
 
 # Поиск служб по пути исполняемого файла (Win32_Service.PathName).
+# Ищет службы, чей исполняемый файл совпадает по имени с одним из процессов.
+# Сравниваем имя файла (svchost.exe), а не подстроку пути: иначе «happ» находился
+# в чужих службах вроде BluetoothUserService.
 function Find-ServicesForProcesses([string[]]$Processes) {
+    $exeNames = @()
+    foreach ($pr in @($Processes)) {
+        $q = ([string]$pr).Trim().ToLowerInvariant()
+        if (-not $q) { continue }
+        if ($q.EndsWith('.exe')) { $q = $q.Substring(0, $q.Length - 4) }
+        $exeNames += $q
+    }
+    if (@($exeNames).Count -eq 0) { return @() }
     $found = @()
     try {
         foreach ($s in @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop)) {
-            $path = ([string]$s.PathName).ToLowerInvariant()
+            $path = [string]$s.PathName
             if (-not $path) { continue }
-            foreach ($pr in @($Processes)) {
-                $q = ([string]$pr).Trim().ToLowerInvariant()
-                if (-not $q) { continue }
-                if ($q.EndsWith('.exe')) { $q = $q.Substring(0, $q.Length - 4) }
-                if ($path.Contains($q)) { $found += [string]$s.Name; break }
-            }
+            $m = [regex]::Match($path, '"([^"]+)"|(\S+\.exe)')
+            if (-not $m.Success) { continue }
+            $exe = $m.Groups[1].Value
+            if (-not $exe) { $exe = $m.Groups[2].Value }
+            if (-not $exe) { continue }
+            $base = [System.IO.Path]::GetFileNameWithoutExtension($exe).ToLowerInvariant()
+            if ($exeNames -contains $base) { $found += [string]$s.Name }
         }
     } catch { Write-EditorLog ("поиск служб не удался: {0}" -f $_.Exception.Message) }
     return @($found | Where-Object { $_ } | Select-Object -Unique)
@@ -1161,6 +1179,14 @@ function Show-ProgramCard($Client, [bool]$IsNew, [string]$Group) {
     $btnFind.Location = New-Object System.Drawing.Point 462, 230
     $btnFind.Size = New-Object System.Drawing.Size 150, 30
     $dlg.Controls.Add($btnFind)
+
+    $lblFind = New-Object System.Windows.Forms.Label
+    $lblFind.Text = '«Найти службы» ищет службы Windows, чей exe совпадает с указанными процессами,' + "`r`n" +
+                    'и дописывает их имена в поле служб. Это подсказка: проверьте список и уберите лишнее.'
+    $lblFind.ForeColor = [System.Drawing.Color]::DimGray
+    $lblFind.Location = New-Object System.Drawing.Point 462, 266
+    $lblFind.Size = New-Object System.Drawing.Size 164, 84
+    $dlg.Controls.Add($lblFind)
 
     $lblMsg = New-Object System.Windows.Forms.Label
     $lblMsg.Location = New-Object System.Drawing.Point 12, 356

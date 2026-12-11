@@ -29,7 +29,7 @@ if (-not (Test-Path $settingsPath)) {
     throw "Не найден файл настроек анализатора: $settingsPath"
 }
 
-$skip = '[\\/]\.(worktrees|git)[\\/]'
+$skip = '[\\/]\.(worktrees|git)[\\/]|[\\/](dist|dist-macos)[\\/]'
 $files = @(Get-ChildItem -Path $Root -Filter *.ps1 -File -Recurse |
         Where-Object { $_.FullName -notmatch $skip })
 

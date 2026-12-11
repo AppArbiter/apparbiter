@@ -281,7 +281,9 @@ $consentFn = [regex]::Match($setupSrc, '(?s)function Show-ServiceStartupConsent[
 Check 'согласие по службам: ListView вместо ListBox' ($consentFn -match "New-Object System\.Windows\.Forms\.ListView")
 Check 'согласие по службам: подсветка предлагаемых строк' ($consentFn -match 'FromArgb\(192, 64, 0\)')
 Check 'согласие по службам: легенда о выделении' ($consentFn -match 'будет переведено в «Вручную»')
-Check 'шаг 3: кнопка снимает всё при повторном нажатии' ($setupSrc -match 'SetItemChecked\(\$i, \$false\)')
+Check 'шаг 3: кнопка снимает всё при повторном нажатии' ($setupSrc -match 'SetItemChecked\(\$i, \(-not \$allOn\)\)')
+$all3Block = [regex]::Match($setupSrc, '(?s)\$all3\.add_Click\(\{.*?\r?\n    \}\)').Value
+Check 'шаг 3: места ярлыков кнопкой не меняются' (($all3Block.Length -gt 0) -and ($all3Block -notmatch 'cbDesktop'))
 Check 'трей: отказ запуска показывается окном' ($traySrc -match 'Не удалось запустить редактор конфигурации')
 Check 'трей: запуск редактора логируется' ($traySrc -match 'editor: запуск')
 Check 'редактор: trap на сбой запуска' ($src -match '(?m)^trap \{')

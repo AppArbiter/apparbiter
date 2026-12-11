@@ -5,6 +5,7 @@
 # Запуск: powershell -NoProfile -STA -ExecutionPolicy Bypass -File AppArbiterShortcuts.ps1
 # Проверка конфига без GUI: -Validate
 
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseCompatibleCommands', '', Justification='Add-LauncherLog — локальная функция файла, не внешняя команда')]
 [CmdletBinding()]
 param(
     [string]$ConfigPath = '',
@@ -13,7 +14,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppName    = 'AppArbiter'
-$AppVersion = '1.14.0'
+$AppVersion = '1.14.1'
 $AppTitle   = "$AppName $AppVersion — конструктор ярлыков"
 $DataDir    = Join-Path $env:ProgramData 'AppArbiter'
 if (-not $ConfigPath) { $ConfigPath = Join-Path $DataDir 'launchers.json' }
@@ -21,7 +22,7 @@ $LauncherScript = Join-Path (Join-Path $DataDir 'launchers') 'Start-WorkApp.ps1'
 $ShortcutLog    = Join-Path $DataDir 'shortcuts.log'
 $AllowDefault   = @('RU')
 
-function Write-Log([string]$Message) {
+function Add-LauncherLog([string]$Message) {
     try {
         $line = '{0} | {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message
         [System.IO.File]::AppendAllText($ShortcutLog, $line + "`r`n", [System.Text.Encoding]::UTF8)
@@ -103,7 +104,7 @@ function Save-Launchers([string]$Path, $Apps) {
     if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -Path $dir -ItemType Directory -Force | Out-Null }
     $json = @{ version = 2; apps = $out } | ConvertTo-Json -Depth 8
     Set-Content -LiteralPath $Path -Value $json -Encoding UTF8
-    Write-Log ("сохранено записей: {0} -> {1}" -f @($out).Count, $Path)
+    Add-LauncherLog ("сохранено записей: {0} -> {1}" -f @($out).Count, $Path)
 }
 
 function Get-ShortcutDir([string]$Location) {
@@ -450,7 +451,7 @@ $btnCreate.add_Click({
             if (New-Shortcut $a $loc) { $n++ } else { $skipped += $loc }
         }
     }
-    Write-Log ("создано ярлыков: {0}" -f $n)
+    Add-LauncherLog ("создано ярлыков: {0}" -f $n)
     $msg = "Создано ярлыков: $n"
     if (@($skipped).Count -gt 0) { $msg += "`r`nНе удалось: " + (@($skipped) -join ', ') }
     [System.Windows.Forms.MessageBox]::Show($msg, $AppTitle, 'OK', 'Information') | Out-Null
