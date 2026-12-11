@@ -82,6 +82,30 @@ chmod +x "$TMP/Smoke.app/Contents/MacOS/Smoke"
 Q=$(/usr/bin/xattr -p com.apple.quarantine "$TMP/Smoke.app" 2>/dev/null)
 if [ -z "$Q" ]; then ok 'у локально созданного бандла нет com.apple.quarantine'; else bad "quarantine присутствует: $Q"; fi
 
+printf '\nПроверки ярлыка на живой macOS (без сети и без диалогов):\n'
+APPARBITER_GATE_SOURCED=1
+. "$ROOT/macos/AppArbiterGate.sh"
+if [ "$(gate_host_probe 'ping' '127.0.0.1' '' '' 2)" = 'up' ]; then
+    ok 'ping 127.0.0.1 -> up'
+else
+    bad 'ping 127.0.0.1 -> up'
+fi
+if [ "$(gate_host_probe 'tcp' '127.0.0.1' '1' '' 1)" = 'down' ]; then
+    ok 'tcp 127.0.0.1:1 -> down'
+else
+    bad 'tcp 127.0.0.1:1 -> down'
+fi
+if [ "$(gate_host_decision 'up' 'down')" = 'fail' ] && [ "$(gate_host_decision 'down' 'down')" = 'ok' ]; then
+    ok 'решение по ожиданию down'
+else
+    bad 'решение по ожиданию down'
+fi
+if [ "$(gate_country_decision 'RU' 'deny' 'RU')" = 'fail' ] && [ "$(gate_country_decision 'NL' 'deny' 'RU')" = 'ok' ]; then
+    ok 'решение deny'
+else
+    bad 'решение deny'
+fi
+
 printf '\nИТОГ: %s PASS, %s FAIL\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1
 exit 0
