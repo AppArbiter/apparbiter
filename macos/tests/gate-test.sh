@@ -106,9 +106,9 @@ assert_eq 'частично'      "$(gate_format_services RU '' DE)" 'cf:RU|ipap
 
 printf '\nДетали для диалога:\n'
 D=$(gate_service_details RU RU RU 1.2.3.4 5.6.7.8 9.9.9.9)
-assert_true 'IP подставлен' "$(case "$D" in *'cf: RU (IP 1.2.3.4)'*) echo 1;; *) echo 0;; esac)"
+case $D in *'cf: RU (IP 1.2.3.4)'*) ok 'IP подставлен' ;; *) bad 'IP подставлен' ;; esac
 D=$(gate_service_details '' '' '' '' '' '')
-assert_true 'нет ответа x3' "$(case "$D" in *'cf: нет ответа'*'ipapi: нет ответа'*'ipinfo: нет ответа'*) echo 1;; *) echo 0;; esac)"
+case $D in *'cf: нет ответа'*'ipapi: нет ответа'*'ipinfo: нет ответа'*) ok 'нет ответа x3' ;; *) bad 'нет ответа x3' ;; esac
 
 printf '\nКонфиг launchers.conf:\n'
 cat > "$APPARBITER_CONF" <<'EOF'
@@ -172,8 +172,8 @@ printf '\nЛог: формат и отсутствие BOM:\n'
 rm -f "$APPARBITER_LOG_DIR/launcher.log"
 gate_log 'ngate' 'ru' 'cf:RU|ipapi:RU|ipinfo:RU' 'launch' ''
 LINE=$(sed -n '1p' "$APPARBITER_LOG_DIR/launcher.log")
-assert_true 'префикс [launcher]' "$(case "$LINE" in '[launcher] '*) echo 1;; *) echo 0;; esac)"
-assert_true 'поля по порядку' "$(case "$LINE" in *' app=ngate verdict=ru services=cf:RU|ipapi:RU|ipinfo:RU action=launch') echo 1;; *) echo 0;; esac)"
+case $LINE in '[launcher] '*) ok 'префикс [launcher]' ;; *) bad 'префикс [launcher]' ;; esac
+case $LINE in *' app=ngate verdict=ru services=cf:RU|ipapi:RU|ipinfo:RU action=launch') ok 'поля по порядку' ;; *) bad 'поля по порядку' ;; esac
 assert_true 'дата YYYY-MM-DD HH:MM:SS' "$(printf '%s' "$LINE" | grep -qE '^\[launcher\] [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} ' && echo 1 || echo 0)"
 assert_true 'без BOM' "$(head -c 3 "$APPARBITER_LOG_DIR/launcher.log" | od -An -tx1 | grep -q 'ef bb bf' && echo 0 || echo 1)"
 assert_true 'monitor.log не создан' "$([ -f "$APPARBITER_LOG_DIR/monitor.log" ] && echo 0 || echo 1)"
