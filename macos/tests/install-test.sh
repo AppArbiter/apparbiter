@@ -11,7 +11,10 @@ bad() { FAIL=$((FAIL + 1)); printf '  FAIL %s\n' "$1"; }
 assert_eq() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 — ожидалось [$3], получено [$2]"; fi; }
 assert_true() { if [ "$2" = "1" ]; then ok "$1"; else bad "$1"; fi; }
 
-WORK=$(mktemp -d)
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/apparbiter-install.XXXXXX") || {
+    printf 'не удалось создать временный каталог\n' >&2
+    exit 1
+}
 trap 'rm -rf "$WORK"' EXIT INT TERM
 APPS="$WORK/Applications"
 DESK="$WORK/Desktop"

@@ -16,7 +16,10 @@ assert_contains() {
     case "$2" in *"$3"*) ok "$1" ;; *) bad "$1 — нет [$3] в [$2]" ;; esac
 }
 
-WORK=$(mktemp -d)
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/apparbiter-check.XXXXXX") || {
+    printf 'не удалось создать временный каталог\n' >&2
+    exit 1
+}
 trap 'rm -rf "$WORK"' EXIT INT TERM
 CONF="$WORK/launchers.conf"
 

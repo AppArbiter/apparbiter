@@ -16,7 +16,10 @@ assert_true() {
     if [ "$2" = "1" ]; then ok "$1"; else bad "$1"; fi
 }
 
-WORK=$(mktemp -d)
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/apparbiter-gate.XXXXXX") || {
+    printf 'не удалось создать временный каталог\n' >&2
+    exit 1
+}
 trap 'rm -rf "$WORK"' EXIT INT TERM
 STUB="$WORK/bin"
 mkdir -p "$STUB" "$WORK/data" "$WORK/logs"

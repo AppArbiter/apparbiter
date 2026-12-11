@@ -44,7 +44,10 @@ JXA_BAD=$(/usr/bin/osascript -l JavaScript -e 'function run(argv){try{var o=JSON
 if [ -z "$JXA_BAD" ]; then ok 'JXA на битом JSON вернул пусто'; else bad "JXA на битом JSON: [$JXA_BAD]"; fi
 
 printf '\nplutil: чтение ключа из сгенерированного plist:\n'
-TMP=$(mktemp -d)
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/apparbiter-smoke.XXXXXX") || {
+    printf 'не удалось создать временный каталог\n' >&2
+    exit 1
+}
 trap 'rm -rf "$TMP"' EXIT INT TERM
 cat > "$TMP/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>

@@ -57,6 +57,9 @@ jobs:
       - name: Логика Gate (заглушки curl/osascript/open)
         run: sh macos/tests/gate-test.sh
 
+      - name: Конструктор проверок (страна/хост)
+        run: sh macos/tests/check-cli-test.sh
+
       - name: Установка и удаление на фейковых бандлах
         run: sh macos/tests/install-test.sh
 
@@ -96,5 +99,7 @@ jobs:
         run: sh tools/check-sh.sh
       - name: Логика Gate
         run: sh macos/tests/gate-test.sh
+      - name: Конструктор проверок
+        run: sh macos/tests/check-cli-test.sh
       - name: Установка и удаление
         run: sh macos/tests/install-test.sh
