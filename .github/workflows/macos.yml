@@ -55,13 +55,40 @@ jobs:
         run: sh tools/check-sh.sh
 
       - name: Логика Gate (заглушки curl/osascript/open)
-        run: sh macos/tests/gate-test.sh
+        run: |
+          set +e
+          sh macos/tests/gate-test.sh > /tmp/gate-test.log 2>&1
+          rc=$?
+          cat /tmp/gate-test.log
+          if [ $rc -ne 0 ]; then
+            grep -E 'FAIL|ОШИБКА|error' /tmp/gate-test.log | head -5 | sed 's/^/::error::/'
+          fi
+          exit $rc
+
 
       - name: Конструктор проверок (страна/хост)
-        run: sh macos/tests/check-cli-test.sh
+        run: |
+          set +e
+          sh macos/tests/check-cli-test.sh > /tmp/check-cli-test.log 2>&1
+          rc=$?
+          cat /tmp/check-cli-test.log
+          if [ $rc -ne 0 ]; then
+            grep -E 'FAIL|ОШИБКА|error' /tmp/check-cli-test.log | head -5 | sed 's/^/::error::/'
+          fi
+          exit $rc
+
 
       - name: Установка и удаление на фейковых бандлах
-        run: sh macos/tests/install-test.sh
+        run: |
+          set +e
+          sh macos/tests/install-test.sh > /tmp/install-test.log 2>&1
+          rc=$?
+          cat /tmp/install-test.log
+          if [ $rc -ne 0 ]; then
+            grep -E 'FAIL|ОШИБКА|error' /tmp/install-test.log | head -5 | sed 's/^/::error::/'
+          fi
+          exit $rc
+
 
       - name: macOS-специфичные проверки
         run: sh macos/tests/macos-smoke.sh
