@@ -3,6 +3,27 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.16.0] — 2026-12-11
+
+### Добавлено (macOS)
+- **Обёртка произвольной программы:** `sh install-AppArbiterGate.sh --app /Applications/Notes.app`
+  (можно несколько `--app`, `--to desktop|userapps|both`, `--yes`). Раньше установщик
+  знал только NGate и IVA Connect, и проверить Gate на обычном Mac было нечем.
+  Идентификатор записи образуется из имени бандла: `Notes` → `notes`, `Google Chrome` → `google-chrome`.
+- `install-AppArbiterGate.sh --help` с описанием режимов.
+
+### Исправлено (macOS)
+- Повторная установка больше не стирает настройки проверок: `gate_merge_conf` сохраняет
+  поля 5–15 из существующей записи того же id и не удаляет записи, созданные вручную.
+  Раньше `launchers.conf` перезаписывался целиком, и `--country deny` терялся при
+  следующем запуске установщика.
+- Дубликаты одного id внутри нового набора устраняются при слиянии (обёртка в двух
+  местах — одна строка конфига).
+
+### Проверки
+- `macos/tests/install-test.sh` — 48 проверок: `--app` без каталога, путь с пробелом,
+  слаг id, сохранение проверок и чужих записей, отказы `--app`/`--to`.
+
 ## CI и тесты — 2026-12-11 (версия не меняется)
 
 ### Исправлено

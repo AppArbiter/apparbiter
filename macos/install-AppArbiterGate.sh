@@ -9,7 +9,7 @@
 #
 # Рабочее ПО: NGate и IVA Connect. Citrix исключён. VPN-клиенты не предлагаются.
 
-G_VERSION='macos-1.1'
+G_VERSION='macos-1.2'
 G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}"
 G_LOG_DIR="${APPARBITER_LOG_DIR:-$HOME/Library/Logs/AppArbiter}"
 G_CONF="$G_DATA_DIR/launchers.conf"
@@ -108,13 +108,17 @@ gate_make_wrapper() {
     _w_bundle="$_w_dest/$_w_name.app"
 
     if [ -e "$_w_bundle" ]; then
-        printf 'Уже существует: %s\n' "$_w_bundle"
-        printf 'Перезаписать? [y/N] '
-        read -r _w_ans
-        case "$_w_ans" in
-            y|Y|д|Д) : ;;
-            *) say '  пропущено, существующий файл не тронут'; return 2 ;;
-        esac
+        if [ "$G_ASSUME_YES" = '1' ]; then
+            say "  перезаписываю: $_w_bundle"
+        else
+            printf 'Уже существует: %s\n' "$_w_bundle"
+            printf 'Перезаписать? [y/N] '
+            read -r _w_ans
+            case "$_w_ans" in
+                y|Y|д|Д) : ;;
+                *) say '  пропущено, существующий файл не тронут'; return 2 ;;
+            esac
+        fi
         rm -rf "$_w_bundle"
     fi
 
@@ -180,14 +184,161 @@ RUNNER
     return 0
 }
 
+# ---------- слияние конфига ----------
+# Новые записи (G_CONF.new) накладываются на существующий конфиг: поля проверок
+# (5..15) берутся из старой записи того же id, а записи, которых нет в новом
+# наборе (созданные вручную), сохраняются как есть.
+gate_merge_conf() {
+    if [ ! -s "$G_CONF.new" ]; then
+        rm -f "$G_CONF.new"
+        return 0
+    fi
+    _mg_tmp="$G_CONF.merged"
+    # Обёртка могла быть создана в двух местах — запись о программе одна.
+    awk -F'|' '!seen[$1]++' "$G_CONF.new" > "$G_CONF.new.uniq" || return 1
+    mv "$G_CONF.new.uniq" "$G_CONF.new"
+    if [ -f "$G_CONF" ] && [ -s "$G_CONF" ]; then
+        awk -F'|' -v OFS='|' '
+            NR == FNR {
+                if ($0 ~ /^#/ || $0 == "") next
+                old[$1] = $0
+                next
+            }
+            {
+                if ($1 in old) {
+                    n = split(old[$1], o, "|")
+                    for (i = 5; i <= 15; i++) {
+                        if (i <= n && o[i] != "") $i = o[i]
+                    }
+                }
+                print
+            }
+        ' "$G_CONF" "$G_CONF.new" > "$_mg_tmp" || return 1
+        while IFS= read -r _mg_line; do
+            case "$_mg_line" in ''|'#'*) continue ;; esac
+            _mg_id=${_mg_line%%|*}
+            if ! awk -F'|' -v id="$_mg_id" '$1 == id { found = 1 } END { exit !found }' "$G_CONF.new"; then
+                printf '%s\n' "$_mg_line" >> "$_mg_tmp"
+            fi
+        done < "$G_CONF"
+    else
+        cp "$G_CONF.new" "$_mg_tmp" || return 1
+    fi
+    {
+        printf '# AppArbiter Gate %s — id|label|bundleid|path|country_enabled|country_mode|country_code|host_enabled|host_method|host_host|host_port|host_url|host_expect|host_timeout|onFail\n' "$G_VERSION"
+        cat "$_mg_tmp"
+    } > "$G_CONF"
+    rm -f "$_mg_tmp" "$G_CONF.new"
+    return 0
+}
+
+# Идентификатор из имени приложения: нижний регистр, не буквы/цифры — в дефис.
+gate_slug() {
+    printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | \
+        sed 's/[^a-z0-9]/-/g; s/--*/-/g; s/^-//; s/-$//'
+}
+
+usage() {
+    cat <<'USAGE'
+AppArbiter Gate на macOS — обёртки с проверкой перед запуском.
+
+  sh install-AppArbiterGate.sh                 найти NGate и IVA Connect в /Applications
+  sh install-AppArbiterGate.sh --app <путь>    обернуть произвольную программу (.app)
+       [--app <путь> ...] [--to desktop|userapps|both] [--yes]
+
+  --app   путь к .app; можно указать несколько раз
+  --to    куда положить обёртку: рабочий стол (по умолчанию), ~/Applications или оба
+  --yes   не спрашивать подтверждений (перезаписывать существующие обёртки)
+USAGE
+}
+
+# ---------- произвольные программы ----------
+# Неинтерактивный режим: обёртки для указанных .app, без поиска по каталогу.
+install_custom_apps() {
+    _ic_count=0
+    while IFS= read -r _ic_app; do
+        [ -n "$_ic_app" ] || continue
+        case "$_ic_app" in
+            *.app) : ;;
+            *) warn "пропускаю (не .app): $_ic_app"; continue ;;
+        esac
+        if [ ! -d "$_ic_app" ]; then
+            warn "пропускаю (нет такого бандла): $_ic_app"
+            continue
+        fi
+        _ic_abs=$(CDPATH= cd -- "$(dirname -- "$_ic_app")" && pwd)/$(basename -- "$_ic_app")
+        _ic_label=$(basename -- "$_ic_app" .app)
+        _ic_id=$(gate_slug "$_ic_label")
+        [ -n "$_ic_id" ] || _ic_id='app'
+        say "  $_ic_label — $_ic_abs"
+        OLDIFS=$IFS
+        IFS=':'
+        for DEST in $DESTS; do
+            IFS=$OLDIFS
+            mkdir -p "$DEST" 2>/dev/null
+            if gate_make_wrapper "$_ic_id" "$_ic_label" "$_ic_abs" "$DEST"; then
+                _ic_count=$((_ic_count + 1))
+            fi
+            IFS=':'
+        done
+        IFS=$OLDIFS
+    done < "$G_APPS_LIST"
+    rm -f "$G_APPS_LIST"
+    INSTALLED=$_ic_count
+    gate_merge_conf || exit 1
+    say ''
+    say "Готово. Обёрток создано: $INSTALLED"
+    say "Конфиг: $G_CONF"
+    say ''
+    say 'Проверить и изменить проверки: sh set-AppArbiterGateCheck.sh'
+    say "Удаление: sh $G_SELF_DIR/uninstall-AppArbiterGate.sh"
+    exit 0
+}
+
 # ---------- основной поток ----------
 say "AppArbiter Gate $G_VERSION — установка обёрток"
 say ''
-say 'Ищу рабочее ПО в /Applications и ~/Applications…'
 
 mkdir -p "$G_DATA_DIR" || exit 1
 : > "$G_CONF.new"
 
+G_ASSUME_YES=0
+G_APPS_LIST="$G_DATA_DIR/.apps.list"
+: > "$G_APPS_LIST"
+APPS_GIVEN=0
+DEST_MODE='desktop'
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --app)
+            [ $# -ge 2 ] || { warn 'после --app нужен путь к .app'; exit 2; }
+            printf '%s\n' "$2" >> "$G_APPS_LIST"
+            APPS_GIVEN=1
+            shift 2
+            ;;
+        --to)
+            [ $# -ge 2 ] || { warn 'после --to нужно desktop|userapps|both'; exit 2; }
+            case "$2" in
+                desktop|userapps|both) DEST_MODE=$2 ;;
+                *) warn "недопустимое --to: $2 (desktop|userapps|both)"; exit 2 ;;
+            esac
+            shift 2
+            ;;
+        --yes) G_ASSUME_YES=1; shift ;;
+        -h|--help) usage; exit 0 ;;
+        *) warn "неизвестный аргумент: $1"; usage >&2; exit 2 ;;
+    esac
+done
+case "$DEST_MODE" in
+    userapps) DESTS="$G_USERAPPS" ;;
+    both) DESTS="$G_DESKTOP:$G_USERAPPS" ;;
+    *) DESTS="$G_DESKTOP" ;;
+esac
+
+if [ "$APPS_GIVEN" = '1' ]; then
+    install_custom_apps
+fi
+
+say 'Ищу рабочее ПО в /Applications и ~/Applications…'
 FOUND=0
 INSTALLED=0
 
@@ -244,13 +395,7 @@ fi
 
 # Конфиг перезаписывается целиком; строки-дубликаты по id убираем (обёртка могла
 # быть создана в двух местах — запись о целевом приложении одна).
-if [ -s "$G_CONF.new" ]; then
-    {
-        printf '# AppArbiter Gate %s — id|label|bundleid|path\n' "$G_VERSION"
-        awk -F'|' '!seen[$1]++' "$G_CONF.new"
-    } > "$G_CONF"
-fi
-rm -f "$G_CONF.new"
+gate_merge_conf || exit 1
 
 say "Готово. Обёрток создано: $INSTALLED"
 say "Конфиг: $G_CONF"

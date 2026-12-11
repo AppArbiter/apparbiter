@@ -1,6 +1,6 @@
 # AppArbiter Gate для macOS — быстрый старт
 
-Версия `macos-1.0`. Только компонент **Gate**: проверка страны выходного IP перед
+Версия `macos-1.2`. Только компонент **Gate**: проверка страны выходного IP перед
 запуском рабочего ПО. Сторожа процессов (**Watch**) на macOS нет — `monitor.log`
 и `stats.log` не создаются.
 
@@ -46,6 +46,17 @@ sh install-AppArbiterGate.sh
 подтверждение по каждой программе и предложит место для обёртки: рабочий стол
 (по умолчанию) или дополнительно `~/Applications`.
 
+Любую другую программу можно обернуть явно — поиск по каталогу тогда не выполняется:
+
+```sh
+sh install-AppArbiterGate.sh --app /Applications/Notes.app
+sh install-AppArbiterGate.sh --app "/Applications/Google Chrome.app" --to both --yes
+```
+
+`--to` — `desktop` (по умолчанию), `userapps` (`~/Applications`) или `both`;
+`--yes` — не спрашивать подтверждений. Идентификатор записи в конфиге образуется
+из имени программы (`Notes` → `notes`, `Google Chrome` → `google-chrome`).
+
 Обёртки собираются **локально**, поэтому не получают атрибут
 `com.apple.quarantine` и не вызывают промпт Gatekeeper. Снимать quarantine
 с загруженных файлов не требуется и не делается.
@@ -54,20 +65,24 @@ sh install-AppArbiterGate.sh
 
 Запускайте рабочее ПО через обёртку **«AppArbiter Gate — …»**, а не напрямую.
 
-| Что ответили сервисы | Поведение |
+Поведение зависит от настроек проверки (`--country allow|deny`, `--on-fail`).
+
+| Что ответили сервисы | Поведение по умолчанию (`allow RU`, `on-fail block`) |
 |---|---|
 | Все — Россия | Окно «Регион RU — запускаю …», автозакрытие через 3 с, запуск |
-| Все — не Россия | «Выходной IP НЕ в России — вероятно, VPN на роутере включён», запуск заблокирован; кнопка «Всё равно запустить» |
-| Страны разные | «Сервисы проверки гео-IP вернули разные страны», требуется явно подтвердить ручную проверку VPN |
-| Никто не ответил | «Нет ответа от сервисов проверки гео-IP», требуется явно подтвердить ручную проверку VPN |
+| Все — не Россия | «Страна выхода: NL. Ожидалось: должна быть RU», запуск заблокирован |
+| Страны разные | «Сервисы проверки гео-IP вернули разные страны», требуется подтверждение |
+| Никто не ответил | «Нет ответа от сервисов проверки гео-IP», требуется подтверждение |
 
-При разнобое и отсутствии ответа запуск **без подтверждения не происходит**.
+При `on-fail warn` вместо блокировки окно с кнопкой «Всё равно запустить»; при
+`on-fail allow` запуск происходит, а результат пишется только в лог. Второй блок
+строки — проверка хоста: «Проверка хоста tcp corp.local:443: недоступен, ожидалось — доступен».
 
 ## Файлы
 
 | Путь | Назначение |
 |---|---|
-| `~/Library/Application Support/AppArbiter/launchers.conf` | Конфиг обёрток: `id\|label\|bundleid\|path` |
+| `~/Library/Application Support/AppArbiter/launchers.conf` | Конфиг обёрток: 15 полей, см. ниже |
 | `~/Library/Logs/AppArbiter/launcher.log` | Лог запусков, UTF-8 без BOM |
 
 Формат строки лога совпадает с Windows-версией:
@@ -102,9 +117,10 @@ Gate защищает **только** от запуска при уже вкл�
 Локально (Linux или macOS), без сети и GUI:
 
 ```sh
-sh macos/tests/gate-test.sh      # логика Gate
-sh macos/tests/install-test.sh   # установка и удаление на фейковых бандлах
-sh tools/check-sh.sh             # синтаксис и переносимость
+sh macos/tests/gate-test.sh        # логика Gate
+sh macos/tests/check-cli-test.sh   # конструктор проверок
+sh macos/tests/install-test.sh     # установка, --app и удаление на фейковых бандлах
+sh tools/check-sh.sh               # синтаксис и переносимость
 ```
 
 Реальные `osascript`-диалоги, JXA-разбор JSON, `open -b`/`open -a`, генерация
@@ -118,9 +134,9 @@ sh tools/check-sh.sh             # синтаксис и переносимос�
 **Страна выхода.** По умолчанию требуется RU. Направление и код меняются:
 
 ```sh
-sh set-AppArbiterGateCheck.sh 1c --country deny --code RU   # пускать только при НЕ-RU
-sh set-AppArbiterGateCheck.sh 1c --country allow --code NL  # пускать только при NL
-sh set-AppArbiterGateCheck.sh 1c --country off              # не проверять страну
+sh set-AppArbiterGateCheck.sh ngate --country deny --code RU   # пускать только при НЕ-RU
+sh set-AppArbiterGateCheck.sh ngate --country allow --code NL  # пускать только при NL
+sh set-AppArbiterGateCheck.sh ngate --country off              # не проверять страну
 ```
 
 Код — ISO 3166-1 alpha-2 (`RU`, `NL`, `US`). Проверка опрашивает три публичных
@@ -130,11 +146,11 @@ geo-ip сервиса; если они ответили разными стра�
 **Доступность хоста.** Три способа, по умолчанию выключена:
 
 ```sh
-sh set-AppArbiterGateCheck.sh 1c --host tcp  --host-name corp.local --host-port 443 --host-expect up
-sh set-AppArbiterGateCheck.sh 1c --host ping --host-name 10.0.0.1 --host-expect down
-sh set-AppArbiterGateCheck.sh 1c --host http --host-name corp.local --host-port 8443 \
+sh set-AppArbiterGateCheck.sh ngate --host tcp  --host-name corp.local --host-port 443 --host-expect up
+sh set-AppArbiterGateCheck.sh ngate --host ping --host-name 10.0.0.1 --host-expect down
+sh set-AppArbiterGateCheck.sh ngate --host http --host-name corp.local --host-port 8443 \
     --host-url https://corp.local/health --host-expect up
-sh set-AppArbiterGateCheck.sh 1c --host off
+sh set-AppArbiterGateCheck.sh ngate --host off
 ```
 
 `tcp` открывает TCP-соединение (nc), `ping` шлёт один ICMP-пакет (часто режется
@@ -147,8 +163,8 @@ sh set-AppArbiterGateCheck.sh 1c --host off
 Посмотреть текущие настройки:
 
 ```sh
-sh set-AppArbiterGateCheck.sh        # список записей
-sh set-AppArbiterGateCheck.sh 1c     # проверки одной записи
+sh set-AppArbiterGateCheck.sh          # список записей
+sh set-AppArbiterGateCheck.sh ngate    # проверки одной записи
 ```
 
 Файл настроек — `~/Library/Application Support/AppArbiter/launchers.conf`,

@@ -1,6 +1,6 @@
 # AppArbiter — техническое описание для передачи в разработку
 
-**Версия:** 1.15.1
+**Версия:** 1.16.0
 **Платформа:** Windows 10/11
 **Стек:** PowerShell 5.1 + C# (inline через `Add-Type`)
 
@@ -934,3 +934,14 @@ id|label|bundleid|path|country_enabled|country_mode|country_code|host_enabled|ho
 `gate_country_decision` (`allow`/`deny` → `ok`/`fail`/`unknown`),
 `gate_host_probe` (`tcp` через `nc -z -G`, `ping -c 1 -t`, `http` через `curl` → 200),
 `gate_host_decision` (сравнение с ожиданием). Настройка — `macos/set-AppArbiterGateCheck.sh`.
+
+### macOS: обёртка произвольной программы
+
+`install-AppArbiterGate.sh --app <путь.app>` создаёт обёртку без поиска по каталогу
+(`--to desktop|userapps|both`, `--yes` — без подтверждений). Идентификатор записи —
+слаг имени бандла (`Google Chrome` → `google-chrome`). При повторной установке
+конфиг не перезаписывается целиком: `gate_merge_conf` берёт поля проверок (5–15)
+из существующей записи того же id, а записи, которых нет в новом наборе
+(созданные вручную), сохраняет. Дубликаты одного id внутри нового набора
+устраняются (`awk -F'|' '!seen[$1]++'`), поэтому обёртка в двух местах даёт одну
+строку конфига.

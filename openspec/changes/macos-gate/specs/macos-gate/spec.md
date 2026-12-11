@@ -228,3 +228,23 @@ The system SHALL распространяться как скрипт, запу�
 
 - **WHEN** пользователь запускает `set-AppArbiterGateCheck.sh <id> --country deny --code RU --host off`
 - **THEN** запись в `launchers.conf` перезаписывается с новыми значениями, остальные записи не меняются
+
+### Requirement: Arbitrary application wrapper
+
+Установщик macOS SHALL создавать обёртку Gate для любой программы, указанной путём к `.app`, без поиска по каталогу, и SHALL сохранять настройки проверок при повторной установке.
+
+#### Scenario: Wrap arbitrary app
+
+- **WHEN** пользователь запускает `install-AppArbiterGate.sh --app /Applications/Notes.app`
+- **THEN** создаётся обёртка «AppArbiter Gate — Notes», а в `launchers.conf` появляется запись `notes` с проверкой страны RU и выключенной проверкой хоста
+
+#### Scenario: Reinstall keeps checks
+
+- **WHEN** для записи задано `--country deny --code NL`, после чего установщик запускается снова с тем же `--app`
+- **THEN** запись сохраняет `deny`/`NL`, а записи других программ не удаляются
+
+#### Scenario: Wrapper in two places
+
+- **WHEN** обёртка создаётся и на рабочем столе, и в `~/Applications`
+- **THEN** в `launchers.conf` остаётся одна строка с этим id
+

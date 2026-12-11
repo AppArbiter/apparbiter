@@ -118,6 +118,38 @@ OUT6=$(printf 'n\n' | sh "$ROOT/macos/uninstall-AppArbiterGate.sh" 2>&1)
 assert_true 'отменено'           "$(printf '%s' "$OUT6" | grep -q 'Отменено' && echo 1 || echo 0)"
 assert_true 'обёртка осталась'   "$([ -d "$DESK/AppArbiter Gate — CryptoPro NGate.app" ] && echo 1 || echo 0)"
 
+printf '\nОбёртка произвольной программы (--app):\n'
+mkdir -p "$APPS/Notes.app/Contents" "$APPS/Big App.app/Contents"
+cat > "$APPS/Notes.app/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>com.example.notes</string>
+</dict></plist>
+EOF
+cp "$APPS/Notes.app/Contents/Info.plist" "$APPS/Big App.app/Contents/Info.plist"
+OUT=$(sh "$ROOT/macos/install-AppArbiterGate.sh" --app "$APPS/Notes.app" --app "$APPS/Big App.app" --to desktop --yes 2>&1)
+assert_true '--app: обёртка Notes'      "$([ -d "$DESK/AppArbiter Gate — Notes.app" ] && echo 1 || echo 0)"
+assert_true '--app: пробел в имени'     "$([ -d "$DESK/AppArbiter Gate — Big App.app" ] && echo 1 || echo 0)"
+assert_true '--app: id из имени'        "$(grep -q '^notes|Notes|com.example.notes|' "$APPARBITER_DATA_DIR/launchers.conf" && echo 1 || echo 0)"
+assert_true '--app: id с дефисом'       "$(grep -q '^big-app|Big App|' "$APPARBITER_DATA_DIR/launchers.conf" && echo 1 || echo 0)"
+assert_true '--app: проверки по умолчанию' "$(grep -q '^notes|Notes|[^|]*|[^|]*|1|allow|RU|0|tcp||443||up|3|block$' "$APPARBITER_DATA_DIR/launchers.conf" && echo 1 || echo 0)"
+
+printf '\nПерезапуск сохраняет проверки и чужие записи:\n'
+APPARBITER_CONF="$APPARBITER_DATA_DIR/launchers.conf" \
+    sh "$ROOT/macos/set-AppArbiterGateCheck.sh" notes --country deny --code NL --on-fail block >/dev/null 2>&1
+sh "$ROOT/macos/install-AppArbiterGate.sh" --app "$APPS/Notes.app" --yes >/dev/null 2>&1
+assert_true 'проверки сохранены'        "$(grep -q '^notes|Notes|[^|]*|[^|]*|1|deny|NL|0|tcp||443||up|3|block$' "$APPARBITER_DATA_DIR/launchers.conf" && echo 1 || echo 0)"
+assert_true 'запись big-app не потеряна' "$(grep -q '^big-app|' "$APPARBITER_DATA_DIR/launchers.conf" && echo 1 || echo 0)"
+assert_true 'обёртки NGate на месте'    "$([ -d "$W1" ] && echo 1 || echo 0)"
+
+printf '\nОтказы --app:\n'
+OUT=$(sh "$ROOT/macos/install-AppArbiterGate.sh" --app "$APPS/Notes.txt" --yes 2>&1)
+assert_true 'не .app — пропуск с предупреждением' "$(printf '%s' "$OUT" | grep -q 'не .app' && echo 1 || echo 0)"
+OUT=$(sh "$ROOT/macos/install-AppArbiterGate.sh" --app 2>&1); RC=$?
+assert_true '--app без пути → код 2'    "$([ "$RC" -eq 2 ] && echo 1 || echo 0)"
+OUT=$(sh "$ROOT/macos/install-AppArbiterGate.sh" --to nowhere 2>&1); RC=$?
+assert_true '--to с мусором → код 2'    "$([ "$RC" -eq 2 ] && echo 1 || echo 0)"
+
 printf '\nИТОГ: %s PASS, %s FAIL\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1
 exit 0
