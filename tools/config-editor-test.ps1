@@ -268,14 +268,16 @@ Check 'конструктор: файл в репозитории' (Test-Path $c
 $ctorSrc = ''
 if (Test-Path $ctorPath) { $ctorSrc = Get-Content $ctorPath -Raw }
 Check 'конструктор: режим -Validate' ($ctorSrc -match '\[switch\]\$Validate')
-Check 'конструктор: пишет launchers.json версии 2' ($ctorSrc -match 'version = 2')
+Check 'конструктор: пишет launchers.json версии 3' ($ctorSrc -match 'version = 3')
 Check 'конструктор: спрашивает «Если проверка не прошла»' ($ctorSrc -match 'Если проверка не прошла')
 $buildSrc2 = Get-Content (Join-Path $repo 'tools/build-dist.py') -Raw
 Check 'поставка: конструктор включён' ($buildSrc2 -match 'AppArbiterShortcuts.ps1')
 Check 'трей: пункт «Конструктор ярлыков…»' ($traySrc -match 'Конструктор ярлыков…')
 $gateSrc = Get-Content (Join-Path $repo 'Start-WorkApp.ps1') -Raw
 Check 'gate: учитывает check.onFail' ($gateSrc -match "onFail -eq 'warn'")
-Check 'gate: тип проверки none' ($gateSrc -match "checkType -eq 'none'")
+Check 'gate: проверка страны включается флагом' ($gateSrc -match '\$checkCountry\.enabled')
+Check 'gate: старый type=none поддержан' ($gateSrc -match "type -ne 'none'")
+Check 'gate: выбор способа проверки хоста' (($gateSrc -match 'Test-TcpPort') -and ($gateSrc -match 'Test-IcmpHost') -and ($gateSrc -match 'Test-HttpHost'))
 Check 'gate: попап на WinForms, без числовых артефактов' ($gateSrc -match 'MessageBoxIcon')
 $consentFn = [regex]::Match($setupSrc, '(?s)function Show-ServiceStartupConsent[^\r\n]*\{.*?\r?\n\}').Value
 Check 'согласие по службам: ListView вместо ListBox' ($consentFn -match "New-Object System\.Windows\.Forms\.ListView")

@@ -14,7 +14,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppName    = 'AppArbiter'
-$AppVersion = '1.14.1'
+$AppVersion = '1.15.0'
 $AppTitle   = "$AppName $AppVersion — конструктор ярлыков"
 $DataDir    = Join-Path $env:ProgramData 'AppArbiter'
 if (-not $ConfigPath) { $ConfigPath = Join-Path $DataDir 'launchers.json' }
@@ -49,6 +49,17 @@ function Get-List($Object, [string]$Name) {
 }
 
 # Читает launchers.json версии 1 и 2, приводит к единому виду.
+function Get-CountryItems {
+    # ISO 3166-1 alpha-2 + русское название; отсортировано по названию.
+    $src = 'RU=Россия;BY=Беларусь;KZ=Казахстан;UA=Украина;AM=Армения;AZ=Азербайджан;GE=Грузия;KG=Кыргызстан;UZ=Узбекистан;TJ=Таджикистан;MD=Молдова;RS=Сербия;TR=Турция;AE=ОАЭ;IL=Израиль;DE=Германия;NL=Нидерланды;FI=Финляндия;SE=Швеция;NO=Норвегия;DK=Дания;EE=Эстония;LV=Латвия;LT=Литва;PL=Польша;CZ=Чехия;SK=Словакия;HU=Венгрия;AT=Австрия;CH=Швейцария;FR=Франция;BE=Бельгия;LU=Люксембург;GB=Великобритания;IE=Ирландия;ES=Испания;PT=Португалия;IT=Италия;GR=Греция;BG=Болгария;RO=Румыния;HR=Хорватия;SI=Словения;BA=Босния и Герцеговина;ME=Черногория;MK=Северная Македония;AL=Албания;CY=Кипр;MT=Мальта;IS=Исландия;US=США;CA=Канада;MX=Мексика;BR=Бразилия;AR=Аргентина;CL=Чили;ZA=ЮАР;EG=Египет;SA=Саудовская Аравия;IN=Индия;CN=Китай;HK=Гонконг;SG=Сингапур;JP=Япония;KR=Южная Корея;TW=Тайвань;TH=Таиланд;VN=Вьетнам;ID=Индонезия;MY=Малайзия;PH=Филиппины;AU=Австралия;NZ=Новая Зеландия;MZ=Мозамбик'
+    $items = @()
+    foreach ($pair in ($src -split ';')) {
+        $kv = $pair -split '=', 2
+        if ($kv.Count -eq 2) { $items += [pscustomobject]@{ Code = $kv[0]; Name = $kv[1] } }
+    }
+    return @($items | Sort-Object Name)
+}
+
 function Read-Launchers([string]$Path) {
     $apps = @()
     if (-not (Test-Path -LiteralPath $Path)) { return $apps }
@@ -58,16 +69,37 @@ function Read-Launchers([string]$Path) {
         $id = [string](Get-Prop $a 'id')
         if (-not $id) { continue }
         $check = Get-Prop $a 'check'
-        $type = 'country'
-        $allow = @($AllowDefault)
+        $country = @{ enabled = $true; mode = 'allow'; code = 'RU' }
+        $hostc = @{ enabled = $false; method = 'tcp'; host = ''; port = 443; url = ''; expect = 'up'; timeoutSec = 3 }
         $onFail = 'block'
         if ($check) {
-            $t = [string](Get-Prop $check 'type')
-            if ($t -eq 'none') { $type = 'none' }
-            $al = @(Get-List $check 'allow' | ForEach-Object { ([string]$_).ToUpperInvariant() } | Where-Object { $_ })
-            if (@($al).Count -gt 0) { $allow = $al }
             $of = [string](Get-Prop $check 'onFail')
             if ($of -eq 'warn' -or $of -eq 'allow') { $onFail = $of }
+            $cc = Get-Prop $check 'country'
+            if ($cc) {
+                if ($null -ne (Get-Prop $cc 'enabled')) { $country.enabled = [bool](Get-Prop $cc 'enabled') }
+                $m = [string](Get-Prop $cc 'mode')
+                if ($m -eq 'deny') { $country.mode = 'deny' }
+                $code = [string](Get-Prop $cc 'code')
+                if ($code) { $country.code = $code.ToUpperInvariant() }
+            } else {
+                # старый формат 1.8–1.14
+                $tp = [string](Get-Prop $check 'type')
+                if ($tp -eq 'none') { $country.enabled = $false }
+                $al = @(Get-List $check 'allow' | ForEach-Object { ([string]$_).ToUpperInvariant() } | Where-Object { $_ })
+                if (@($al).Count -gt 0) { $country.code = $al[0] }
+            }
+            $hc = Get-Prop $check 'host'
+            if ($hc) {
+                if ($null -ne (Get-Prop $hc 'enabled')) { $hostc.enabled = [bool](Get-Prop $hc 'enabled') }
+                $mm = [string](Get-Prop $hc 'method')
+                if ($mm -eq 'ping' -or $mm -eq 'http') { $hostc.method = $mm }
+                $hh = [string](Get-Prop $hc 'host'); if ($hh) { $hostc.host = $hh }
+                $pp = Get-Prop $hc 'port'; if ($pp) { $hostc.port = [int]$pp }
+                $uu = [string](Get-Prop $hc 'url'); if ($uu) { $hostc.url = $uu }
+                $ee = [string](Get-Prop $hc 'expect'); if ($ee -eq 'down') { $hostc.expect = 'down' }
+                $ts = Get-Prop $hc 'timeoutSec'; if ($ts) { $hostc.timeoutSec = [int]$ts }
+            }
         }
         $locs = @(Get-List $a 'locations' | ForEach-Object { [string]$_ } | Where-Object { $_ })
         $apps += [pscustomobject]@{
@@ -75,8 +107,8 @@ function Read-Launchers([string]$Path) {
             label     = [string](Get-Prop $a 'label')
             exePath   = [string](Get-Prop $a 'exePath')
             args      = [string](Get-Prop $a 'args')
-            type      = $type
-            allow     = @($allow)
+            country   = $country
+            host      = $hostc
             onFail    = $onFail
             locations = @($locs)
         }
@@ -93,16 +125,28 @@ function Save-Launchers([string]$Path, $Apps) {
             exePath   = $a.exePath
             args      = $a.args
             check     = [ordered]@{
-                type   = $a.type
-                allow  = @($a.allow)
-                onFail = $a.onFail
+                country = [ordered]@{
+                    enabled = [bool]$a.country.enabled
+                    mode    = [string]$a.country.mode
+                    code    = [string]$a.country.code
+                }
+                host    = [ordered]@{
+                    enabled    = [bool]$a.host.enabled
+                    method     = [string]$a.host.method
+                    host       = [string]$a.host.host
+                    port       = [int]$a.host.port
+                    url        = [string]$a.host.url
+                    expect     = [string]$a.host.expect
+                    timeoutSec = [int]$a.host.timeoutSec
+                }
+                onFail  = $a.onFail
             }
             locations = @($a.locations)
         }
     }
     $dir = Split-Path -Parent $Path
     if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -Path $dir -ItemType Directory -Force | Out-Null }
-    $json = @{ version = 2; apps = $out } | ConvertTo-Json -Depth 8
+    $json = @{ version = 3; apps = $out } | ConvertTo-Json -Depth 8
     Set-Content -LiteralPath $Path -Value $json -Encoding UTF8
     Add-LauncherLog ("сохранено записей: {0} -> {1}" -f @($out).Count, $Path)
 }
@@ -137,7 +181,13 @@ if ($Validate) {
     Write-Host ("конфиг: {0}" -f $ConfigPath)
     Write-Host ("записей: {0}" -f @($apps).Count)
     foreach ($a in $apps) {
-        Write-Host ("  {0} | {1} | {2} | {3} | {4}" -f $a.id, $a.label, $a.exePath, $a.type, $a.onFail)
+        $cText = 'без проверки'
+        if ($a.country.enabled) {
+            $cText = 'страна = ' + $a.country.code
+            if ($a.country.mode -eq 'deny') { $cText = 'страна != ' + $a.country.code }
+        }
+        if ($a.host.enabled) { $cText += '; хост ' + $a.host.method + ' ' + $a.host.host }
+        Write-Host ("  {0} | {1} | {2} | {3} | {4}" -f $a.id, $a.label, $a.exePath, $cText, $a.onFail)
     }
     exit 0
 }
@@ -162,7 +212,7 @@ function Show-EntryCard($Entry) {
     $dlg.FormBorderStyle = 'FixedDialog'
     $dlg.MaximizeBox = $false
     $dlg.MinimizeBox = $false
-    $dlg.ClientSize = New-Object System.Drawing.Size(620, 400)
+    $dlg.ClientSize = New-Object System.Drawing.Size(640, 634)
 
     function New-Label([string]$Text, [int]$X, [int]$Y, [int]$W = 590) {
         $l = New-Object System.Windows.Forms.Label
@@ -196,61 +246,164 @@ function Show-EntryCard($Entry) {
     $tArgs.Size = New-Object System.Drawing.Size 590, 24
     $dlg.Controls.Add($tArgs)
 
-    [void](New-Label 'Проверка перед запуском' 12 168)
-    $cboCheck = New-Object System.Windows.Forms.ComboBox
-    $cboCheck.DropDownStyle = 'DropDownList'
-    $cboCheck.Location = New-Object System.Drawing.Point 12, 188
-    $cboCheck.Size = New-Object System.Drawing.Size 300, 24
-    [void]$cboCheck.Items.Add('Страна выхода — должна быть RU')
-    [void]$cboCheck.Items.Add('Без проверки')
-    $dlg.Controls.Add($cboCheck)
+    # ---------- проверка страны ----------
+    [void](New-Label 'Проверка страны перед запуском' 12 168)
+    $cbCountry = New-Object System.Windows.Forms.CheckBox
+    $cbCountry.Text = 'Проверять страну'
+    $cbCountry.Location = New-Object System.Drawing.Point 12, 188
+    $cbCountry.Size = New-Object System.Drawing.Size 170, 22
+    $dlg.Controls.Add($cbCountry)
 
-    [void](New-Label 'Если проверка не прошла' 330 168 270)
+    $rbAllow = New-Object System.Windows.Forms.RadioButton
+    $rbAllow.Text = 'должна быть'
+    $rbAllow.Checked = $true
+    $rbAllow.Location = New-Object System.Drawing.Point 190, 188
+    $rbAllow.Size = New-Object System.Drawing.Size 130, 22
+    $dlg.Controls.Add($rbAllow)
+
+    $rbDeny = New-Object System.Windows.Forms.RadioButton
+    $rbDeny.Text = 'должна быть НЕ'
+    $rbDeny.Location = New-Object System.Drawing.Point 330, 188
+    $rbDeny.Size = New-Object System.Drawing.Size 160, 22
+    $dlg.Controls.Add($rbDeny)
+
+    $cboCountry = New-Object System.Windows.Forms.ComboBox
+    $cboCountry.DropDownStyle = 'DropDown'
+    $cboCountry.Location = New-Object System.Drawing.Point 12, 214
+    $cboCountry.Size = New-Object System.Drawing.Size 340, 24
+    foreach ($ci in (Get-CountryItems)) { [void]$cboCountry.Items.Add(('{0} ({1})' -f $ci.Name, $ci.Code)) }
+    $dlg.Controls.Add($cboCountry)
+
+    $lblIso = New-Object System.Windows.Forms.Label
+    $lblIso.Text = 'код ISO 3166-1 alpha-2'
+    $lblIso.ForeColor = [System.Drawing.Color]::DimGray
+    $lblIso.Location = New-Object System.Drawing.Point 362, 218
+    $lblIso.Size = New-Object System.Drawing.Size 260, 18
+    $dlg.Controls.Add($lblIso)
+
+    # ---------- проверка хоста ----------
+    [void](New-Label 'Проверка доступности хоста' 12 252)
+    $cbHost = New-Object System.Windows.Forms.CheckBox
+    $cbHost.Text = 'Проверять хост'
+    $cbHost.Location = New-Object System.Drawing.Point 12, 272
+    $cbHost.Size = New-Object System.Drawing.Size 170, 22
+    $dlg.Controls.Add($cbHost)
+
+    [void](New-Label 'Способ' 12 298 90)
+    [void](New-Label 'Хост (имя или IP)' 200 298 200)
+    [void](New-Label 'Порт' 420 298 70)
+    $cboMethod = New-Object System.Windows.Forms.ComboBox
+    $cboMethod.DropDownStyle = 'DropDownList'
+    $cboMethod.Location = New-Object System.Drawing.Point 12, 316
+    $cboMethod.Size = New-Object System.Drawing.Size 170, 24
+    [void]$cboMethod.Items.Add('TCP host:port')
+    [void]$cboMethod.Items.Add('ping')
+    [void]$cboMethod.Items.Add('HTTP 200')
+    $cboMethod.SelectedIndex = 0
+    $dlg.Controls.Add($cboMethod)
+
+    $tHost = New-Object System.Windows.Forms.TextBox
+    $tHost.Location = New-Object System.Drawing.Point 200, 316
+    $tHost.Size = New-Object System.Drawing.Size 200, 24
+    $dlg.Controls.Add($tHost)
+
+    $numPort = New-Object System.Windows.Forms.NumericUpDown
+    $numPort.Location = New-Object System.Drawing.Point 420, 316
+    $numPort.Size = New-Object System.Drawing.Size 80, 24
+    $numPort.Minimum = 1
+    $numPort.Maximum = 65535
+    $numPort.Value = 443
+    $dlg.Controls.Add($numPort)
+
+    [void](New-Label 'URL для HTTP 200 (пусто — http://host:port/)' 12 346 600)
+    $tUrl = New-Object System.Windows.Forms.TextBox
+    $tUrl.Location = New-Object System.Drawing.Point 12, 366
+    $tUrl.Size = New-Object System.Drawing.Size 616, 24
+    $dlg.Controls.Add($tUrl)
+
+    $rbUp = New-Object System.Windows.Forms.RadioButton
+    $rbUp.Text = 'должен быть доступен'
+    $rbUp.Checked = $true
+    $rbUp.Location = New-Object System.Drawing.Point 12, 398
+    $rbUp.Size = New-Object System.Drawing.Size 200, 22
+    $dlg.Controls.Add($rbUp)
+
+    $rbDown = New-Object System.Windows.Forms.RadioButton
+    $rbDown.Text = 'должен быть недоступен'
+    $rbDown.Location = New-Object System.Drawing.Point 220, 398
+    $rbDown.Size = New-Object System.Drawing.Size 220, 22
+    $dlg.Controls.Add($rbDown)
+
+    [void](New-Label 'Если проверка не прошла' 12 428)
     $cboFail = New-Object System.Windows.Forms.ComboBox
     $cboFail.DropDownStyle = 'DropDownList'
-    $cboFail.Location = New-Object System.Drawing.Point 330, 188
-    $cboFail.Size = New-Object System.Drawing.Size 272, 24
+    $cboFail.Location = New-Object System.Drawing.Point 12, 448
+    $cboFail.Size = New-Object System.Drawing.Size 330, 24
     [void]$cboFail.Items.Add('Не запускать')
     [void]$cboFail.Items.Add('Спросить и разрешить запуск')
     [void]$cboFail.Items.Add('Запускать всегда')
     $dlg.Controls.Add($cboFail)
 
-    [void](New-Label 'Где создать ярлык' 12 222)
+    [void](New-Label 'Где создать ярлык' 12 484)
     $cbDesktop = New-Object System.Windows.Forms.CheckBox
     $cbDesktop.Text = 'Рабочий стол'
-    $cbDesktop.Location = New-Object System.Drawing.Point 12, 242
+    $cbDesktop.Location = New-Object System.Drawing.Point 12, 504
     $cbDesktop.Size = New-Object System.Drawing.Size 160, 24
     $dlg.Controls.Add($cbDesktop)
     $cbMenu = New-Object System.Windows.Forms.CheckBox
     $cbMenu.Text = 'Меню Пуск'
-    $cbMenu.Location = New-Object System.Drawing.Point 180, 242
+    $cbMenu.Location = New-Object System.Drawing.Point 180, 504
     $cbMenu.Size = New-Object System.Drawing.Size 160, 24
     $dlg.Controls.Add($cbMenu)
 
     $lblMsg = New-Object System.Windows.Forms.Label
-    $lblMsg.Location = New-Object System.Drawing.Point 12, 274
-    $lblMsg.Size = New-Object System.Drawing.Size 590, 70
+    $lblMsg.Location = New-Object System.Drawing.Point 12, 536
+    $lblMsg.Size = New-Object System.Drawing.Size 616, 44
     $dlg.Controls.Add($lblMsg)
 
     $ok = New-Object System.Windows.Forms.Button
     $ok.Text = 'OK'
-    $ok.Location = New-Object System.Drawing.Point 420, 356
-    $ok.Size = New-Object System.Drawing.Size 84, 30
+    $ok.Location = New-Object System.Drawing.Point 420, 592
+    $ok.Size = New-Object System.Drawing.Size 94, 30
     $dlg.Controls.Add($ok)
     $cancel = New-Object System.Windows.Forms.Button
     $cancel.Text = 'Отмена'
-    $cancel.Location = New-Object System.Drawing.Point 514, 356
-    $cancel.Size = New-Object System.Drawing.Size 88, 30
+    $cancel.Location = New-Object System.Drawing.Point 524, 592
+    $cancel.Size = New-Object System.Drawing.Size 98, 30
     $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
     $dlg.Controls.Add($cancel)
     $dlg.CancelButton = $cancel
     $dlg.AcceptButton = $ok
+    $dlg.ClientSize = New-Object System.Drawing.Size(640, 634)
+
+    # --- заполнение из записи ---
+    $setCountry = {
+        param([string]$code)
+        $code = $code.ToUpperInvariant()
+        $found = $null
+        foreach ($ci in (Get-CountryItems)) {
+            if ($ci.Code -eq $code) { $found = ('{0} ({1})' -f $ci.Name, $ci.Code); break }
+        }
+        if ($found) { $cboCountry.Text = $found } else { $cboCountry.Text = $code }
+    }
 
     if ($Entry) {
         $tLabel.Text = $Entry.label
         $tExe.Text = $Entry.exePath
         $tArgs.Text = $Entry.args
-        if ($Entry.type -eq 'none') { $cboCheck.SelectedIndex = 1 } else { $cboCheck.SelectedIndex = 0 }
+        $cbCountry.Checked = [bool]$Entry.country.enabled
+        if ($Entry.country.mode -eq 'deny') { $rbDeny.Checked = $true } else { $rbAllow.Checked = $true }
+        & $setCountry ([string]$Entry.country.code)
+        $cbHost.Checked = [bool]$Entry.host.enabled
+        switch ([string]$Entry.host.method) {
+            'ping' { $cboMethod.SelectedIndex = 1 }
+            'http' { $cboMethod.SelectedIndex = 2 }
+            default { $cboMethod.SelectedIndex = 0 }
+        }
+        $tHost.Text = [string]$Entry.host.host
+        if ($Entry.host.port) { $numPort.Value = [int]$Entry.host.port }
+        $tUrl.Text = [string]$Entry.host.url
+        if ($Entry.host.expect -eq 'down') { $rbDown.Checked = $true } else { $rbUp.Checked = $true }
         switch ($Entry.onFail) {
             'warn'  { $cboFail.SelectedIndex = 1 }
             'allow' { $cboFail.SelectedIndex = 2 }
@@ -260,7 +413,8 @@ function Show-EntryCard($Entry) {
         if (@($Entry.locations) -contains 'startmenu') { $cbMenu.Checked = $true }
         if (-not $cbDesktop.Checked -and -not $cbMenu.Checked) { $cbDesktop.Checked = $true }
     } else {
-        $cboCheck.SelectedIndex = 0
+        $cbCountry.Checked = $true
+        & $setCountry 'RU'
         $cboFail.SelectedIndex = 0
         $cbDesktop.Checked = $true
     }
@@ -290,17 +444,45 @@ function Show-EntryCard($Entry) {
         if ($cbDesktop.Checked) { $locs += 'desktop' }
         if ($cbMenu.Checked) { $locs += 'startmenu' }
         if (@($locs).Count -eq 0) { $lblMsg.ForeColor = [System.Drawing.Color]::Firebrick; $lblMsg.Text = 'Выберите хотя бы одно место для ярлыка.'; return }
+
+        # страна: код берём из строки «Название (RU)» или из свободного ввода
+        $code = ''
+        $txt = ([string]$cboCountry.Text).Trim()
+        $m = [regex]::Match($txt, '\(([A-Za-z]{2})\)\s*$')
+        if ($m.Success) { $code = $m.Groups[1].Value.ToUpperInvariant() }
+        elseif ($txt -match '^[A-Za-z]{2}$') { $code = $txt.ToUpperInvariant() }
+        if ($cbCountry.Checked -and -not $code) {
+            $lblMsg.ForeColor = [System.Drawing.Color]::Firebrick
+            $lblMsg.Text = 'Выберите страну из списка или введите двухбуквенный код (RU, NL, US…).'
+            return
+        }
+        $mode = 'allow'
+        if ($rbDeny.Checked) { $mode = 'deny' }
+
+        $hName = ([string]$tHost.Text).Trim()
+        if ($cbHost.Checked -and -not $hName) {
+            $lblMsg.ForeColor = [System.Drawing.Color]::Firebrick
+            $lblMsg.Text = 'Укажите хост для проверки доступности.'
+            return
+        }
+        $method = 'tcp'
+        if ($cboMethod.SelectedIndex -eq 1) { $method = 'ping' }
+        if ($cboMethod.SelectedIndex -eq 2) { $method = 'http' }
+        $expect = 'up'
+        if ($rbDown.Checked) { $expect = 'down' }
+
         $onFail = 'block'
         if ($cboFail.SelectedIndex -eq 1) { $onFail = 'warn' }
         if ($cboFail.SelectedIndex -eq 2) { $onFail = 'allow' }
-        $type = 'country'
-        if ($cboCheck.SelectedIndex -eq 1) { $type = 'none' }
+
         $script:CardResult = [pscustomobject]@{
             label     = $lb
             exePath   = $ex
             args      = ([string]$tArgs.Text).Trim()
-            type      = $type
-            allow     = @($AllowDefault)
+            country   = @{ enabled = [bool]$cbCountry.Checked; mode = $mode; code = $code }
+            host      = @{ enabled = [bool]$cbHost.Checked; method = $method; host = $hName
+                           port = [int]$numPort.Value; url = ([string]$tUrl.Text).Trim()
+                           expect = $expect; timeoutSec = 3 }
             onFail    = $onFail
             locations = @($locs)
         }
@@ -345,7 +527,15 @@ function Refresh-List {
     foreach ($a in @($script:Apps)) {
         $it = New-Object System.Windows.Forms.ListViewItem $a.label
         [void]$it.SubItems.Add($a.exePath)
-        if ($a.type -eq 'none') { [void]$it.SubItems.Add('нет') } else { [void]$it.SubItems.Add('страна RU') }
+        $checkText = 'нет'
+        if ($a.country.enabled) { $checkText = 'страна = ' + $a.country.code }
+        if ($a.country.enabled -and $a.country.mode -eq 'deny') { $checkText = 'страна ≠ ' + $a.country.code }
+        if ($a.host.enabled) {
+            $hint = 'доступен'
+            if ($a.host.expect -eq 'down') { $hint = 'недоступен' }
+            $checkText += ('; хост ' + $a.host.method + ':' + $a.host.host + ' ' + $hint)
+        }
+        [void]$it.SubItems.Add($checkText)
         switch ($a.onFail) {
             'warn'  { [void]$it.SubItems.Add('спросить') }
             'allow' { [void]$it.SubItems.Add('запускать') }

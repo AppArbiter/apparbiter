@@ -28,7 +28,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.14.1'
+$AppVersion   = '1.15.0'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -1419,7 +1419,45 @@ function Install-Launchers($sel) {
 
     $cfgPath = Join-Path $DataDir 'launchers.json'
     if ($entries.Count -gt 0 -or -not (Test-Path -LiteralPath $cfgPath)) {
-        @{ version = 2; apps = $entries } | ConvertTo-Json -Depth 6 | Set-Content -Path $cfgPath -Encoding UTF8
+        # сохраняем правки из конструктора: проверки, аргументы и места ярлыков
+        $existingApps = @()
+        if (Test-Path -LiteralPath $cfgPath) {
+            try {
+                $old = Get-Content -LiteralPath $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
+                if ($old.PSObject.Properties.Name -contains 'apps') { $existingApps = @($old.apps) }
+            } catch { Write-Verbose "launchers.json не прочитан: $_" }
+        }
+        $merged = @()
+        foreach ($e in $entries) {
+            $prev = $existingApps | Where-Object { $_.id -eq $e.id } | Select-Object -First 1
+            $check = $null
+            $argsText = ''
+            $locs = @($locations)
+            if ($prev) {
+                if ($prev.PSObject.Properties.Name -contains 'check') { $check = $prev.check }
+                if ($prev.PSObject.Properties.Name -contains 'args') { $argsText = [string]$prev.args }
+                if ($prev.PSObject.Properties.Name -contains 'locations' -and $prev.locations) { $locs = @($prev.locations) }
+            }
+            if (-not $check) {
+                $check = [ordered]@{
+                    country = [ordered]@{ enabled = $true; mode = 'allow'; code = 'RU' }
+                    host    = [ordered]@{ enabled = $false; method = 'tcp'; host = ''; port = 443; url = ''; expect = 'up'; timeoutSec = 3 }
+                    onFail  = 'block'
+                }
+            }
+            $merged += [ordered]@{
+                id = $e.id; label = $e.label; exePath = $e.exePath; args = $argsText
+                check = $check; locations = @($locs)
+            }
+        }
+        # записи, созданные конструктором и не входящие в список установщика, не теряем
+        $knownIds = @($entries | ForEach-Object { $_.id })
+        foreach ($pa in $existingApps) {
+            if (-not $pa.id) { continue }
+            if ($knownIds -contains $pa.id) { continue }
+            $merged += $pa
+        }
+        @{ version = 3; apps = $merged } | ConvertTo-Json -Depth 8 | Set-Content -Path $cfgPath -Encoding UTF8
         Show-Ok "Конфиг лаунчеров: $cfgPath"
     }
 

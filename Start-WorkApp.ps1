@@ -110,11 +110,91 @@ function Invoke-GeoProbe($svc, [string]$curlExe) {
 function Get-Verdict($results) {
     $answered = @($results | Where-Object { $_.country -ne '' })
     if ($answered.Count -eq 0) { return 'noanswer' }
-    $ru = @($answered | Where-Object { $_.country -eq 'RU' })
-    if ($ru.Count -eq $answered.Count) { return 'ru' }
-    if ($ru.Count -eq 0) { return 'nonru' }
+    $codes = @($answered | ForEach-Object { $_.country } | Select-Object -Unique)
+    if ($codes.Count -eq 1) { return [string]$codes[0] }
     return 'mixed'
 }
+# ---------- проверка хоста ----------
+# Три способа на выбор пользователя: TCP host:port, ping, HTTP-ответ 200.
+function Test-TcpPort([string]$HostName, [int]$Port, [int]$TimeoutSec) {
+    $client = $null
+    try {
+        $client = New-Object System.Net.Sockets.TcpClient
+        $iar = $client.BeginConnect($HostName, $Port, $null, $null)
+        if (-not $iar.AsyncWaitHandle.WaitOne($TimeoutSec * 1000, $false)) { return $false }
+        $client.EndConnect($iar)
+        return $true
+    } catch { return $false }
+    finally { if ($client) { try { $client.Close() } catch { Write-Verbose 'сокет не закрыт' } } }
+}
+
+function Test-IcmpHost([string]$HostName, [int]$TimeoutSec) {
+    try {
+        $ping = New-Object System.Net.NetworkInformation.Ping
+        $reply = $ping.Send($HostName, $TimeoutSec * 1000)
+        return ($reply.Status -eq [System.Net.NetworkInformation.IPStatus]::Success)
+    } catch { return $false }
+}
+
+function Test-HttpHost([string]$Url, [int]$TimeoutSec) {
+    $resp = $null
+    try {
+        $req = [System.Net.HttpWebRequest]::Create($Url)
+        $req.Timeout = $TimeoutSec * 1000
+        $req.Method = 'GET'
+        $req.AllowAutoRedirect = $true
+        $req.UserAgent = 'AppArbiterGate'
+        $resp = $req.GetResponse()
+        $code = [int]$resp.StatusCode
+        return ($code -eq 200)
+    } catch [System.Net.WebException] {
+        $r = $_.Exception.Response
+        if ($r) { try { return ([int]$r.StatusCode -eq 200) } catch { return $false } }
+        return $false
+    } catch { return $false }
+    finally { if ($resp) { try { $resp.Close() } catch { Write-Verbose 'ответ не закрыт' } } }
+}
+
+# Возвращает @{ Up = bool; Detail = 'метод хост:порт' }
+function Test-HostCheck($h) {
+    $method = 'tcp'
+    if ($h.PSObject.Properties.Name -contains 'method' -and $h.method) { $method = ([string]$h.method).ToLowerInvariant() }
+    $timeout = 3
+    if ($h.PSObject.Properties.Name -contains 'timeoutSec' -and $h.timeoutSec) { $timeout = [int]$h.timeoutSec }
+    $hostName = ''
+    if ($h.PSObject.Properties.Name -contains 'host' -and $h.host) { $hostName = [string]$h.host }
+    $port = 443
+    if ($h.PSObject.Properties.Name -contains 'port' -and $h.port) { $port = [int]$h.port }
+    $url = ''
+    if ($h.PSObject.Properties.Name -contains 'url' -and $h.url) { $url = [string]$h.url }
+    switch ($method) {
+        'ping' {
+            $up = Test-IcmpHost $hostName $timeout
+            return @{ Up = $up; Detail = ('ping ' + $hostName) }
+        }
+        'http' {
+            if (-not $url) { $url = 'http://' + $hostName + ':' + $port + '/' }
+            $up = Test-HttpHost $url $timeout
+            return @{ Up = $up; Detail = ('HTTP ' + $url) }
+        }
+        default {
+            $up = Test-TcpPort $hostName $port $timeout
+            return @{ Up = $up; Detail = ('TCP ' + $hostName + ':' + $port) }
+        }
+    }
+}
+
+# ok / fail / unknown — решает, устраивает ли страну проверка.
+function Get-CountryDecision([string]$verdict, [string]$mode, [string]$code) {
+    if ($verdict -eq 'mixed' -or $verdict -eq 'noanswer') { return 'unknown' }
+    if ($mode -eq 'deny') {
+        if ($verdict -eq $code) { return 'fail' }
+        return 'ok'
+    }
+    if ($verdict -eq $code) { return 'ok' }
+    return 'fail'
+}
+
 function Format-Services($results) {
     $parts = @()
     foreach ($r in $results) {
@@ -193,8 +273,9 @@ if (-not $cfgPath) { $cfgPath = Join-Path $DataDir 'launchers.json' }
 
 $label     = $App
 $exePath   = ''
-$checkType = 'country'
-$onFail    = 'block'
+$checkCountry = @{ enabled = $true; mode = 'allow'; code = 'RU' }
+$checkHost    = @{ enabled = $false; method = 'tcp'; host = ''; port = 443; url = ''; expect = 'up'; timeoutSec = 3 }
+$onFail = 'block'
 try {
     if (-not (Test-Path $cfgPath)) { throw "Не найден конфиг лаунчеров: $cfgPath" }
     $cfg = Get-Content $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -206,8 +287,33 @@ try {
     $exePath = [string]$entry.exePath
     if ($entry.PSObject.Properties.Name -contains 'check' -and $entry.check) {
         $chk = $entry.check
-        if ($chk.PSObject.Properties.Name -contains 'type' -and $chk.type) { $checkType = ([string]$chk.type).ToLowerInvariant() }
         if ($chk.PSObject.Properties.Name -contains 'onFail' -and $chk.onFail) { $onFail = ([string]$chk.onFail).ToLowerInvariant() }
+        if ($chk.PSObject.Properties.Name -contains 'country' -and $chk.country) {
+            # новый формат: check.country { enabled, mode: allow|deny, code }
+            $cc = $chk.country
+            if ($cc.PSObject.Properties.Name -contains 'enabled') { $checkCountry.enabled = [bool]$cc.enabled }
+            if ($cc.PSObject.Properties.Name -contains 'mode' -and $cc.mode) { $checkCountry.mode = ([string]$cc.mode).ToLowerInvariant() }
+            if ($cc.PSObject.Properties.Name -contains 'code' -and $cc.code) { $checkCountry.code = ([string]$cc.code).ToUpperInvariant() }
+        } else {
+            # старый формат 1.8–1.14: check.type = country|none, allow = [..]
+            $type = 'country'
+            if ($chk.PSObject.Properties.Name -contains 'type' -and $chk.type) { $type = ([string]$chk.type).ToLowerInvariant() }
+            $checkCountry.enabled = ($type -ne 'none')
+            if ($chk.PSObject.Properties.Name -contains 'allow') {
+                $al = @($chk.allow | ForEach-Object { ([string]$_).ToUpperInvariant() } | Where-Object { $_ })
+                if (@($al).Count -gt 0) { $checkCountry.code = $al[0] }
+            }
+        }
+        if ($chk.PSObject.Properties.Name -contains 'host' -and $chk.host) {
+            $hc = $chk.host
+            if ($hc.PSObject.Properties.Name -contains 'enabled') { $checkHost.enabled = [bool]$hc.enabled }
+            if ($hc.PSObject.Properties.Name -contains 'method' -and $hc.method) { $checkHost.method = ([string]$hc.method).ToLowerInvariant() }
+            if ($hc.PSObject.Properties.Name -contains 'host' -and $hc.host) { $checkHost.host = [string]$hc.host }
+            if ($hc.PSObject.Properties.Name -contains 'port' -and $hc.port) { $checkHost.port = [int]$hc.port }
+            if ($hc.PSObject.Properties.Name -contains 'url' -and $hc.url) { $checkHost.url = [string]$hc.url }
+            if ($hc.PSObject.Properties.Name -contains 'expect' -and $hc.expect) { $checkHost.expect = ([string]$hc.expect).ToLowerInvariant() }
+            if ($hc.PSObject.Properties.Name -contains 'timeoutSec' -and $hc.timeoutSec) { $checkHost.timeoutSec = [int]$hc.timeoutSec }
+        }
     }
 } catch {
     $reason = Get-CleanReason $_.Exception.Message
@@ -226,55 +332,72 @@ $curlExe = $null
 $curlCmd = Get-Command 'curl.exe' -ErrorAction SilentlyContinue
 if ($null -ne $curlCmd) { $curlExe = $curlCmd.Source }
 $extra = ''
-if ($null -eq $curlExe) { $extra = 'ipv4=unavailable' }
+if ($checkCountry.enabled -and $null -eq $curlExe) { $extra = 'ipv4=unavailable' }
 
-$results = @()
-if ($checkType -eq 'none') {
-    $verdict = 'skip'
-} else {
+$svcLog  = '-'
+$details = ''
+$failLines = @()
+$unknown = $false
+$verdict = 'skip'
+
+if ($checkCountry.enabled) {
+    $results = @()
     foreach ($svc in $GeoServices) { $results += (Invoke-GeoProbe $svc $curlExe) }
     $verdict = Get-Verdict $results
-}
-$svcLog  = Format-Services $results
-$details = Format-ServiceDetails $results
-
-$launch  = $false
-$action  = 'cancel'
-$failMsg = ''
-
-switch ($verdict) {
-    'skip' {
-        $launch = $true
-        $action = 'launch'
-    }
-    'ru' {
-        [void](Show-Popup ("Регион RU — запускаю $label.`r`n`r`n$details`r`n`r`nОкно закроется через 3 секунды."), 3, 'AppArbiter — проверка VPN', 64)
-        $launch = $true
-        $action = 'launch'
-    }
-    'nonru' {
-        $head = "Выходной IP НЕ в России — вероятно, VPN на роутере включён.`r`n`r`n$details"
-        if ($onFail -eq 'allow') {
-            $launch = $true
-            $action = 'override'
-        } elseif ($onFail -eq 'warn') {
-            $text = $head + "`r`n`r`nЗапуск '$label' без проверки. Выключить VPN на роутере и попробовать снова?`r`n`r`nВсё равно запустить ${label}?"
-            $ans = Show-Popup $text 0 'AppArbiter — проверка VPN' (4 + 48)
-            if ($ans -eq 6) { $launch = $true; $action = 'override' }
+    $svcLog  = Format-Services $results
+    $details = Format-ServiceDetails $results
+    $dec = Get-CountryDecision $verdict $checkCountry.mode $checkCountry.code
+    if ($dec -eq 'fail') {
+        $want = 'должна быть ' + $checkCountry.code
+        if ($checkCountry.mode -eq 'deny') { $want = 'НЕ должна быть ' + $checkCountry.code }
+        $failLines += ("Страна выхода: {0}. Ожидалось: {1}.`r`n{2}" -f $verdict, $want, $details)
+    } elseif ($dec -eq 'unknown') {
+        $unknown = $true
+        if ($verdict -eq 'mixed') {
+            $failLines += ("Сервисы проверки гео-IP вернули разные страны.`r`n{0}" -f $details)
         } else {
-            $text = $head + "`r`n`r`nЗапуск '$label' заблокирован. Выключите VPN на роутере и попробуйте снова."
-            [void](Show-Popup $text 0 'AppArbiter — проверка VPN' 16)
+            $failLines += ("Нет ответа от сервисов проверки гео-IP.`r`n{0}" -f $details)
         }
     }
-    'mixed' {
-        $text = "Сервисы проверки гео-IP вернули разные страны.`r`n`r`n$details`r`n`r`nПеред запуском '$label' проверьте вручную, что VPN на роутере выключен.`r`n`r`nПроверено: VPN выключен — запустить ${label}?"
-        $ans = Show-Popup $text 0 'AppArbiter — проверка VPN' (4 + 32)
-        if ($ans -eq 6) { $launch = $true; $action = 'manual' }
+}
+
+if ($checkHost.enabled) {
+    $h = Test-HostCheck $checkHost
+    $hostState = 'down'
+    if ($h.Up) { $hostState = 'up' }
+    $svcLog = $svcLog + '|host=' + $h.Detail + ':' + $hostState
+    $wantUp = ($checkHost.expect -ne 'down')
+    if ($wantUp -ne [bool]$h.Up) {
+        $expectRu = 'доступен'
+        if (-not $wantUp) { $expectRu = 'недоступен' }
+        $gotRu = 'недоступен'
+        if ($h.Up) { $gotRu = 'доступен' }
+        $failLines += ("Проверка хоста {0}: {1}, ожидалось — {2}." -f $h.Detail, $gotRu, $expectRu)
     }
-    'noanswer' {
-        $text = "Нет ответа от сервисов проверки гео-IP.`r`n`r`n$details`r`n`r`nПеред запуском '$label' проверьте вручную, что VPN на роутере выключен.`r`n`r`nПроверено: VPN выключен — запустить ${label}?"
-        $ans = Show-Popup $text 0 'AppArbiter — проверка VPN' (4 + 32)
-        if ($ans -eq 6) { $launch = $true; $action = 'manual' }
+}
+
+$launch = $false
+$action = 'cancel'
+
+if (@($failLines).Count -eq 0) {
+    if ($checkCountry.enabled) {
+        [void](Show-Popup ("Регион {0} — запускаю {1}.`r`n`r`n{2}`r`n`r`nОкно закроется через 3 секунды." -f $verdict, $label, $details), 3, 'AppArbiter — проверка VPN', 64)
+    }
+    $launch = $true
+    $action = 'launch'
+} else {
+    $head = ($failLines -join "`r`n`r`n")
+    if ($unknown) {
+        $text = $head + "`r`n`r`nПроверьте вручную и решите: запустить $label?"
+        if ((Show-Popup $text 0 'AppArbiter — проверка VPN' (4 + 32)) -eq 6) { $launch = $true; $action = 'manual' }
+    } elseif ($onFail -eq 'allow') {
+        $launch = $true
+        $action = 'override'
+    } elseif ($onFail -eq 'warn') {
+        $text = $head + "`r`n`r`nВсё равно запустить $label?"
+        if ((Show-Popup $text 0 'AppArbiter — проверка VPN' (4 + 48)) -eq 6) { $launch = $true; $action = 'override' }
+    } else {
+        [void](Show-Popup ($head + "`r`n`r`nЗапуск $label заблокирован."), 0, 'AppArbiter — проверка VPN', 16)
     }
 }
 
