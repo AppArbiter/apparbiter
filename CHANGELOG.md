@@ -3,6 +3,21 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## CI и тесты — 2026-12-11 (версия не меняется)
+
+### Исправлено
+- CI на macOS (`macos-15-intel`) впервые зелёный: два дефекта в харнессах, невидимые
+  на Linux. `mktemp -d` без шаблона BSD-версия отвергает — каталог для тестов теперь
+  создаётся как `${TMPDIR:-/tmp}/apparbiter-*.XXXXXX`. Четыре проверки в `gate-test.sh`
+  сравнивали строку через `$(case …)` и падали в bash 3.2 (`syntax error near
+  unexpected token 'newline'`) — заменены обычными case-блоками.
+
+### Добавлено
+- `macos-smoke.sh` на живой macOS проверяет реальные `ping 127.0.0.1` (up),
+  `tcp 127.0.0.1:1` (down) и решения `allow/deny`/`up/down`.
+- В CI macOS и Linux добавлен прогон `check-cli-test.sh`; при падении харнесса
+  первые строки `FAIL` выводятся аннотациями шага.
+
 ## [1.15.1] — 2026-12-11
 
 ### Добавлено
