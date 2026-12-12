@@ -20,6 +20,10 @@
 
 ## Скачать
 
+Страница проекта — <https://github.com/AppArbiter/apparbiter>, последняя версия —
+<https://github.com/AppArbiter/apparbiter/releases/latest>, почта —
+<apparbiterwg@gmail.com>.
+
 Готовый архив — в [Releases](https://github.com/AppArbiter/apparbiter/releases/latest):
 **`AppArbiter-<версия>-macos.tar.gz`** (только Gate). Контрольная сумма лежит рядом,
 в файле `AppArbiter-<версия>-macos.tar.gz.sha256`.

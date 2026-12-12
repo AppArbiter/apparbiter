@@ -77,3 +77,10 @@ Windows 10/11 x64, PowerShell 5.1.
 вопрос о ручной проверке VPN на роутере. Защищает только от запуска при уже
 включённом VPN на роутере; запуск в обход ярлыка проверку не проходит.
 Подробности и границы защиты — [USER_INSTRUCTIONS.md](../USER_INSTRUCTIONS.md).
+
+## Ссылки и контакты
+
+- Страница проекта: <https://github.com/AppArbiter/apparbiter>
+- **Последняя версия:** <https://github.com/AppArbiter/apparbiter/releases/latest>
+- Все версии: <https://github.com/AppArbiter/apparbiter/releases>
+- Почта: <apparbiterwg@gmail.com>

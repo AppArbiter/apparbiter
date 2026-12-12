@@ -4,9 +4,13 @@ $ErrorActionPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
-$AppVersion      = '1.17.0'
+$AppVersion      = '1.18.0'
 $AppName         = 'AppArbiter'
 $AppTitle        = "$AppName $AppVersion"
+# Контакты и ссылки: показываются в «О программе» и совпадают с документацией.
+$AppRepoUrl      = 'https://github.com/AppArbiter/apparbiter'
+$AppLatestUrl    = 'https://github.com/AppArbiter/apparbiter/releases/latest'
+$AppEmail        = 'apparbiterwg@gmail.com'
 $MonitorTaskName = 'AppArbiterMonitor'
 $LogFile         = Join-Path $env:ProgramData 'AppArbiter\monitor.log'
 $StatsFile       = Join-Path $env:ProgramData 'AppArbiter\stats.log'
@@ -234,6 +238,80 @@ function Get-RuPlural {
     if ($b -eq 1) { return $one }
     if ($b -ge 2 -and $b -le 4) { return $few }
     return $many
+}
+
+function Show-About {
+    $dlg = New-Object System.Windows.Forms.Form
+    $dlg.Text = "О программе — $AppTitle"
+    $dlg.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedDialog
+    $dlg.MaximizeBox = $false
+    $dlg.MinimizeBox = $false
+    $dlg.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
+    $dlg.TopMost = $true
+    $dlg.ShowInTaskbar = $false
+
+    $what = @(
+        "$AppName $AppVersion — два компонента:",
+        '',
+        'Watch — сторож процессов. Следит за запуском программ и служб и гасит',
+        'конфликт «личный VPN ↔ рабочее ПО» на этом компьютере.',
+        '',
+        'Gate — ярлыки с проверкой. Перед запуском смотрят страну выходного IP и,',
+        'если настроено, доступность рабочего хоста.',
+        '',
+        'Программа работает локально: Watch не делает сетевых запросов, Gate только',
+        'читает ответы трёх публичных geo-IP сервисов и ничего им не отправляет.'
+    ) -join "`r`n"
+
+    $lbl = New-Object System.Windows.Forms.Label
+    $lbl.Text = $what
+    $lbl.Location = New-Object System.Drawing.Point(14, 12)
+    $lbl.Size = New-Object System.Drawing.Size(600, 170)
+    $dlg.Controls.Add($lbl)
+
+    $mkLink = {
+        param([string]$label, [string]$value, [int]$y)
+        $row = New-Object System.Windows.Forms.Label
+        $row.Text = $label
+        $row.Location = New-Object System.Drawing.Point(14, $y)
+        $row.Size = New-Object System.Drawing.Size(150, 20)
+        $dlg.Controls.Add($row)
+        $lnk = New-Object System.Windows.Forms.LinkLabel
+        $lnk.Text = $value
+        $lnk.AutoSize = $true
+        $lnk.Location = New-Object System.Drawing.Point(168, $y)
+        $lnk.add_LinkClicked({
+            param($sender, $e)
+            $url = $sender.Text
+            if ($url -eq $AppEmail) { $url = "mailto:$AppEmail" }
+            try { Start-Process $url } catch { [void][System.Windows.Forms.MessageBox]::Show("Не удалось открыть: $url", $AppTitle) }
+        })
+        $dlg.Controls.Add($lnk)
+        return $lnk
+    }
+
+    $null = & $mkLink 'Сайт проекта:' $AppRepoUrl 194
+    $null = & $mkLink 'Последняя версия:' $AppLatestUrl 220
+    $null = & $mkLink 'Почта:' $AppEmail 246
+
+    $lblData = New-Object System.Windows.Forms.Label
+    $lblData.Text = "Папка данных: C:\ProgramData\AppArbiter (config.json, launchers.json, логи)"
+    $lblData.ForeColor = [System.Drawing.Color]::DimGray
+    $lblData.Location = New-Object System.Drawing.Point(14, 274)
+    $lblData.Size = New-Object System.Drawing.Size(600, 20)
+    $dlg.Controls.Add($lblData)
+
+    $ok = New-Object System.Windows.Forms.Button
+    $ok.Text = 'Закрыть'
+    $ok.Size = New-Object System.Drawing.Size(96, 28)
+    $ok.Location = New-Object System.Drawing.Point(518, 300)
+    $ok.DialogResult = [System.Windows.Forms.DialogResult]::OK
+    $dlg.Controls.Add($ok)
+    $dlg.AcceptButton = $ok
+    $dlg.CancelButton = $ok
+    $dlg.ClientSize = New-Object System.Drawing.Size(628, 340)
+    [void]$dlg.ShowDialog()
+    $dlg.Dispose()
 }
 
 function Show-Statistics {
@@ -520,6 +598,10 @@ $itemApps.add_Click({
     [System.Windows.Forms.MessageBox]::Show($text, "$AppTitle — Статус") | Out-Null
 })
 $menu.Items.Add($itemApps) | Out-Null
+
+$itemAbout = New-Object System.Windows.Forms.ToolStripMenuItem 'О программе'
+$itemAbout.add_Click({ Show-About })
+$menu.Items.Add($itemAbout) | Out-Null
 
 $menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator)) | Out-Null
 

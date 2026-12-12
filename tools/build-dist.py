@@ -40,6 +40,7 @@ LAYOUT = [
     ("USER_INSTRUCTIONS.md", "docs/USER_INSTRUCTIONS.md"),
     ("docs/ARCHITECTURE.md", "docs/ARCHITECTURE.md"),
     ("docs/VPN_CLIENT_CATALOG.md", "docs/VPN_CLIENT_CATALOG.md"),
+    ("docs/AGENT-GUIDE.md", "docs/AGENT-GUIDE.md"),
 ]
 
 # macOS: только поставочные файлы Gate, без tests/ и служебных папок репозитория
