@@ -36,7 +36,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.1'
+$AppVersion   = '1.20.2'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -61,11 +61,13 @@ $LauncherApps = @(
 )
 
 # Личный VPN: ярлык-сторож «не запускать, если рабочий VPN включён».
-# exe ищется по имени файла в типовых местах установки (папка зависит от инсталлятора).
-$PersonalLauncherApps = @(
+# Список строится по каталогу (defaultGroup = personal) и найденным exe; это же
+# значение используется, если поиск ничего не нашёл — чтобы шаг не остался пустым.
+$PersonalLauncherFallback = @(
     @{ id = 'happ'; label = 'Happ'; patterns = @('Happ.exe') },
     @{ id = 'incy'; label = 'INCY'; patterns = @('incy.exe') }
 )
+$PersonalLauncherApps = @($PersonalLauncherFallback)
 
 # ---------- знакомство и состав установки (1.9) ----------
 # Тексты общие для GUI и консоли: расхождение формулировок между ветками запрещено.
@@ -1196,6 +1198,33 @@ function Get-PersonalLauncherApp([string]$id) {
     return ($PersonalLauncherApps | Where-Object { $_.id -eq $id } | Select-Object -First 1)
 }
 
+# Личные клиенты для шага сторожа: из каталога, у которых найден exe.
+# Если не нашли ни одного — прежняя пара Happ/INCY, чтобы шаг остался рабочим.
+function Build-PersonalLauncherList($catalog) {
+    $out = @()
+    if ($null -ne $catalog) {
+        $map = Get-ExeIndex
+        foreach ($c in @($catalog)) {
+            if ($c.defaultGroup -eq 'work') { continue }
+            $names = @()
+            foreach ($m in @($c.match)) {
+                if ($null -eq $m) { continue }
+                if ($m.PSObject.Properties.Name -contains 'parentName' -and $m.parentName) { continue }
+                if ($m.name) { $names += ([string]$m.name).ToLowerInvariant() }
+            }
+            $hit = $null
+            foreach ($n in $names) {
+                if ($map.ContainsKey($n)) { $hit = $map[$n]; break }
+            }
+            if ($hit) {
+                $out += @{ id = $c.id; label = $c.label; exePath = $hit; patterns = @($names | ForEach-Object { $_ + '.exe' }) }
+            }
+        }
+    }
+    if ($out.Count -eq 0) { return @($PersonalLauncherFallback) }
+    return $out
+}
+
 # Проверка-сторож: рабочий хост должен быть НЕдоступен (значит рабочий VPN выключен).
 function New-GuardCheck([string]$method, [string]$guardHost, [int]$port, [string]$url) {
     if (@('tcp', 'ping', 'http') -notcontains $method) { $method = 'tcp' }
@@ -1216,6 +1245,8 @@ function Resolve-PersonalGuardConsole {
     Show-Info 'Способы: TCP host:port (надёжнее всего), ping (часто режется файрволом), HTTP 200 (ждёт код 200).'
     Show-Info 'Хост вводите сами: например, внутренний адрес рабочего портала. Порт и URL уточняются позже'
     Show-Info 'в Конструкторе ярлыков (трей -> Настройки).'
+    Show-Info 'Список программ — установленные клиенты из каталога AppArbiter (личная группа).'
+    Show-Info 'Если нужной программы нет: установите её и запустите установщик снова.'
     $a = Read-Host 'Создать ярлык личного VPN с такой проверкой? (y/N)'
     if ($a -notmatch '^(y|yes|д|да)$') { return @{ enabled = $false } }
 
@@ -1360,12 +1391,12 @@ function Select-LaunchersGui([string]$StepTitle) {
 
     $ok = New-Object System.Windows.Forms.Button
     $ok.Text = 'Создать выбранные'
-    $ok.Location = New-Object System.Drawing.Point(390, 700)
+    $ok.Location = New-Object System.Drawing.Point(390, 716)
     $ok.Size = New-Object System.Drawing.Size(150, 30)
     $ok.DialogResult = [System.Windows.Forms.DialogResult]::OK
     $skip = New-Object System.Windows.Forms.Button
     $skip.Text = 'Пропустить'
-    $skip.Location = New-Object System.Drawing.Point(550, 700)
+    $skip.Location = New-Object System.Drawing.Point(550, 716)
     $skip.Size = New-Object System.Drawing.Size(120, 30)
     $skip.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
 
@@ -1434,11 +1465,13 @@ function Select-LaunchersGui([string]$StepTitle) {
         'Ярлык не запустит личный VPN, если рабочий VPN уже включён.',
         'Gate проверяет рабочий хост, который виден только из-под рабочего VPN:',
         'он должен быть НЕдоступен. Хост вводите сами — например, внутренний адрес',
-        'рабочего портала. Порт и URL можно уточнить позже в Конструкторе ярлыков.'
+        'рабочего портала. Порт и URL можно уточнить позже в Конструкторе ярлыков.',
+        'Список программ — установленные клиенты из каталога AppArbiter (личная группа).',
+        'Если нужной программы нет: установите её и запустите установщик снова.'
     ) -join "`r`n"
     $lblGuardHint.ForeColor = [System.Drawing.Color]::DimGray
     $lblGuardHint.Location = New-Object System.Drawing.Point(12, 630)
-    $lblGuardHint.Size = New-Object System.Drawing.Size(660, 58)
+    $lblGuardHint.Size = New-Object System.Drawing.Size(660, 76)
 
     $btnGuardHelp = New-Object System.Windows.Forms.Button
     $btnGuardHelp.Text = 'Что это?'
@@ -1487,7 +1520,7 @@ function Select-LaunchersGui([string]$StepTitle) {
     $form.Controls.AddRange(@($title, $expl, $scheme, $warn, $lbl, $list, $cbDesktop, $cbMenu, $all3, $cbCtor, $lblCtor, $cbGuard, $btnGuardHelp, $lblPers, $cboPers, $lblM, $cboM, $lblH, $txtH, $lblP, $numP, $lblGuardHint, $ok, $skip))
     $form.AcceptButton = $ok
     $form.CancelButton = $skip
-    $form.ClientSize = New-Object System.Drawing.Size(684, 744)
+    $form.ClientSize = New-Object System.Drawing.Size(684, 760)
 
     $res = $form.ShowDialog()
     $apps = @()
@@ -1842,6 +1875,7 @@ function Invoke-Install {
 
     $cat = Get-Catalog
     $script:LauncherApps = Build-LauncherAppList $cat
+    $script:PersonalLauncherApps = Build-PersonalLauncherList $cat
     $selection = $null
     $launcherSel = $null
     if ($interactive) {

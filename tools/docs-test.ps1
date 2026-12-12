@@ -150,6 +150,8 @@ Check 'окно: кнопка «Что это?»'   ($setupGuard.Contains("'Чт
 Check 'окно: разбор способов'     ($setupGuard.Contains('TCP host:port — надёжнее'))
 Check 'консоль: объяснение'       ($setupGuard.Contains('Хост доступен  -> рабочий VPN включён'))
 Check 'итог: строка проверки'     ($setupGuard -match 'проверка: \{0\} — \{1\}')
+Check 'подсказка: откуда список'   ($setupGuard.Contains('Список программ — установленные клиенты из каталога'))
+Check 'список из каталога'         ($setupGuard -match 'function Build-PersonalLauncherList')
 
 Write-Host '--- документация macOS: кратко и полно ---'
 $macQs = Read-Text 'macos/QUICKSTART.md'
