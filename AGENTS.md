@@ -71,7 +71,7 @@
 ## Версии и история
 
 - Каждое изменение поведения — запись в `CHANGELOG.md` + повышение версии. Формат — Keep a Changelog, секции «Добавлено / Изменено / Исправлено / Удалено»; до выпуска изменения копятся в `## [Не выпущено]`.
-- Версия Windows живёт в `$AppVersion` в `AppArbiter.ps1`, `TrayIcon.ps1` и `AppArbiterSetup.ps1` и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`, `docs/QUICKSTART.md` — менять синхронно. Версия macOS (вид `macos-N.M`) независима и живёт в `G_VERSION` в `macos/AppArbiterGate.sh` (grep по номеру, а не только заголовок: макеты меню и примеры в устранении неполадок тоже содержат версию).
+- Версия Windows живёт в `$AppVersion` в `AppArbiter.ps1`, `TrayIcon.ps1` и `AppArbiterSetup.ps1` и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md` — менять синхронно. Для смены версии есть `python3 tools/bump-version.py <X.Y.Z>`: обновляет все якоря (PS-файлы, `G_VERSION` macOS, README, ARCHITECTURE, заголовок USER_INSTRUCTIONS, пример лога в AGENT-GUIDE), вставляет раздел в CHANGELOG и запускает `docs-test`; `--dry-run` показывает список файлов, `--self-test` проверяет сам инструмент. Версия macOS (вид `macos-N.M`) независима и живёт в `G_VERSION` в `macos/AppArbiterGate.sh` (grep по номеру, а не только заголовок: макеты меню и примеры в устранении неполадок тоже содержат версию).
 - SemVer: 1.x — обратно совместимые изменения; ломающее изменение контракта (имя мутекса, формат лога, ключ config) — 2.0.
 - Коммит, меняющий поведение, содержит bump версии, запись в CHANGELOG и archive/sync OpenSpec в том же коммите. `git commit` и `git push` — отдельными вызовами.
 

@@ -3,6 +3,22 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.19.2] — 2026-12-12
+
+### Добавлено
+- **`tools/bump-version.py` — единая смена версии.** Один вызов обновляет
+  `$AppVersion` в пяти PS-файлах, `G_VERSION` в macOS-скриптах, текущую версию и
+  macOS-версию в README, версию в `docs/ARCHITECTURE.md`, заголовок
+  `USER_INSTRUCTIONS.md`, пример строки лога в `docs/AGENT-GUIDE.md` и вставляет
+  заготовку раздела в CHANGELOG. Ключи: `--dry-run`, `--macos`, `--date`,
+  `--no-check`, `--self-test`; после правки сам запускает `docs-test`.
+- CI `docs.yml`: шаг самотеста `bump-version.py --self-test`.
+- `AGENTS.md`: как менять версию одной командой.
+
+### Исправлено
+- `USER_INSTRUCTIONS.md`: раздел «Ярлык для личного VPN» стоял выше заголовка
+  документа; описание заголовка окна ссылалось на версию 1.15.0.
+
 ## [1.19.1] — 2026-12-12
 
 ### Исправлено

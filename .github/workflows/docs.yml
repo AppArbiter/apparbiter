@@ -30,5 +30,8 @@ jobs:
         shell: pwsh
         run: ./tools/check-ps.ps1
 
+      - name: Смена версии (самотест)
+        run: python3 tools/bump-version.py --self-test
+
       - name: Синтаксис sh
         run: sh tools/check-sh.sh

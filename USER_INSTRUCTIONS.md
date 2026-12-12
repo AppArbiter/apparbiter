@@ -1,4 +1,20 @@
-﻿## Ярлык для личного VPN: не запускать, если рабочий VPN включён
+﻿# AppArbiter 1.19.2
+
+Монитор, который не даёт одновременно работать программам из двух групп. Плюс автоматическое управление связанными службами Windows, иконка в трее и статистика срабатываний.
+
+**Группа 1 (рабочие):** IVA Connect, CryptoPro NGate (`ngateclient`), Onyx, Citrix (`Citrix.DesktopViewer.App`, `Citrix.EngineUI.App`)
+**Группа 2 (личные):** Happ (`Happ`, `xray`), FlClash (`FlClashX`, `FlClashCore`), v2rayN (`v2rayN` + ядра)
+
+Набор клиентов и их распределение по группам задаются в `config.json` (каталог — `clients.catalog.json`). По умолчанию — набор выше.
+
+Короткое руководство: [docs/QUICKSTART.md](docs/QUICKSTART.md). Единый установщик: `AppArbiterSetup.ps1`.
+
+Связанные службы:
+- `Happ.exe` → `HappService`
+- `ngateclient.exe` → `ngatetunservice`
+- `FlClashX.exe` → `FlClashHelperService`
+
+## Ярлык для личного VPN: не запускать, если рабочий VPN включён
 
 Шаг «Ярлыки с проверкой» умеет создать ярлык для программы из личного списка
 (Happ или INCY). Проверка у него обратная обычной: рабочий хост, который доступен
@@ -25,22 +41,6 @@
 
 Граница: проверяется только момент запуска. Если рабочий VPN включить уже после
 старта личного, это ловит Watch (он гасит конфликтующий процесс), а не ярлык.
-
-# AppArbiter 1.19.1
-
-Монитор, который не даёт одновременно работать программам из двух групп. Плюс автоматическое управление связанными службами Windows, иконка в трее и статистика срабатываний.
-
-**Группа 1 (рабочие):** IVA Connect, CryptoPro NGate (`ngateclient`), Onyx, Citrix (`Citrix.DesktopViewer.App`, `Citrix.EngineUI.App`)
-**Группа 2 (личные):** Happ (`Happ`, `xray`), FlClash (`FlClashX`, `FlClashCore`), v2rayN (`v2rayN` + ядра)
-
-Набор клиентов и их распределение по группам задаются в `config.json` (каталог — `clients.catalog.json`). По умолчанию — набор выше.
-
-Короткое руководство: [docs/QUICKSTART.md](docs/QUICKSTART.md). Единый установщик: `AppArbiterSetup.ps1`.
-
-Связанные службы:
-- `Happ.exe` → `HappService`
-- `ngateclient.exe` → `ngatetunservice`
-- `FlClashX.exe` → `FlClashHelperService`
 
 ## macOS: только Gate
 
@@ -442,7 +442,7 @@ Citrix не предлагается: он запускается из скач�
 
 Меню (ПКМ):
 
-- Заголовок **AppArbiter 1.15.0** (полужирный) и текущий статус
+- Заголовок **AppArbiter <версия>** (полужирный) и текущий статус
 - Показать лог / Открыть папку лога / Очистить лог
 - **Очистить статистику**
 - **Настройки** (подменю: grace period и «Открыть config.json»)
@@ -714,7 +714,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "C:\ProgramData\AppArbiter\A
 Версия хранится в константе `$AppVersion` в четырёх файлах: `AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1` и `AppArbiterConfig.ps1`. Меняйте её одновременно во всех четырёх, чтобы в трее, в логе и в установщике отображалось одно и то же. Версия дублируется также в `README.md`, `docs/ARCHITECTURE.md` и этом файле.
 
 Версия видна:
-- в трее — в первой строке меню (**AppArbiter 1.15.0**);
+- в трее — в первой строке меню (**AppArbiter <версия>**);
 - в логе — в строке запуска: `AppArbiter 1.15.0 started (event-driven; active: NGate, IVA Connect, …; services: ngatetunservice, …)`.
 
 ## Полезные команды
