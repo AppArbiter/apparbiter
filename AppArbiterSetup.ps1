@@ -13,8 +13,9 @@
     launcher (только ярлыки с проверкой страны выходного IP перед запуском рабочего ПО).
 #>
 param(
-    [ValidateSet('', 'Install', 'Uninstall', 'Update', 'Status', 'Configure')]
+    [ValidateSet('', 'Install', 'Uninstall', 'Update', 'Status', 'Configure', 'Validate')]
     [string]$Action = '',
+    [switch]$Json,
     [string]$Clients = '',
     [string]$Launchers = '',
     [string]$LauncherLocations = '',
@@ -35,7 +36,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.18.0'
+$AppVersion   = '1.19.0'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -1961,7 +1962,255 @@ function Invoke-Update {
     }
 }
 
+# Значение поля у объекта из JSON (PSCustomObject) или из хеш-таблицы.
+function Get-EntryValue($obj, [string]$name) {
+    if ($null -eq $obj) { return $null }
+    if ($obj -is [System.Collections.IDictionary]) {
+        if ($obj.Contains($name)) { return $obj[$name] }
+        return $null
+    }
+    if ($obj.PSObject.Properties.Name -contains $name) { return $obj.$name }
+    return $null
+}
+
+# Сводка по ярлыкам для Status -Json: что проверяет каждый и чем он ограничен.
+function Get-LauncherStatusSummary($apps) {
+    $out = @()
+    foreach ($a in @($apps)) {
+        if ($null -eq $a) { continue }
+        $check = Get-EntryValue $a 'check'
+        $guard = $false
+        $country = $null
+        $hostCheck = $null
+        $onFail = 'block'
+        if ($check) {
+            $h = Get-EntryValue $check 'host'
+            if ($h -and (Get-EntryValue $h 'enabled')) {
+                $expect = [string](Get-EntryValue $h 'expect')
+                $hostCheck = [ordered]@{
+                    method = [string](Get-EntryValue $h 'method')
+                    host   = [string](Get-EntryValue $h 'host')
+                    port   = (Get-EntryValue $h 'port')
+                    expect = $expect
+                }
+                if ($expect -eq 'down') { $guard = $true }
+            }
+            $c = Get-EntryValue $check 'country'
+            if ($c -and (Get-EntryValue $c 'enabled')) {
+                $country = [ordered]@{
+                    mode = [string](Get-EntryValue $c 'mode')
+                    code = [string](Get-EntryValue $c 'code')
+                }
+            }
+            $of = Get-EntryValue $check 'onFail'
+            if ($of) { $onFail = [string]$of }
+        }
+        $out += [ordered]@{
+            id = [string](Get-EntryValue $a 'id')
+            label = [string](Get-EntryValue $a 'label')
+            exePath = [string](Get-EntryValue $a 'exePath')
+            personalVpnGuard = $guard
+            country = $country
+            host = $hostCheck
+            onFail = $onFail
+            locations = @((Get-EntryValue $a 'locations'))
+        }
+    }
+    return $out
+}
+
+# Состояние без текста для человека: агент читает JSON.
+function Get-StatusReport {
+    $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    $mon = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -like '*AppArbiter.ps1*' })
+    $tray = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -like '*TrayIcon.ps1*' })
+    $cfg = Get-ExistingConfig
+    $active = @()
+    if ($cfg -and $cfg.PSObject.Properties.Name -contains 'activeClients') { $active = @($cfg.activeClients) }
+
+    $services = @()
+    if ($active.Count -gt 0 -and (Test-Path $CatalogSrc)) {
+        $cat = Get-Catalog
+        foreach ($s in @($cat | Where-Object { $active -contains $_.id -and $_.service })) {
+            $st = Get-Service -Name $s.service -ErrorAction SilentlyContinue
+            $stype = $null
+            if ($st) { $stype = Get-ServiceStartType $s.service }
+            $services += [ordered]@{
+                name = [string]$s.service
+                installed = [bool]$st
+                status = if ($st) { [string]$st.Status } else { $null }
+                startType = $stype
+            }
+        }
+    }
+
+    $launchers = @()
+    $launchersPath = Join-Path $DataDir 'launchers.json'
+    $launchersPresent = Test-Path -LiteralPath $launchersPath
+    if ($launchersPresent) {
+        try {
+            $lj = Get-Content $launchersPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($lj.PSObject.Properties.Name -contains 'apps') { $launchers = Get-LauncherStatusSummary $lj.apps }
+        } catch { $launchers = @() }
+    }
+
+    return [ordered]@{
+        app = $AppName
+        version = $AppVersion
+        platform = 'windows'
+        dataDir = $DataDir
+        task = [ordered]@{
+            name = $TaskName
+            registered = [bool]$task
+            state = if ($task) { [string]$task.State } else { $null }
+        }
+        components = [ordered]@{
+            guard = [bool]$task
+            launcher = (Test-Path (Join-Path $DataDir 'launchers'))
+        }
+        processes = [ordered]@{ monitor = $mon.Count; tray = $tray.Count }
+        config = [ordered]@{
+            present = [bool]$cfg
+            schemaVersion = if ($cfg -and $cfg.PSObject.Properties.Name -contains 'schemaVersion') { $cfg.schemaVersion } else { $null }
+        }
+        activeClients = $active
+        services = $services
+        launchers = $launchers
+        logs = [ordered]@{
+            monitor = (Join-Path $DataDir 'monitor.log')
+            stats = (Join-Path $DataDir 'stats.log')
+            tray = (Join-Path $DataDir 'tray.log')
+            launcher = (Join-Path $DataDir 'launcher.log')
+        }
+    }
+}
+
+# Проверка launchers.json без запуска: JSON, обязательные поля, значения проверок.
+function Test-LaunchersFile([string]$Path) {
+    $issues = @()
+    if (-not (Test-Path -LiteralPath $Path)) {
+        $issues += [ordered]@{ level = 'error'; text = "не найден: $Path" }
+        return [ordered]@{ ok = $false; present = $false; version = $null; apps = 0; issues = $issues }
+    }
+    $raw = ''
+    try { $raw = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 }
+    catch { $issues += [ordered]@{ level = 'error'; text = "не читается: $($_.Exception.Message)" } }
+    $j = $null
+    if ($raw) {
+        try { $j = $raw | ConvertFrom-Json }
+        catch { $issues += [ordered]@{ level = 'error'; text = "JSON не разбирается: $($_.Exception.Message)" } }
+    }
+    $apps = @()
+    $version = $null
+    if ($j) {
+        if ($j.PSObject.Properties.Name -contains 'version') { $version = $j.version }
+        if ($j.PSObject.Properties.Name -contains 'apps') { $apps = @($j.apps) }
+    }
+    $seen = @{}
+    foreach ($a in $apps) {
+        $id = ''
+        if ($a.PSObject.Properties.Name -contains 'id') { $id = [string]$a.id }
+        if (-not $id) { $issues += [ordered]@{ level = 'error'; text = 'запись без id' }; continue }
+        if ($seen.ContainsKey($id)) { $issues += [ordered]@{ level = 'error'; text = "дубликат id '$id'" } }
+        $seen[$id] = $true
+        $exe = ''
+        if ($a.PSObject.Properties.Name -contains 'exePath') { $exe = [string]$a.exePath }
+        if (-not $exe) { $issues += [ordered]@{ level = 'error'; text = "${id}: пустой exePath" } }
+        elseif (-not (Test-Path -LiteralPath $exe)) { $issues += [ordered]@{ level = 'warn'; text = "${id}: exePath не найден — $exe" } }
+        if (-not ($a.PSObject.Properties.Name -contains 'check')) { continue }
+        $check = $a.check
+        if ($null -eq $check) { continue }
+        if ($check.PSObject.Properties.Name -contains 'host' -and $check.host -and $check.host.enabled) {
+            $m = [string]$check.host.method
+            if (@('tcp', 'ping', 'http') -notcontains $m) {
+                $issues += [ordered]@{ level = 'error'; text = "${id}: host.method '${m}' (нужно tcp|ping|http)" }
+            }
+            if (-not ([string]$check.host.host)) {
+                $issues += [ordered]@{ level = 'error'; text = "${id}: пустой host.host" }
+            }
+            $e = [string]$check.host.expect
+            if (@('up', 'down') -notcontains $e) {
+                $issues += [ordered]@{ level = 'error'; text = "${id}: host.expect '${e}' (нужно up|down)" }
+            }
+        }
+        if ($check.PSObject.Properties.Name -contains 'country' -and $check.country -and $check.country.enabled) {
+            $mode = [string]$check.country.mode
+            if (@('allow', 'deny') -notcontains $mode) {
+                $issues += [ordered]@{ level = 'error'; text = "${id}: country.mode '${mode}' (нужно allow|deny)" }
+            }
+            $code = [string]$check.country.code
+            if ($code -notmatch '^[A-Za-z]{2}$') {
+                $issues += [ordered]@{ level = 'error'; text = "${id}: country.code '${code}' (нужен ISO 3166-1 alpha-2)" }
+            }
+        }
+        if ($check.PSObject.Properties.Name -contains 'onFail' -and $check.onFail) {
+            $f = [string]$check.onFail
+            if (@('block', 'warn', 'allow') -notcontains $f) {
+                $issues += [ordered]@{ level = 'error'; text = "${id}: onFail '${f}' (нужно block|warn|allow)" }
+            }
+        }
+    }
+    $errors = @($issues | Where-Object { $_.level -eq 'error' })
+    return [ordered]@{
+        ok = ($errors.Count -eq 0)
+        present = $true
+        version = $version
+        apps = $apps.Count
+        issues = $issues
+    }
+}
+
+# Одна команда «проверь конфигурацию»: config.json через валидатор редактора, launchers.json локально.
+function Invoke-Validate {
+    $cfgScript = Join-Path $DataDir 'AppArbiterConfig.ps1'
+    if (-not (Test-Path -LiteralPath $cfgScript)) { $cfgScript = Join-Path $InstallDir 'AppArbiterConfig.ps1' }
+    $configOk = $false
+    $configCode = 127
+    $configText = ''
+    if (Test-Path -LiteralPath $cfgScript) {
+        $configText = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $cfgScript -Validate 2>&1 | Out-String)
+        $configCode = $LASTEXITCODE
+        $configOk = ($configCode -eq 0)
+    } else {
+        $configText = "AppArbiterConfig.ps1 не найден: $cfgScript"
+    }
+    $l = Test-LaunchersFile (Join-Path $DataDir 'launchers.json')
+    $ok = ($configOk -and [bool]$l.ok)
+
+    if ($Json) {
+        [ordered]@{
+            app = $AppName; version = $AppVersion; ok = $ok
+            config = [ordered]@{ ok = $configOk; exitCode = $configCode; output = $configText.Trim() }
+            launchers = $l
+        } | ConvertTo-Json -Depth 8
+        if ($ok) { exit 0 } else { exit 1 }
+    }
+
+    Show-Title 'Проверка конфигурации'
+    if ($configOk) { Show-Ok 'config.json: ошибок нет' }
+    else {
+        Show-Err "config.json: проверка не прошла (код $configCode)"
+        if ($configText.Trim()) { Show-Info $configText.Trim() }
+    }
+    if (-not $l.present) { Show-Warn 'launchers.json не найден — ярлыки не настроены' }
+    elseif ($l.ok) { Show-Ok ("launchers.json: {0} записей, ошибок нет" -f $l.apps) }
+    else { Show-Err 'launchers.json: есть ошибки' }
+    foreach ($i in @($l.issues)) {
+        if ($i.level -eq 'error') { Show-Err $i.text } else { Show-Warn $i.text }
+    }
+    Write-Host ''
+    if ($ok) { Show-Ok 'Итог: конфигурация корректна'; exit 0 }
+    Show-Err 'Итог: есть ошибки — исправьте по списку выше'
+    exit 1
+}
+
 function Invoke-Status {
+    if ($Json) {
+        Get-StatusReport | ConvertTo-Json -Depth 8
+        return
+    }
     Show-Title 'Состояние AppArbiter'
     $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
     if ($task) { Show-Info "Задача '$TaskName': $($task.State)" } else { Show-Warn "Задача '$TaskName' не зарегистрирована" }
@@ -2069,6 +2318,7 @@ try {
             'Uninstall' { Invoke-Uninstall }
             'Update'    { Invoke-Update }
             'Status'    { Invoke-Status }
+            'Validate'  { Invoke-Validate }
             'Configure' { Invoke-Configure }
         }
     }

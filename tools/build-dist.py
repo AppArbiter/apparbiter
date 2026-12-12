@@ -41,6 +41,7 @@ LAYOUT = [
     ("docs/ARCHITECTURE.md", "docs/ARCHITECTURE.md"),
     ("docs/VPN_CLIENT_CATALOG.md", "docs/VPN_CLIENT_CATALOG.md"),
     ("docs/AGENT-GUIDE.md", "docs/AGENT-GUIDE.md"),
+    ("docs/agent-manifest.json", "docs/agent-manifest.json"),
 ]
 
 # macOS: только поставочные файлы Gate, без tests/ и служебных папок репозитория

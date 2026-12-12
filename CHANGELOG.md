@@ -3,6 +3,28 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.19.0] — 2026-12-12
+
+### Добавлено
+- **`-Action Status -Json`** — состояние машиночитаемо: задача, компоненты, процессы,
+  `config.schemaVersion`, активные клиенты, службы с типом запуска, ярлыки с разбором
+  проверок (`personalVpnGuard`, `country`, `host`, `onFail`), пути к логам.
+- **`-Action Validate [-Json]`** — одна команда проверки: `config.json` через валидатор
+  редактора и `launchers.json` локально (JSON, дубликаты id, `exePath`, `host.method`,
+  `host.expect`, `country.mode/code`, `onFail`). Код выхода 0/1.
+- **`docs/agent-manifest.json`** — машинный манифест: платформы, команды, параметры,
+  коды выхода, файлы, критерии проверки, запреты и список `unknown`.
+- Указатель в `AGENTS.md`: агент пользователя отправляется в `docs/AGENT-GUIDE.md`.
+
+### Изменено
+- `docs/AGENT-GUIDE.md` переписан в стиле STE (одно действие на предложение, условие
+  перед действием, явные МОЖЕТЕ / НЕ ДОЛЖНЫ, метки `UNKNOWN:`); добавлены новые команды
+  и манифест.
+
+### Проверки
+- `tools/docs-test.ps1` — 56 проверок, включая валидатор `launchers.json`,
+  сводку ярлыков и наличие манифеста в поставке.
+
 ## [1.18.0] — 2026-12-12
 
 ### Добавлено

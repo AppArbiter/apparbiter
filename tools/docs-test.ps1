@@ -42,7 +42,7 @@ Check 'в окне есть пояснение Gate'    ($tray -match 'ярлы�
 Write-Host '--- инструкция для агентов ---'
 $guide = Read-Text 'docs/AGENT-GUIDE.md'
 foreach ($need in @('-Action Install', '-Action Status', '-Validate', 'launchers.json',
-                    '-PersonalGuard', 'launcher.log', 'НЕЛЬЗЯ', 'macOS (только Gate)')) {
+                    '-PersonalGuard', 'launcher.log', 'НЕ ДОЛЖНЫ', 'macOS (только Gate)')) {
     Check ("guide: " + $need) $guide.Contains($need)
 }
 
@@ -55,9 +55,92 @@ foreach ($f in @('TrayIcon.ps1', 'AppArbiterSetup.ps1', 'AppArbiterConfig.ps1', 
 Check 'README: версия' ((Read-Text 'README.md').Contains("**Текущая версия:** $ver"))
 Check 'CHANGELOG: раздел версии' ((Read-Text 'CHANGELOG.md').Contains("## [$ver]"))
 
+Write-Host '--- агентские команды ---'
+$setup = Read-Text 'AppArbiterSetup.ps1'
+Check 'параметр -Json'              ($setup -match '\[switch\]\$Json')
+Check 'действие Validate'           ($setup -match "'Validate'  \{ Invoke-Validate \}")
+Check 'функция Get-StatusReport'    ($setup -match 'function Get-StatusReport')
+Check 'функция Test-LaunchersFile'  ($setup -match 'function Test-LaunchersFile')
+
+# чистые функции проверяем на данных, без Windows-командлетов
+$ast = [System.Management.Automation.Language.Parser]::ParseInput($setup, [ref]$null, [ref]$null)
+foreach ($name in @('Test-LaunchersFile', 'Get-LauncherStatusSummary', 'Get-EntryValue')) {
+    $def = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) |
+        Where-Object { $_.Name -eq $name } | Select-Object -First 1
+    if ($def) { . ([ScriptBlock]::Create($def.Extent.Text)) } else { Check "функция $name найдена" $false }
+}
+
+$tmp = Join-Path $env:TEMP ('arb-docs-' + [guid]::NewGuid().ToString('N'))
+New-Item -Path $tmp -ItemType Directory -Force | Out-Null
+$exe = Join-Path $tmp 'app.exe'
+Set-Content -LiteralPath $exe -Value 'x' -Encoding ASCII
+$good = Join-Path $tmp 'good.json'
+@{ version = 3; apps = @(@{ id = 'happ'; label = 'Happ'; exePath = $exe; locations = @('desktop');
+    check = @{ country = @{ enabled = $false; mode = 'allow'; code = 'RU' };
+               host = @{ enabled = $true; method = 'tcp'; host = 'corp.local'; port = 443; url = ''; expect = 'down'; timeoutSec = 2 };
+               onFail = 'block' } }) } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $good -Encoding UTF8
+$r = Test-LaunchersFile $good
+Check 'валидатор: хороший файл ok'   ([bool]$r.ok)
+Check 'валидатор: одна запись'       ($r.apps -eq 1)
+Check 'валидатор: версия 3'          ($r.version -eq 3)
+
+$bad = Join-Path $tmp 'bad.json'
+@{ version = 3; apps = @(
+    @{ id = 'a'; label = 'A'; exePath = $exe; check = @{ host = @{ enabled = $true; method = 'dig'; host = 'h'; expect = 'up' }; onFail = 'block' } },
+    @{ id = 'a'; label = 'A2'; exePath = $exe; check = @{ country = @{ enabled = $true; mode = 'allow'; code = 'RUS' }; onFail = 'maybe' } }
+) } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $bad -Encoding UTF8
+$rb = Test-LaunchersFile $bad
+Check 'валидатор: плохой файл не ok' ([bool]$rb.ok -eq $false)
+$texts = (@($rb.issues) | ForEach-Object { $_.text }) -join ' | '
+Check 'валидатор: ловит дубликат id' ($texts -match 'дубликат')
+Check 'валидатор: ловит method dig'  ($texts -match 'host.method')
+Check 'валидатор: ловит код RUS'     ($texts -match 'country.code')
+Check 'валидатор: ловит onFail maybe' ($texts -match 'onFail')
+
+$sum = Get-LauncherStatusSummary (@{ version = 3; apps = @(
+    @{ id = 'happ'; label = 'Happ'; exePath = $exe; locations = @('desktop');
+       check = @{ country = @{ enabled = $false }; host = @{ enabled = $true; method = 'tcp'; host = 'corp.local'; port = 443; expect = 'down' }; onFail = 'block' } },
+    @{ id = 'ngate'; label = 'NGate'; exePath = $exe; locations = @('desktop');
+       check = @{ country = @{ enabled = $true; mode = 'allow'; code = 'RU' }; host = @{ enabled = $false }; onFail = 'block' } }
+) }.apps)
+Check 'сводка: две записи'                    (@($sum).Count -eq 2)
+Check 'сводка: сторож личного VPN распознан'  ($sum[0].personalVpnGuard -eq $true)
+Check 'сводка: у NGate сторожа нет'           ($sum[1].personalVpnGuard -eq $false)
+Check 'сводка: страна NGate RU'               ($sum[1].country.code -eq 'RU')
+Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+
+Write-Host '--- машинный манифест ---'
+$manPath = Join-Path $repo 'docs/agent-manifest.json'
+Check 'манифест: файл есть' ($(Test-Path -LiteralPath $manPath))
+$man = $null
+try { $man = Get-Content -LiteralPath $manPath -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $man = $null }
+Check 'манифест: JSON разбирается' ($null -ne $man)
+if ($man) {
+    Check 'манифест: schemaVersion 1' ($man.schemaVersion -eq 1)
+    Check 'манифест: имя AppArbiter' ($man.name -eq 'AppArbiter')
+    Check 'манифест: ссылка на последнюю версию' ($man.links.latest -eq $LATEST)
+    Check 'манифест: почта' ($man.links.email -eq $EMAIL)
+    Check 'манифест: windows.statusJson' ($man.platforms.windows.actions.statusJson -match 'Status -Json')
+    Check 'манифест: windows.validate' ($man.platforms.windows.actions.validate -match 'Action Validate')
+    Check 'манифест: macos guard' ($man.platforms.macos.actions.installPersonalVpnGuard -match '--guard-host')
+    Check 'манифест: коды выхода описаны' ($null -ne $man.platforms.windows.exitCodes.'1')
+    Check 'манифест: unknown заполнен' (@($man.unknown).Count -gt 0)
+    foreach ($key in @('agent', 'user', 'quickstartWindows', 'quickstartMacos', 'architecture')) {
+        $rel = $man.docs.$key
+        Check "манифест: $key существует ($rel)" (Test-Path -LiteralPath (Join-Path $repo $rel))
+    }
+}
+
+$guide2 = Read-Text 'docs/AGENT-GUIDE.md'
+Check 'guide: Status -Json'   ($guide2.Contains('-Action Status -Json'))
+Check 'guide: Action Validate' ($guide2.Contains('-Action Validate'))
+Check 'guide: манифест'       ($guide2.Contains('agent-manifest.json'))
+Check 'guide: метка UNKNOWN'  ($guide2.Contains('UNKNOWN:'))
+
 Write-Host '--- поставка ---'
 $dist = Read-Text 'tools/build-dist.py'
 Check 'в архив входит AGENT-GUIDE'   ($dist.Contains('docs/AGENT-GUIDE.md'))
+Check 'в архив входит agent-manifest' ($dist.Contains('docs/agent-manifest.json'))
 Check 'в архив входит ARCHITECTURE' ($dist.Contains('docs/ARCHITECTURE.md'))
 
 Write-Host ''

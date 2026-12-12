@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 1,
+  "name": "AppArbiter",
+  "purpose": "Не даёт одновременно работать программам из «рабочего» и «личного» списков; ярлыки Gate проверяют страну выходного IP и доступность хоста.",
+  "docs": {
+    "agent": "docs/AGENT-GUIDE.md",
+    "user": "USER_INSTRUCTIONS.md",
+    "quickstartWindows": "docs/QUICKSTART.md",
+    "quickstartMacos": "macos/QUICKSTART.md",
+    "architecture": "docs/ARCHITECTURE.md",
+    "catalog": "docs/VPN_CLIENT_CATALOG.md"
+  },
+  "links": {
+    "project": "https://github.com/AppArbiter/apparbiter",
+    "latest": "https://github.com/AppArbiter/apparbiter/releases/latest",
+    "releases": "https://github.com/AppArbiter/apparbiter/releases",
+    "email": "apparbiterwg@gmail.com"
+  },
+  "version": {
+    "source": "AppArbiter.ps1:$AppVersion",
+    "readCommand": "Select-String -Path AppArbiter.ps1 -Pattern \"\\$AppVersion\\s*=\\s*'([^']+)'\""
+  },
+  "platforms": {
+    "windows": {
+      "requirements": "Windows 10/11 x64, PowerShell 5.1",
+      "entry": "AppArbiterSetup.ps1",
+      "installRequiresAdmin": true,
+      "dataDir": "C:\\ProgramData\\AppArbiter",
+      "actions": {
+        "install": "powershell -NoProfile -ExecutionPolicy Bypass -File AppArbiterSetup.ps1 -Action Install -Silent",
+        "installGuardOnly": "-Action Install -Components guard -Clients default -Silent",
+        "installLaunchersOnly": "-Action Install -Components launcher -Launchers all -LauncherLocations desktop,startmenu -Silent",
+        "installPersonalVpnGuard": "-Action Install -Components launcher -PersonalGuard happ -GuardMethod tcp -GuardHost corp.local -GuardPort 443 -Silent",
+        "update": "-Action Update [-KeepServiceStartup] -Silent",
+        "uninstall": "-Action Uninstall [-KeepData]",
+        "status": "-Action Status",
+        "statusJson": "-Action Status -Json",
+        "validate": "-Action Validate",
+        "validateJson": "-Action Validate -Json",
+        "configureGui": "-Action Configure"
+      },
+      "params": {
+        "Clients": "default | all | <id>,<id>",
+        "Components": "all | guard | launcher",
+        "Launchers": "all | none | <id>,<id>",
+        "LauncherLocations": "desktop | startmenu | desktop,startmenu",
+        "PersonalGuard": "happ | incy | none",
+        "GuardMethod": "tcp | ping | http",
+        "GuardHost": "имя или IP рабочего хоста",
+        "GuardPort": "1..65535, по умолчанию 443",
+        "GuardUrl": "URL для http; пусто — http://хост:порт/"
+      },
+      "exitCodes": {
+        "0": "успех; для -Action Validate — ошибок нет",
+        "1": "ошибка выполнения; для -Action Validate — есть ошибки в config.json или launchers.json"
+      },
+      "files": {
+        "config": "C:\\ProgramData\\AppArbiter\\config.json",
+        "launchers": "C:\\ProgramData\\AppArbiter\\launchers.json",
+        "catalog": "C:\\ProgramData\\AppArbiter\\clients.catalog.json",
+        "launcherScript": "C:\\ProgramData\\AppArbiter\\launchers\\Start-WorkApp.ps1",
+        "logs": {
+          "monitor": "C:\\ProgramData\\AppArbiter\\monitor.log",
+          "stats": "C:\\ProgramData\\AppArbiter\\stats.log",
+          "tray": "C:\\ProgramData\\AppArbiter\\tray.log",
+          "launcher": "C:\\ProgramData\\AppArbiter\\launcher.log",
+          "editor": "C:\\ProgramData\\AppArbiter\\editor.log"
+        }
+      },
+      "scheduledTask": "AppArbiterMonitor"
+    },
+    "macos": {
+      "requirements": "macOS 13+, /bin/sh, /usr/bin/curl; права администратора не нужны",
+      "entry": "install-AppArbiterGate.sh",
+      "dataDir": "~/Library/Application Support/AppArbiter",
+      "actions": {
+        "installCatalog": "sh install-AppArbiterGate.sh",
+        "installApp": "sh install-AppArbiterGate.sh --app /Applications/Happ.app --to desktop --yes",
+        "installPersonalVpnGuard": "sh install-AppArbiterGate.sh --app /Applications/Happ.app --guard-host corp.local --guard-method tcp --guard-port 443",
+        "showChecks": "sh set-AppArbiterGateCheck.sh <id>",
+        "setChecks": "sh set-AppArbiterGateCheck.sh <id> --country deny --code RU --host tcp --host-name corp.local --host-expect down --on-fail block",
+        "uninstall": "sh uninstall-AppArbiterGate.sh"
+      },
+      "files": {
+        "config": "~/Library/Application Support/AppArbiter/launchers.conf",
+        "logs": "~/Library/Logs/AppArbiter/launcher.log"
+      },
+      "notes": "Сторож процессов (Watch) на macOS отсутствует; доступен только Gate. Сторож рабочего VPN проверяет хост только в момент запуска."
+    }
+  },
+  "verification": {
+    "windows": [
+      "-Action Status -Json: components.guard = true, task.state = Ready|Running, processes.monitor >= 1",
+      "-Action Validate -Json: ok = true",
+      "monitor.log: строка 'AppArbiter <версия> started'",
+      "launcher.log: строка '[launcher] … action=launch' после запуска ярлыка"
+    ],
+    "macos": [
+      "set-AppArbiterGateCheck.sh <id>: 'страна = RU' для рабочего ПО",
+      "launcher.log: 'host=…:down action=launch' при выключенном рабочем VPN"
+    ]
+  },
+  "safety": {
+    "mustNot": [
+      "менять тип запуска служб без согласия пользователя (штатно — -Silent или -KeepServiceStartup)",
+      "удалять C:\\ProgramData\\AppArbiter без -KeepData",
+      "править runtime-скрипты и clients.catalog.json",
+      "записывать секреты в логи и конфиг"
+    ]
+  },
+  "unknown": [
+    "INCY: имена процессов сверены с официальным портативным архивом, на живой системе не проверялись",
+    "macOS: .app-обёртки, диалоги osascript и Gatekeeper проверяются только на машине с macOS"
+  ]
+}
