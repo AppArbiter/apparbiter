@@ -3,6 +3,25 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.19.1] — 2026-12-12
+
+### Исправлено
+- **Устаревшие номера версий в документации.** `SECURITY.md` обещал поддержку
+  «1.9.x и macos-1.0», шаблон issue просил «1.9.1», заголовок `USER_INSTRUCTIONS.md`
+  остался на 1.15.0, README — на macos-1.0, `docs/ARCHITECTURE.md` — на macos-1.0
+  в заголовках, `docs/TESTING-macOS.md` — на конкретном архиве 1.16.0.
+  Теперь `SECURITY.md` и шаблон issue не содержат номеров вовсе, остальные файлы
+  указывают текущую версию.
+
+### Добавлено
+- **Защита от дрейфа версий в `tools/docs-test.ps1`** (90 проверок): заголовки
+  README/USER_INSTRUCTIONS/ARCHITECTURE сверяются с `$AppVersion`, macOS-версия —
+  с `G_VERSION`, имена архивов в документах обязаны быть плейсхолдером или текущей
+  версией, а скан всех `.md/.ps1/.sh/.yml/.json/.cmd` не находит старых `macos-N.M`.
+- **CI-задание «Документация и версии»** (`.github/workflows/docs.yml`): на каждый
+  push и pull request гоняет `docs-test`, `check-ps` и `check-sh`, поэтому дрейф
+  версий и битые ссылки падают в сборке, а не находятся глазами.
+
 ## [1.19.0] — 2026-12-12
 
 ### Добавлено

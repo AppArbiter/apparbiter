@@ -32,7 +32,7 @@
 
 ```sh
 mkdir -p ~/AppArbiterGate
-tar -xzf ~/Downloads/AppArbiter-1.16.0-macos.tar.gz -C ~/AppArbiterGate
+tar -xzf ~/Downloads/AppArbiter-<версия>-macos.tar.gz -C ~/AppArbiterGate
 cd ~/AppArbiterGate
 sh install-AppArbiterGate.sh --app /Applications/Notes.app
 ```

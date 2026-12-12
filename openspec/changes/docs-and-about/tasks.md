@@ -16,3 +16,10 @@
 - [x] 2.6 docs-test: 77 проверок, включая разбор манифеста
 - [ ] 2.7 Живая проверка JSON-вывода на Windows
 
+## 3. Защита от дрейфа версий (1.19.1)
+
+- [x] 3.1 Убраны устаревшие номера: SECURITY.md, шаблон issue, USER_INSTRUCTIONS, README, ARCHITECTURE, TESTING-macOS
+- [x] 3.2 docs-test: сверка заголовков с `$AppVersion` и `G_VERSION`, имена архивов, скан старых `macos-N.M`
+- [x] 3.3 CI `docs.yml`: docs-test + check-ps + check-sh на каждый push и pull request
+- [ ] 3.4 Живой прогон задания «Документация и версии» на GitHub
+

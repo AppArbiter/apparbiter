@@ -109,6 +109,38 @@ Check 'сводка: у NGate сторожа нет'           ($sum[1].personal
 Check 'сводка: страна NGate RU'               ($sum[1].country.code -eq 'RU')
 Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 
+Write-Host '--- дрейф версий ---'
+$macVer = [regex]::Match((Read-Text 'macos/AppArbiterGate.sh'), "G_VERSION='([^']+)'").Groups[1].Value
+Check 'macOS: версия найдена' ($macVer -match '^macos-\d+\.\d+$')
+Check 'README: macOS-версия' ((Read-Text 'README.md').Contains("$macVer (macOS"))
+Check 'USER_INSTRUCTIONS: заголовок текущей версии' ((Read-Text 'USER_INSTRUCTIONS.md') -match ('(?m)^# AppArbiter ' + [regex]::Escape($ver)))
+Check 'ARCHITECTURE: версия' ((Read-Text 'docs/ARCHITECTURE.md').Contains("**Версия:** $ver"))
+Check 'ARCHITECTURE: без номера macOS в заголовках' (-not ((Read-Text 'docs/ARCHITECTURE.md') -match 'macos-\d+\.\d+'))
+
+$sec = Read-Text 'SECURITY.md'
+Check 'SECURITY: без номера Windows-версии' (-not ($sec -match '\b1\.\d+\.\d+\b'))
+Check 'SECURITY: без номера macOS-версии' (-not ($sec -match 'macos-\d+\.\d+'))
+$iss = Read-Text '.github/ISSUE_TEMPLATE/bug_report.yml'
+Check 'шаблон issue: без конкретной версии' (-not ($iss -match '\b1\.\d+\.\d+\b'))
+
+foreach ($f in @('README.md', 'docs/QUICKSTART.md', 'macos/QUICKSTART.md', 'docs/TESTING-macOS.md',
+                 'docs/AGENT-GUIDE.md', 'USER_INSTRUCTIONS.md')) {
+    $found = [regex]::Matches((Read-Text $f), 'AppArbiter-(\d+\.\d+\.\d+)-(win|macos)')
+    $bad = @($found | Where-Object { $_.Groups[1].Value -ne $ver })
+    Check "${f}: имена архивов актуальны" ($bad.Count -eq 0)
+}
+
+$scan = Get-ChildItem -Path $repo -Recurse -File -Include *.md, *.ps1, *.sh, *.yml, *.json, *.cmd |
+    Where-Object { $_.FullName -notmatch 'dist|openspec|docs/plans|macos/tests|tools/.*test|\.git|CHANGELOG' }
+$stale = @()
+foreach ($f in $scan) {
+    $text = Get-Content -LiteralPath $f.FullName -Raw -Encoding UTF8
+    foreach ($m in [regex]::Matches($text, 'macos-\d+\.\d+')) {
+        if ($m.Value -ne $macVer) { $stale += ("{0}: {1}" -f $f.Name, $m.Value) }
+    }
+}
+Check ('нет старых macos-версий в файлах' + $(if ($stale.Count -gt 0) { ': ' + (($stale | Select-Object -First 3) -join '; ') } else { '' })) ($stale.Count -eq 0)
+
 Write-Host '--- машинный манифест ---'
 $manPath = Join-Path $repo 'docs/agent-manifest.json'
 Check 'манифест: файл есть' ($(Test-Path -LiteralPath $manPath))

@@ -13,8 +13,8 @@ body:
     id: version
     attributes:
       label: Версия
-      description: Windows — из меню трея или заголовка установщика; macOS — macos-1.0.
-      placeholder: "1.9.1"
+      description: Windows — из меню трея или заголовка установщика; macOS — из меню «О программе» или macos/QUICKSTART.md.
+      placeholder: "<версия из «О программе»>"
     validations:
       required: true
   - type: dropdown

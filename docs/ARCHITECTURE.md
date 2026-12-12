@@ -1,6 +1,6 @@
 # AppArbiter — техническое описание для передачи в разработку
 
-**Версия:** 1.19.0
+**Версия:** 1.19.1
 **Платформа:** Windows 10/11
 **Стек:** PowerShell 5.1 + C# (inline через `Add-Type`)
 
@@ -737,7 +737,7 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force
 - [ ] `Update` на установке «только ярлыки» → задача монитора не появилась, ярлык трея не создан.
 - [ ] `Status` → строка «Компоненты: сторож процессов — …; проверка страны — …».
 
-### 11.12. macOS Gate (macos-1.0) — только на macOS 13+
+### 11.12. macOS Gate — только на macOS 13+
 - [ ] `sh macos/install-AppArbiterGate.sh` из Terminal → найдены NGate и/или IVA Connect; Citrix не предлагается.
 - [ ] Обёртка создана в выбранном месте (`~/Desktop` по умолчанию или `~/Applications`); внутри `Contents/Resources/` лежат `AppArbiterGate.sh` и `AppArbiterGate.marker`.
 - [ ] Двойной клик по обёртке при выключенном VPN → приложение запустилось, диалог закрылся сам через 3 с; в `~/Library/Logs/AppArbiter/launcher.log` строка `[launcher] … verdict=ru … action=launch`.
@@ -819,7 +819,7 @@ VPN на роутере невидим для монитора: на ПК нет
 
 ---
 
-## 13. macOS: AppArbiterGate (macos-1.0)
+## 13. macOS: AppArbiterGate
 
 ### 13.1. Почему только Gate
 

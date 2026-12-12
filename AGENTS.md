@@ -42,7 +42,7 @@
 | `AppArbiterSetup.ps1` | меню Install/Update/Configure/Status/Uninstall, GUI и консоль, выбор компонентов и клиентов | паритет текстов GUI и консоли (общие константы), границы защиты |
 | `Start-WorkApp.ps1` | гео-проба трёх сервисов, матрица вердиктов, запуск рабочего ПО | формат строки `[launcher]` в логе |
 | `clients.catalog.json` | справочник клиентов (read-only) | править нельзя: затирается при Update; переопределения — в `clientOverrides` |
-| `macos/AppArbiterGate.sh` | ядро Gate: проба, матрица, диалоги, лог, запуск | формат строки `[launcher]`, версия `macos-1.0` |
+| `macos/AppArbiterGate.sh` | ядро Gate: проба, матрица, диалоги, лог, запуск | формат строки `[launcher]`, версия в `G_VERSION` |
 | `macos/install-AppArbiterGate.sh` | сборка самодостаточных `.app`-обёрток, `launchers.conf` | маркер `AppArbiterGate.marker`, bundle id `com.apparbiter.gate.*` |
 | `macos/uninstall-AppArbiterGate.sh` | удаление только своих обёрток | исходные приложения не трогать |
 
@@ -71,7 +71,7 @@
 ## Версии и история
 
 - Каждое изменение поведения — запись в `CHANGELOG.md` + повышение версии. Формат — Keep a Changelog, секции «Добавлено / Изменено / Исправлено / Удалено»; до выпуска изменения копятся в `## [Не выпущено]`.
-- Версия Windows живёт в `$AppVersion` в `AppArbiter.ps1`, `TrayIcon.ps1` и `AppArbiterSetup.ps1` и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`, `docs/QUICKSTART.md` — менять синхронно. Версия macOS (`macos-1.0`) независима и живёт в `G_VERSION` в `macos/AppArbiterGate.sh` (grep по номеру, а не только заголовок: макеты меню и примеры в устранении неполадок тоже содержат версию).
+- Версия Windows живёт в `$AppVersion` в `AppArbiter.ps1`, `TrayIcon.ps1` и `AppArbiterSetup.ps1` и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`, `docs/QUICKSTART.md` — менять синхронно. Версия macOS (вид `macos-N.M`) независима и живёт в `G_VERSION` в `macos/AppArbiterGate.sh` (grep по номеру, а не только заголовок: макеты меню и примеры в устранении неполадок тоже содержат версию).
 - SemVer: 1.x — обратно совместимые изменения; ломающее изменение контракта (имя мутекса, формат лога, ключ config) — 2.0.
 - Коммит, меняющий поведение, содержит bump версии, запись в CHANGELOG и archive/sync OpenSpec в том же коммите. `git commit` и `git push` — отдельными вызовами.
 
