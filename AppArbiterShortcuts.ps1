@@ -14,7 +14,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppName    = 'AppArbiter'
-$AppVersion = '1.20.0'
+$AppVersion = '1.20.1'
 $AppTitle   = "$AppName $AppVersion — конструктор ярлыков"
 $DataDir    = Join-Path $env:ProgramData 'AppArbiter'
 if (-not $ConfigPath) { $ConfigPath = Join-Path $DataDir 'launchers.json' }

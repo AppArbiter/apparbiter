@@ -143,6 +143,14 @@ foreach ($f in $scan) {
 }
 Check ('нет старых macos-версий в файлах' + $(if ($stale.Count -gt 0) { ': ' + (($stale | Select-Object -First 3) -join '; ') } else { '' })) ($stale.Count -eq 0)
 
+Write-Host '--- подсказки шага личного VPN ---'
+$setupGuard = Read-Text 'AppArbiterSetup.ps1'
+Check 'окно: пояснение шага'      ($setupGuard.Contains('Ярлык не запустит личный VPN'))
+Check 'окно: кнопка «Что это?»'   ($setupGuard.Contains("'Что это?'"))
+Check 'окно: разбор способов'     ($setupGuard.Contains('TCP host:port — надёжнее'))
+Check 'консоль: объяснение'       ($setupGuard.Contains('Хост доступен  -> рабочий VPN включён'))
+Check 'итог: строка проверки'     ($setupGuard -match 'проверка: \{0\} — \{1\}')
+
 Write-Host '--- документация macOS: кратко и полно ---'
 $macQs = Read-Text 'macos/QUICKSTART.md'
 Check 'macOS QUICKSTART: не длиннее 60 строк' (@($macQs -split "`n").Count -le 60)

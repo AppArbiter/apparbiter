@@ -36,7 +36,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.0'
+$AppVersion   = '1.20.1'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -1208,8 +1208,14 @@ function New-GuardCheck([string]$method, [string]$guardHost, [int]$port, [string
 }
 
 function Resolve-PersonalGuardConsole {
-    Show-Info 'Личный VPN: отдельный ярлык, который не запустится, если рабочий VPN включён.'
-    Show-Info 'Проверяется рабочий хост, доступный только из-под рабочего VPN: он должен быть НЕдоступен.'
+    Show-Info 'Ярлык личного VPN — отдельный ярлык для Happ или INCY.'
+    Show-Info 'Он не запустит личный VPN, если рабочий VPN уже включён: Gate проверяет рабочий'
+    Show-Info 'хост, который виден только из-под рабочего VPN, и требует, чтобы хост был НЕдоступен.'
+    Show-Info '  Хост доступен  -> рабочий VPN включён, запуск блокируется с подсказкой.'
+    Show-Info '  Хост недоступен -> рабочий VPN выключен, личный VPN запускается.'
+    Show-Info 'Способы: TCP host:port (надёжнее всего), ping (часто режется файрволом), HTTP 200 (ждёт код 200).'
+    Show-Info 'Хост вводите сами: например, внутренний адрес рабочего портала. Порт и URL уточняются позже'
+    Show-Info 'в Конструкторе ярлыков (трей -> Настройки).'
     $a = Read-Host 'Создать ярлык личного VPN с такой проверкой? (y/N)'
     if ($a -notmatch '^(y|yes|д|да)$') { return @{ enabled = $false } }
 
@@ -1354,12 +1360,12 @@ function Select-LaunchersGui([string]$StepTitle) {
 
     $ok = New-Object System.Windows.Forms.Button
     $ok.Text = 'Создать выбранные'
-    $ok.Location = New-Object System.Drawing.Point(390, 668)
+    $ok.Location = New-Object System.Drawing.Point(390, 700)
     $ok.Size = New-Object System.Drawing.Size(150, 30)
     $ok.DialogResult = [System.Windows.Forms.DialogResult]::OK
     $skip = New-Object System.Windows.Forms.Button
     $skip.Text = 'Пропустить'
-    $skip.Location = New-Object System.Drawing.Point(550, 668)
+    $skip.Location = New-Object System.Drawing.Point(550, 700)
     $skip.Size = New-Object System.Drawing.Size(120, 30)
     $skip.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
 
@@ -1378,7 +1384,7 @@ function Select-LaunchersGui([string]$StepTitle) {
     $cbGuard = New-Object System.Windows.Forms.CheckBox
     $cbGuard.Text = 'Ярлык личного VPN: не запускать, если рабочий VPN включён'
     $cbGuard.Location = New-Object System.Drawing.Point(12, 552)
-    $cbGuard.Size = New-Object System.Drawing.Size(660, 22)
+    $cbGuard.Size = New-Object System.Drawing.Size(536, 22)
 
     $lblPers = New-Object System.Windows.Forms.Label
     $lblPers.Text = 'Программа'
@@ -1399,7 +1405,9 @@ function Select-LaunchersGui([string]$StepTitle) {
     $cboM.DropDownStyle = 'DropDownList'
     $cboM.Location = New-Object System.Drawing.Point(164, 600)
     $cboM.Size = New-Object System.Drawing.Size(140, 24)
-    foreach ($m in @('TCP host:port', 'ping', 'HTTP 200')) { [void]$cboM.Items.Add($m) }
+    foreach ($m in @('TCP host:port — надёжнее', 'ping — часто режется файрволом', 'HTTP 200 — ждёт код 200')) {
+        [void]$cboM.Items.Add($m)
+    }
     $cboM.SelectedIndex = 0
 
     $lblH = New-Object System.Windows.Forms.Label
@@ -1422,10 +1430,46 @@ function Select-LaunchersGui([string]$StepTitle) {
     $numP.Value = 443
 
     $lblGuardHint = New-Object System.Windows.Forms.Label
-    $lblGuardHint.Text = 'Хост должен быть доступен только из-под рабочего VPN. Порт и URL можно уточнить в Конструкторе ярлыков.'
+    $lblGuardHint.Text = @(
+        'Ярлык не запустит личный VPN, если рабочий VPN уже включён.',
+        'Gate проверяет рабочий хост, который виден только из-под рабочего VPN:',
+        'он должен быть НЕдоступен. Хост вводите сами — например, внутренний адрес',
+        'рабочего портала. Порт и URL можно уточнить позже в Конструкторе ярлыков.'
+    ) -join "`r`n"
     $lblGuardHint.ForeColor = [System.Drawing.Color]::DimGray
     $lblGuardHint.Location = New-Object System.Drawing.Point(12, 630)
-    $lblGuardHint.Size = New-Object System.Drawing.Size(660, 30)
+    $lblGuardHint.Size = New-Object System.Drawing.Size(660, 58)
+
+    $btnGuardHelp = New-Object System.Windows.Forms.Button
+    $btnGuardHelp.Text = 'Что это?'
+    $btnGuardHelp.Location = New-Object System.Drawing.Point(556, 550)
+    $btnGuardHelp.Size = New-Object System.Drawing.Size(116, 26)
+    $btnGuardHelp.add_Click({
+        $helpText = @(
+            'Ярлык личного VPN',
+            '',
+            'Это отдельный ярлык для программы из личного списка (Happ, INCY). Он нужен,',
+            'чтобы личный VPN не поднялся, пока работает рабочий: два туннеля конфликтуют.',
+            '',
+            'Как работает проверка:',
+            '  1. Вы указываете рабочий хост — тот, что виден только из-под рабочего VPN.',
+            '  2. При запуске ярлыка Gate проверяет этот хост выбранным способом.',
+            '  3. Хост доступен — значит рабочий VPN включён, ярлык блокирует запуск',
+            '     и показывает подсказку закрыть рабочий VPN.',
+            '  4. Хост недоступен — рабочий VPN выключен, личный VPN запускается.',
+            '',
+            'Способы проверки:',
+            '  TCP host:port — надёжнее всего: проверяет, что порт отвечает.',
+            '  ping — ждёт эхо-ответ; часто режется файрволом.',
+            '  HTTP 200 — ждёт ответ сервера с кодом 200.',
+            '',
+            'Если проверка не нужна — оставьте галочку снятой: ярлык для рабочего ПО',
+            'создаётся отдельно, выше.',
+            '',
+            'Порт и URL можно уточнить позже: трей → Настройки → Конструктор ярлыков.'
+        ) -join "`r`n"
+        [void][System.Windows.Forms.MessageBox]::Show($helpText, 'AppArbiter — ярлык личного VPN')
+    })
 
     $guardCtrls = @($cboPers, $cboM, $txtH, $numP)
     foreach ($gc in $guardCtrls) { $gc.Enabled = $false }
@@ -1440,10 +1484,10 @@ function Select-LaunchersGui([string]$StepTitle) {
     $cbGuard.add_Click({ & $syncGuardFields })
     $cboM.add_SelectedIndexChanged({ & $syncGuardFields })
 
-    $form.Controls.AddRange(@($title, $expl, $scheme, $warn, $lbl, $list, $cbDesktop, $cbMenu, $all3, $cbCtor, $lblCtor, $cbGuard, $lblPers, $cboPers, $lblM, $cboM, $lblH, $txtH, $lblP, $numP, $lblGuardHint, $ok, $skip))
+    $form.Controls.AddRange(@($title, $expl, $scheme, $warn, $lbl, $list, $cbDesktop, $cbMenu, $all3, $cbCtor, $lblCtor, $cbGuard, $btnGuardHelp, $lblPers, $cboPers, $lblM, $cboM, $lblH, $txtH, $lblP, $numP, $lblGuardHint, $ok, $skip))
     $form.AcceptButton = $ok
     $form.CancelButton = $skip
-    $form.ClientSize = New-Object System.Drawing.Size(684, 712)
+    $form.ClientSize = New-Object System.Drawing.Size(684, 744)
 
     $res = $form.ShowDialog()
     $apps = @()
@@ -1669,6 +1713,9 @@ function Install-Launchers($sel) {
                     check = (New-GuardCheck ([string]$sel.guard.method) ([string]$sel.guard.host) ([int]$sel.guard.port) ([string]$sel.guard.url))
                 }
                 Show-Ok ("{0} (личный VPN): {1}" -f $ga.label, $gexe)
+                $guardText = "не запустится, если {0}:{1} доступен" -f $sel.guard.host, $sel.guard.port
+                if ("$($sel.guard.method)" -eq 'ping') { $guardText = "не запустится, если хост $($sel.guard.host) отвечает на ping" }
+                Show-Info ("  проверка: {0} — {1}" -f $sel.guard.method, $guardText)
             }
         }
     }
