@@ -70,7 +70,9 @@ foreach ($name in @('Test-LaunchersFile', 'Get-LauncherStatusSummary', 'Get-Entr
     if ($def) { . ([ScriptBlock]::Create($def.Extent.Text)) } else { Check "функция $name найдена" $false }
 }
 
-$tmp = Join-Path $env:TEMP ('arb-docs-' + [guid]::NewGuid().ToString('N'))
+$tmpBase = [System.IO.Path]::GetTempPath()
+if (-not $tmpBase) { $tmpBase = '/tmp' }
+$tmp = Join-Path $tmpBase ('arb-docs-' + [guid]::NewGuid().ToString('N'))
 New-Item -Path $tmp -ItemType Directory -Force | Out-Null
 $exe = Join-Path $tmp 'app.exe'
 Set-Content -LiteralPath $exe -Value 'x' -Encoding ASCII
