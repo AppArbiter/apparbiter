@@ -17,7 +17,7 @@
 #   APPARBITER_DATA_DIR, APPARBITER_LOG_DIR, APPARBITER_CONF
 #   APPARBITER_CURL, APPARBITER_OSASCRIPT, APPARBITER_OPEN
 
-G_VERSION='macos-1.7'
+G_VERSION='macos-1.8'
 G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}"
 G_LOG_DIR="${APPARBITER_LOG_DIR:-$HOME/Library/Logs/AppArbiter}"
 G_CONF="${APPARBITER_CONF:-$G_DATA_DIR/launchers.conf}"
@@ -428,12 +428,16 @@ $_m_details"
             if [ "$G_H_EXPECT" = 'down' ]; then _m_exp='недоступен'; fi
             _m_got='недоступен'
             if [ "$_m_up" = 'up' ]; then _m_got='доступен'; fi
+            _m_hint=''
+            if [ "$G_H_EXPECT" = 'down' ]; then
+                _m_hint=' Похоже, рабочий VPN включён: хост, доступный только из-под него, отвечает. Закройте рабочий VPN перед запуском личного.'
+            fi
             if [ -n "$_m_fail_lines" ]; then
                 _m_fail_lines="$_m_fail_lines
 
-Проверка хоста $G_H_METHOD $G_H_HOST:$G_H_PORT: $_m_got, ожидалось — $_m_exp."
+Проверка хоста $G_H_METHOD $G_H_HOST:$G_H_PORT: $_m_got, ожидалось — $_m_exp.$_m_hint"
             else
-                _m_fail_lines="Проверка хоста $G_H_METHOD $G_H_HOST:$G_H_PORT: $_m_got, ожидалось — $_m_exp."
+                _m_fail_lines="Проверка хоста $G_H_METHOD $G_H_HOST:$G_H_PORT: $_m_got, ожидалось — $_m_exp.$_m_hint"
             fi
         fi
     fi

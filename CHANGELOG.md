@@ -3,6 +3,11 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.19.3] — 2026-12-12
+
+### Изменено
+- (опишите изменение)
+
 ## [1.19.2] — 2026-12-12
 
 ### Добавлено
