@@ -36,7 +36,7 @@ function One($List, [string]$Id) { foreach ($c in $List) { if ($c.Id -eq $Id) { 
 
 Write-Host '--- слияние каталог -> customClients -> clientOverrides ---'
 $base = Eff $null
-Check 'каталог загружен (39)' ($base.Count -eq 39)
+Check 'каталог загружен (40, с INCY)' ($base.Count -eq 40)
 $ng = One $base 'ngate'
 Check 'каталожная группа work' ($ng.Group -eq 'work')
 Check 'каталожная служба' ($ng.Service -eq 'ngatetunservice')

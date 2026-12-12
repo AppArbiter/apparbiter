@@ -46,6 +46,11 @@ sh install-AppArbiterGate.sh
 подтверждение по каждой программе и предложит место для обёртки: рабочий стол
 (по умолчанию) или дополнительно `~/Applications`.
 
+Установщик знает четыре программы: рабочее ПО **NGate** и **IVA Connect** и личный
+VPN **Happ** и **INCY**. Для личных он спрашивает, включать ли сторож рабочего VPN:
+рабочий хост должен быть **недоступен** (значит рабочий VPN выключен), иначе ярлык
+не запустит программу.
+
 Любую другую программу можно обернуть явно — поиск по каталогу тогда не выполняется:
 
 ```sh
@@ -54,7 +59,17 @@ sh install-AppArbiterGate.sh --app "/Applications/Google Chrome.app" --to both -
 ```
 
 `--to` — `desktop` (по умолчанию), `userapps` (`~/Applications`) или `both`;
-`--yes` — не спрашивать подтверждений. Идентификатор записи в конфиге образуется
+`--yes` — не спрашивать подтверждений. Сторож рабочего VPN включается флагами:
+
+```sh
+sh install-AppArbiterGate.sh --app "/Applications/Happ.app" \
+    --guard-host corp.local --guard-method tcp --guard-port 443
+sh install-AppArbiterGate.sh --app "/Applications/INCY.app" \
+    --guard-host iva.corp --guard-method http --guard-url https://iva.corp/health
+```
+
+`--guard-method` — `tcp` (по умолчанию), `ping` или `http`; `--guard-port` — порт,
+`--guard-url` — адрес для http. Идентификатор записи в конфиге образуется
 из имени программы (`Notes` → `notes`, `Google Chrome` → `google-chrome`).
 
 Обёртки собираются **локально**, поэтому не получают атрибут

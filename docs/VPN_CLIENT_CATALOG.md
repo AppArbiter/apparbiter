@@ -53,6 +53,7 @@
 | 14 | Trojan-Qt5 | Trojan-Qt5/Trojan-Qt5 | GPL-3.0 | `trojan-qt5` | `trojan` | нет | нет | 🟡 |
 | 15 | Qv2ray (архив) | Qv2ray/Qv2ray | GPL-3.0 | `qv2ray` | `v2ray`,`xray` | нет | через плагин | 🟡 |
 | 16 | OneXray | OneXray (Flutter) | открытая | `OneXray` | xray | 🟡 | да | ⚠️ |
+| 16a | INCY | INCY-DEV/incy-platforms (клиент закрыт, релизы открыты) | клиент бесплатный | `incy` | `incy-worker` (туннель) | 🟡 нет данных | да (wintun) | 🟡 |
 
 ### B. Классические VPN-клиенты
 

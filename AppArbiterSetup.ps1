@@ -24,11 +24,18 @@ param(
     [switch]$Gui,
     [switch]$TrayOnly,
     [switch]$KeepData,
+    [ValidateSet('', 'none', 'happ', 'incy')]
+    [string]$PersonalGuard = '',
+    [ValidateSet('', 'tcp', 'ping', 'http')]
+    [string]$GuardMethod = '',
+    [string]$GuardHost = '',
+    [int]$GuardPort = 443,
+    [string]$GuardUrl = '',
     [switch]$KeepServiceStartup
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.16.0'
+$AppVersion   = '1.17.0'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -50,6 +57,13 @@ $LauncherApps = @(
     @{ id = 'ngate'; label = 'NGate';       dir = 'C:\Program Files\Crypto Pro\NGate'; proc = 'ngateclient' },
     @{ id = 'iva';   label = 'IVA Connect'; dir = 'C:\Program Files\IVA Connect';      proc = 'IVA Connect' },
     @{ id = 'onyx';  label = 'Onyx';        dir = 'C:\Program Files\Onyx';             proc = 'Onyx' }
+)
+
+# Личный VPN: ярлык-сторож «не запускать, если рабочий VPN включён».
+# exe ищется по имени файла в типовых местах установки (папка зависит от инсталлятора).
+$PersonalLauncherApps = @(
+    @{ id = 'happ'; label = 'Happ'; patterns = @('Happ.exe') },
+    @{ id = 'incy'; label = 'INCY'; patterns = @('incy.exe') }
 )
 
 # ---------- знакомство и состав установки (1.9) ----------
@@ -1111,6 +1125,86 @@ function Find-LauncherExe($app) {
     if ($null -eq $found) { return $null }
     return $found.FullName
 }
+# Поиск exe личного VPN: папка установки у клиентов разная, ищем по имени файла.
+function Find-AnyExe([string[]]$patterns) {
+    $roots = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, (Join-Path $env:LOCALAPPDATA 'Programs'), $env:LOCALAPPDATA)
+    foreach ($root in $roots) {
+        if (-not $root) { continue }
+        if (-not (Test-Path -LiteralPath $root)) { continue }
+        foreach ($pat in $patterns) {
+            $hit = Get-ChildItem -LiteralPath $root -Filter $pat -Recurse -Depth 4 -File -ErrorAction SilentlyContinue |
+                Select-Object -First 1
+            if ($hit) { return $hit.FullName }
+        }
+    }
+    return $null
+}
+
+function Get-PersonalLauncherApp([string]$id) {
+    return ($PersonalLauncherApps | Where-Object { $_.id -eq $id } | Select-Object -First 1)
+}
+
+# Проверка-сторож: рабочий хост должен быть НЕдоступен (значит рабочий VPN выключен).
+function New-GuardCheck([string]$method, [string]$guardHost, [int]$port, [string]$url) {
+    if (@('tcp', 'ping', 'http') -notcontains $method) { $method = 'tcp' }
+    if ($port -lt 1 -or $port -gt 65535) { $port = 443 }
+    return [ordered]@{
+        country = [ordered]@{ enabled = $false; mode = 'allow'; code = 'RU' }
+        host    = [ordered]@{ enabled = $true; method = $method; host = $guardHost; port = $port; url = $url; expect = 'down'; timeoutSec = 2 }
+        onFail  = 'block'
+    }
+}
+
+function Resolve-PersonalGuardConsole {
+    Show-Info 'Личный VPN: отдельный ярлык, который не запустится, если рабочий VPN включён.'
+    Show-Info 'Проверяется рабочий хост, доступный только из-под рабочего VPN: он должен быть НЕдоступен.'
+    $a = Read-Host 'Создать ярлык личного VPN с такой проверкой? (y/N)'
+    if ($a -notmatch '^(y|yes|д|да)$') { return @{ enabled = $false } }
+
+    for ($i = 0; $i -lt $PersonalLauncherApps.Count; $i++) {
+        $pa = $PersonalLauncherApps[$i]
+        $exe = Find-AnyExe $pa.patterns
+        $mark = ''
+        if ($null -eq $exe) { $mark = '  [не найдена]' } else { $mark = '  —  ' + $exe }
+        Show-Info ("  {0}. {1}{2}" -f ($i + 1), $pa.label, $mark)
+    }
+    $pick = Read-Host 'Программа [1]'
+    $idx = 0
+    if (-not [int]::TryParse(($pick -replace '\s', ''), [ref]$idx)) { $idx = 1 }
+    if ($idx -lt 1 -or $idx -gt $PersonalLauncherApps.Count) { $idx = 1 }
+    $app = $PersonalLauncherApps[$idx - 1]
+
+    Show-Info 'Способ проверки: 1 — TCP host:port (надёжнее всего), 2 — ping, 3 — HTTP 200'
+    $m = Read-Host 'Способ [1]'
+    $method = 'tcp'
+    switch (($m -replace '\s', '')) {
+        '2' { $method = 'ping' }
+        '3' { $method = 'http' }
+        default { $method = 'tcp' }
+    }
+
+    $hostName = Read-Host 'Рабочий хост (имя или IP)'
+    if ($null -eq $hostName) { $hostName = '' }
+    $hostName = $hostName.Trim()
+    if (-not $hostName) {
+        Show-Warn 'Хост не указан — ярлык личного VPN не создаётся.'
+        return @{ enabled = $false }
+    }
+
+    $port = 443
+    if ($method -ne 'ping') {
+        $p = Read-Host 'Порт [443]'
+        $pn = 0
+        if ([int]::TryParse((([string]$p) -replace '\s', ''), [ref]$pn) -and $pn -ge 1 -and $pn -le 65535) { $port = $pn }
+    }
+    $url = ''
+    if ($method -eq 'http') {
+        $u = Read-Host 'URL для проверки (Enter — http://хост:порт/)'
+        if ($null -ne $u) { $url = ([string]$u).Trim() }
+    }
+    return @{ enabled = $true; appId = $app.id; method = $method; host = $hostName; port = $port; url = $url }
+}
+
 function Get-LauncherShortcutDir([string]$location) {
     if ($location -eq 'startmenu') {
         $programs = [Environment]::GetFolderPath('Programs')
@@ -1206,12 +1300,12 @@ function Select-LaunchersGui([string]$StepTitle) {
 
     $ok = New-Object System.Windows.Forms.Button
     $ok.Text = 'Создать выбранные'
-    $ok.Location = New-Object System.Drawing.Point(390, 556)
+    $ok.Location = New-Object System.Drawing.Point(390, 668)
     $ok.Size = New-Object System.Drawing.Size(150, 30)
     $ok.DialogResult = [System.Windows.Forms.DialogResult]::OK
     $skip = New-Object System.Windows.Forms.Button
     $skip.Text = 'Пропустить'
-    $skip.Location = New-Object System.Drawing.Point(550, 556)
+    $skip.Location = New-Object System.Drawing.Point(550, 668)
     $skip.Size = New-Object System.Drawing.Size(120, 30)
     $skip.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
 
@@ -1226,10 +1320,73 @@ function Select-LaunchersGui([string]$StepTitle) {
     $lblCtor.Location = New-Object System.Drawing.Point(32, 514)
     $lblCtor.Size = New-Object System.Drawing.Size(640, 32)
 
-    $form.Controls.AddRange(@($title, $expl, $scheme, $warn, $lbl, $list, $cbDesktop, $cbMenu, $all3, $cbCtor, $lblCtor, $ok, $skip))
+    # ---------- личный VPN: ярлык-сторож ----------
+    $cbGuard = New-Object System.Windows.Forms.CheckBox
+    $cbGuard.Text = 'Ярлык личного VPN: не запускать, если рабочий VPN включён'
+    $cbGuard.Location = New-Object System.Drawing.Point(12, 552)
+    $cbGuard.Size = New-Object System.Drawing.Size(660, 22)
+
+    $lblPers = New-Object System.Windows.Forms.Label
+    $lblPers.Text = 'Программа'
+    $lblPers.Location = New-Object System.Drawing.Point(12, 580)
+    $lblPers.Size = New-Object System.Drawing.Size(120, 18)
+    $cboPers = New-Object System.Windows.Forms.ComboBox
+    $cboPers.DropDownStyle = 'DropDownList'
+    $cboPers.Location = New-Object System.Drawing.Point(12, 600)
+    $cboPers.Size = New-Object System.Drawing.Size(140, 24)
+    foreach ($pa in $PersonalLauncherApps) { [void]$cboPers.Items.Add($pa.label) }
+    if ($cboPers.Items.Count -gt 0) { $cboPers.SelectedIndex = 0 }
+
+    $lblM = New-Object System.Windows.Forms.Label
+    $lblM.Text = 'Способ проверки'
+    $lblM.Location = New-Object System.Drawing.Point(164, 580)
+    $lblM.Size = New-Object System.Drawing.Size(150, 18)
+    $cboM = New-Object System.Windows.Forms.ComboBox
+    $cboM.DropDownStyle = 'DropDownList'
+    $cboM.Location = New-Object System.Drawing.Point(164, 600)
+    $cboM.Size = New-Object System.Drawing.Size(140, 24)
+    foreach ($m in @('TCP host:port', 'ping', 'HTTP 200')) { [void]$cboM.Items.Add($m) }
+    $cboM.SelectedIndex = 0
+
+    $lblH = New-Object System.Windows.Forms.Label
+    $lblH.Text = 'Рабочий хост (имя или IP)'
+    $lblH.Location = New-Object System.Drawing.Point(316, 580)
+    $lblH.Size = New-Object System.Drawing.Size(200, 18)
+    $txtH = New-Object System.Windows.Forms.TextBox
+    $txtH.Location = New-Object System.Drawing.Point(316, 600)
+    $txtH.Size = New-Object System.Drawing.Size(200, 24)
+
+    $lblP = New-Object System.Windows.Forms.Label
+    $lblP.Text = 'Порт'
+    $lblP.Location = New-Object System.Drawing.Point(528, 580)
+    $lblP.Size = New-Object System.Drawing.Size(60, 18)
+    $numP = New-Object System.Windows.Forms.NumericUpDown
+    $numP.Location = New-Object System.Drawing.Point(528, 600)
+    $numP.Size = New-Object System.Drawing.Size(70, 24)
+    $numP.Minimum = 1
+    $numP.Maximum = 65535
+    $numP.Value = 443
+
+    $lblGuardHint = New-Object System.Windows.Forms.Label
+    $lblGuardHint.Text = 'Хост должен быть доступен только из-под рабочего VPN. Порт и URL можно уточнить в Конструкторе ярлыков.'
+    $lblGuardHint.ForeColor = [System.Drawing.Color]::DimGray
+    $lblGuardHint.Location = New-Object System.Drawing.Point(12, 630)
+    $lblGuardHint.Size = New-Object System.Drawing.Size(660, 30)
+
+    $guardCtrls = @($cboPers, $cboM, $txtH, $numP)
+    foreach ($gc in $guardCtrls) { $gc.Enabled = $false }
+    $cbGuard.add_Click({
+        $on = $cbGuard.Checked
+        $cboPers.Enabled = $on
+        $cboM.Enabled = $on
+        $txtH.Enabled = $on
+        $numP.Enabled = $on
+    })
+
+    $form.Controls.AddRange(@($title, $expl, $scheme, $warn, $lbl, $list, $cbDesktop, $cbMenu, $all3, $cbCtor, $lblCtor, $cbGuard, $lblPers, $cboPers, $lblM, $cboM, $lblH, $txtH, $lblP, $numP, $lblGuardHint, $ok, $skip))
     $form.AcceptButton = $ok
     $form.CancelButton = $skip
-    $form.ClientSize = New-Object System.Drawing.Size(684, 598)
+    $form.ClientSize = New-Object System.Drawing.Size(684, 712)
 
     $res = $form.ShowDialog()
     $apps = @()
@@ -1243,8 +1400,21 @@ function Select-LaunchersGui([string]$StepTitle) {
     }
     $wantCtor = $false
     if ($res -eq [System.Windows.Forms.DialogResult]::OK) { $wantCtor = $cbCtor.Checked }
+
+    $guard = @{ enabled = $false }
+    if ($res -eq [System.Windows.Forms.DialogResult]::OK -and $cbGuard.Checked) {
+        $ghost = ([string]$txtH.Text).Trim()
+        if (-not $ghost) {
+            [void][System.Windows.Forms.MessageBox]::Show('Укажите рабочий хост или снимите галочку личного VPN.', 'AppArbiter')
+        } else {
+            $gapp = $PersonalLauncherApps[$cboPers.SelectedIndex]
+            $gmethod = @('tcp', 'ping', 'http')[$cboM.SelectedIndex]
+            $guard = @{ enabled = $true; appId = $gapp.id; method = $gmethod; host = $ghost; port = [int]$numP.Value; url = '' }
+        }
+    }
+
     $form.Dispose()
-    return @{ apps = @($apps); locations = @($locations); ctor = $wantCtor }
+    return @{ apps = @($apps); locations = @($locations); ctor = $wantCtor; guard = $guard }
 }
 
 function Select-LaunchersConsole([string]$StepTitle) {
@@ -1280,7 +1450,8 @@ function Select-LaunchersConsole([string]$StepTitle) {
     $c = Read-Host 'Установить Конструктор ярлыков — отдельную программу? (y/N)'
     $wantCtor = $false
     if ($c -match '^(y|yes|д|да)$') { $wantCtor = $true }
-    return @{ apps = $apps; locations = $locations; ctor = $wantCtor }
+    $guard = Resolve-PersonalGuardConsole
+    return @{ apps = $apps; locations = $locations; ctor = $wantCtor; guard = $guard }
 }
 
 function Resolve-LauncherSelection([bool]$useGui, [int]$step, [int]$total) {
@@ -1351,7 +1522,11 @@ function New-LauncherShortcut($entry, [string]$location, [string]$scriptPath) {
     $lnk.WorkingDirectory = (Split-Path $entry.exePath -Parent)
     $lnk.IconLocation = $entry.exePath + ',0'
     $lnk.WindowStyle = 7
-    $lnk.Description = 'AppArbiter: проверка страны выходного IP перед запуском ' + $entry.label
+    if ($entry.ContainsKey('guard') -and $entry.guard) {
+        $lnk.Description = 'AppArbiter: не запускать ' + $entry.label + ', если включён рабочий VPN'
+    } else {
+        $lnk.Description = 'AppArbiter: проверка страны выходного IP перед запуском ' + $entry.label
+    }
     $lnk.Save()
     Show-Ok "Ярлык: $lnkPath"
     return $true
@@ -1395,9 +1570,14 @@ function Install-Launchers($sel) {
     if ($null -ne $sel -and $sel.PSObject.Properties.Name -contains 'ctor') { $wantCtor = [bool]$sel.ctor }
     $locsForCtor = @()
     if ($null -ne $sel -and $sel.PSObject.Properties.Name -contains 'locations') { $locsForCtor = @($sel.locations) }
-    if ($ids.Count -eq 0 -and -not $wantCtor) { Show-Info 'Шаг 3: ярлыки-лаунчеры не создавались.'; return }
+    $guardOn = $false
+    if ($null -ne $sel -and $sel.PSObject.Properties.Name -contains 'guard' -and $sel.guard) {
+        if ($sel.guard.PSObject.Properties.Name -contains 'enabled') { $guardOn = [bool]$sel.guard.enabled }
+    }
+    if ($ids.Count -eq 0 -and -not $wantCtor -and -not $guardOn) { Show-Info 'Шаг 3: ярлыки-лаунчеры не создавались.'; return }
     $locations = @()
     if ($sel.locations) { $locations = @($sel.locations) }
+    if ($locations.Count -eq 0 -and $guardOn) { $locations = @('desktop') }
     if ($locations.Count -eq 0) {
         Show-Warn 'Шаг 3: программы выбраны, но места ярлыков не выбраны — ярлыки не созданы.'
         return
@@ -1414,6 +1594,24 @@ function Install-Launchers($sel) {
         }
         $entries += @{ id = $a.id; label = $a.label; exePath = $exe }
         Show-Ok ("{0}: {1}" -f $a.label, $exe)
+    }
+
+    if ($guardOn) {
+        $ga = Get-PersonalLauncherApp $sel.guard.appId
+        if ($null -eq $ga) {
+            Show-Warn ("Ярлык личного VPN: неизвестная программа '{0}'." -f $sel.guard.appId)
+        } else {
+            $gexe = Find-AnyExe $ga.patterns
+            if ($null -eq $gexe) {
+                Show-Warn ("Ярлык личного VPN: не найден {0} — пропускаю." -f ($ga.patterns -join ', '))
+            } else {
+                $entries += @{
+                    id = $ga.id; label = $ga.label; exePath = $gexe; guard = $true
+                    check = (New-GuardCheck ([string]$sel.guard.method) ([string]$sel.guard.host) ([int]$sel.guard.port) ([string]$sel.guard.url))
+                }
+                Show-Ok ("{0} (личный VPN): {1}" -f $ga.label, $gexe)
+            }
+        }
     }
     if ($entries.Count -eq 0 -and -not $wantCtor) { Show-Warn 'Ни один exe не найден — launchers.json и ярлыки не созданы.'; return }
 
@@ -1438,6 +1636,7 @@ function Install-Launchers($sel) {
                 if ($prev.PSObject.Properties.Name -contains 'args') { $argsText = [string]$prev.args }
                 if ($prev.PSObject.Properties.Name -contains 'locations' -and $prev.locations) { $locs = @($prev.locations) }
             }
+            if ($e.ContainsKey('guard') -and $e.guard) { $check = $e.check }
             if (-not $check) {
                 $check = [ordered]@{
                     country = [ordered]@{ enabled = $true; mode = 'allow'; code = 'RU' }
@@ -1548,7 +1747,23 @@ function Invoke-Install {
             $selection = Resolve-ClientParam $c $cat
             Show-Info ("Набор клиентов: {0}" -f ($selection.active -join ', '))
         }
-        if ($wantLauncher) { $launcherSel = Resolve-LauncherParam $Launchers $LauncherLocations }
+        if ($wantLauncher) {
+            $launcherSel = Resolve-LauncherParam $Launchers $LauncherLocations
+            $launcherSel.guard = @{ enabled = $false }
+            $pg = ([string]$PersonalGuard).Trim().ToLowerInvariant()
+            if ($pg -and $pg -ne 'none') {
+                if (-not ([string]$GuardHost).Trim()) {
+                    Show-Warn '-PersonalGuard задан без -GuardHost — ярлык личного VPN не создаётся.'
+                } else {
+                    $gm = ([string]$GuardMethod).Trim().ToLowerInvariant()
+                    if (-not $gm) { $gm = 'tcp' }
+                    $launcherSel.guard = @{
+                        enabled = $true; appId = $pg; method = $gm
+                        host = ([string]$GuardHost).Trim(); port = [int]$GuardPort; url = ([string]$GuardUrl).Trim()
+                    }
+                }
+            }
+        }
     }
 
     # шаг служб: перевод в «Вручную» только с явного согласия

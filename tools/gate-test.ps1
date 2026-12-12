@@ -23,6 +23,9 @@ foreach ($t in (Get-FunctionText 'Start-WorkApp.ps1' @('Normalize-Country','Get-
 foreach ($t in (Get-FunctionText 'AppArbiterShortcuts.ps1' @('Get-Prop','Get-List','Get-CountryItems','Read-Launchers','Save-Launchers','Add-LauncherLog'))) {
     . ([ScriptBlock]::Create($t))
 }
+foreach ($t in (Get-FunctionText 'AppArbiterSetup.ps1' @('New-GuardCheck'))) {
+    . ([ScriptBlock]::Create($t))
+}
 
 $ShortcutLog = Join-Path ([System.IO.Path]::GetTempPath()) 'arb-shortcuts-test.log'
 $script:pass = 0
@@ -86,6 +89,38 @@ Check 'в файле version 3' ($rawJson.version -eq 3)
 Check 'в файле есть check.country.mode' ($rawJson.apps[0].check.country.mode -eq 'deny')
 
 Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+
+Write-Host '--- сторож рабочего VPN (ярлык личного VPN) ---'
+$g = New-GuardCheck 'tcp' 'corp.local' 443 ''
+Check 'сторож: страна не проверяется'   ($g['country']['enabled'] -eq $false)
+Check 'сторож: хост включён'            ($g['host']['enabled'] -eq $true)
+Check 'сторож: способ tcp'              ($g['host']['method'] -eq 'tcp')
+Check 'сторож: ожидание down'           ($g['host']['expect'] -eq 'down')
+Check 'сторож: таймаут 2 с'             ($g['host']['timeoutSec'] -eq 2)
+Check 'сторож: при провале блок'        ($g['onFail'] -eq 'block')
+$g2 = New-GuardCheck 'http' 'iva.corp' 8443 'https://iva.corp/health'
+Check 'сторож: способ http и url'       (($g2['host']['method'] -eq 'http') -and ($g2['host']['url'] -eq 'https://iva.corp/health') -and ($g2['host']['port'] -eq 8443))
+$g3 = New-GuardCheck 'dig' 'h' 0 ''
+Check 'сторож: мусорный способ → tcp'   ($g3['host']['method'] -eq 'tcp')
+Check 'сторож: порт вне диапазона → 443' ($g3['host']['port'] -eq 443)
+
+Write-Host '--- каталог клиентов ---'
+$cat = Get-Content (Join-Path $repo 'clients.catalog.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$incy = @($cat.clients | Where-Object { $_.id -eq 'incy' })
+Check 'каталог: INCY есть'               ($incy.Count -eq 1)
+Check 'каталог: INCY в личной группе'    ($incy[0].defaultGroup -eq 'personal')
+Check 'каталог: процесс incy'            (@($incy[0].match | Where-Object { $_.name -eq 'incy' }).Count -eq 1)
+Check 'каталог: процесс incy-worker'     (@($incy[0].match | Where-Object { $_.name -eq 'incy-worker' }).Count -eq 1)
+
+Write-Host '--- установщик: шаг личного VPN ---'
+$setup = Get-Content (Join-Path $repo 'AppArbiterSetup.ps1') -Raw -Encoding UTF8
+Check 'параметр -PersonalGuard'          ($setup -match '\[string\]\$PersonalGuard')
+Check 'параметр -GuardMethod'            ($setup -match '\[string\]\$GuardMethod')
+Check 'вопрос в консоли'                 ($setup -match 'Resolve-PersonalGuardConsole')
+Check 'галочка в окне ярлыков'           ($setup -match 'Ярлык личного VPN')
+Check 'сторож в описании ярлыка'         ($setup -match 'если включён рабочий VPN')
+$launcher = Get-Content (Join-Path $repo 'Start-WorkApp.ps1') -Raw -Encoding UTF8
+Check 'подсказка про рабочий VPN'        ($launcher -match 'рабочий VPN включён')
 
 Write-Host ''
 Write-Host ("итог: {0}/{1}" -f $script:pass, ($script:pass + $script:fail))

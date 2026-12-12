@@ -1,0 +1,29 @@
+# Задачи
+
+## 1. Модель проверки
+
+- [x] 1.1 `New-GuardCheck`: страна off, хост on, expect down, таймаут 2, onFail block
+- [x] 1.2 Откат мусорных значений к tcp/443
+
+## 2. Windows
+
+- [x] 2.1 Окно шага ярлыков: галочка, программа, способ, хост, порт
+- [x] 2.2 Консольный вопрос `Resolve-PersonalGuardConsole`
+- [x] 2.3 Тихие параметры `-PersonalGuard/-GuardMethod/-GuardHost/-GuardPort/-GuardUrl`
+- [x] 2.4 Поиск exe личного VPN в типовых папках
+- [x] 2.5 Подсказка в отказе: «Похоже, рабочий VPN включён…»
+- [x] 2.6 INCY в `clients.catalog.json`
+
+## 3. macOS
+
+- [x] 3.1 Каталог: Happ и INCY как личный VPN
+- [x] 3.2 Вопрос про сторожа при установке из каталога
+- [x] 3.3 Флаги `--guard-host/-method/-port/-url` для `--app`
+- [x] 3.4 Проверка пользователя не перекрывается слиянием конфига
+
+## 4. Проверки и документы
+
+- [x] 4.1 `tools/gate-test.ps1` — 41 проверка
+- [x] 4.2 `install-test.sh` — 57 проверок
+- [x] 4.3 USER_INSTRUCTIONS, QUICKSTART, ARCHITECTURE, VPN_CLIENT_CATALOG, CHANGELOG
+- [ ] 4.4 Живая проверка: Happ/INCY с реальным рабочим хостом на Windows и macOS

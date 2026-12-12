@@ -150,6 +150,33 @@ assert_true '--app без пути → код 2'    "$([ "$RC" -eq 2 ] && echo 1
 OUT=$(sh "$ROOT/macos/install-AppArbiterGate.sh" --to nowhere 2>&1); RC=$?
 assert_true '--to с мусором → код 2'    "$([ "$RC" -eq 2 ] && echo 1 || echo 0)"
 
+printf '\nЛичный VPN: сторож рабочего хоста:\n'
+APPS2="$WORK/apps2"
+DESK2="$WORK/desk2"
+DATA2="$WORK/data2"
+mkdir -p "$APPS2/Happ.app/Contents" "$APPS2/INCY.app/Contents" "$DESK2"
+for N in Happ INCY; do
+    printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>test.%s</string></dict></plist>\n' "$N" > "$APPS2/$N.app/Contents/Info.plist"
+done
+OUTG=$(printf 'y\ny\n1\ncorp.local\n\n1\ny\nn\n1\n' | \
+    APPARBITER_DATA_DIR="$DATA2" APPARBITER_LOG_DIR="$WORK/logs2" APPARBITER_DESKTOP="$DESK2" \
+    APPARBITER_USERAPPS="$WORK/ua2" APPARBITER_SEARCH_DIRS="$APPS2" \
+    sh "$ROOT/macos/install-AppArbiterGate.sh" 2>&1)
+CONF2="$DATA2/launchers.conf"
+assert_true 'Happ найден в каталоге'     "$(printf '%s' "$OUTG" | grep -q 'Happ — найдено' && echo 1 || echo 0)"
+assert_true 'INCY найден в каталоге'     "$(printf '%s' "$OUTG" | grep -q 'INCY — найдено' && echo 1 || echo 0)"
+assert_true 'вопрос про сторож'          "$(printf '%s' "$OUTG" | grep -q 'Не запускать Happ, если рабочий VPN включён' && echo 1 || echo 0)"
+assert_true 'сторож: country off'        "$(grep -q '^happ|Happ|[^|]*|[^|]*|0|allow|RU|1|tcp|corp.local|443||down|2|block$' "$CONF2" && echo 1 || echo 0)"
+assert_true 'сторож: INCY без проверки'  "$(grep -q '^incy|INCY|[^|]*|[^|]*|1|allow|RU|0|tcp||443||up|3|block$' "$CONF2" && echo 1 || echo 0)"
+assert_true 'обёртка Happ создана'       "$([ -d "$DESK2/AppArbiter Gate — Happ.app" ] && echo 1 || echo 0)"
+
+printf '\n--app со сторожем и выбором способа:\n'
+OUTG2=$(sh "$ROOT/macos/install-AppArbiterGate.sh" --app "$APPS/Notes.app" --guard-host 10.1.2.3 --guard-method ping --yes 2>&1)
+assert_true '--guard-host: сообщение'    "$(printf '%s' "$OUTG2" | grep -q 'ping 10.1.2.3' && echo 1 || echo 0)"
+assert_true '--guard: ping, ожидание down' "$(grep -q '^notes|Notes|[^|]*|[^|]*|0|allow|RU|1|ping|10.1.2.3|443||down|2|block$' "$APPARBITER_DATA_DIR/launchers.conf" && echo 1 || echo 0)"
+OUTG3=$(sh "$ROOT/macos/install-AppArbiterGate.sh" --app "$APPS/Notes.app" --guard-method dig 2>&1); RCG=$?
+assert_true '--guard-method мусор → код 2' "$([ "$RCG" -eq 2 ] && echo 1 || echo 0)"
+
 printf '\nИТОГ: %s PASS, %s FAIL\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1
 exit 0

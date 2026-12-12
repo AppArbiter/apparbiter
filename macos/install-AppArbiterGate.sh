@@ -9,7 +9,7 @@
 #
 # Рабочее ПО: NGate и IVA Connect. Citrix исключён. VPN-клиенты не предлагаются.
 
-G_VERSION='macos-1.2'
+G_VERSION='macos-1.3'
 G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}"
 G_LOG_DIR="${APPARBITER_LOG_DIR:-$HOME/Library/Logs/AppArbiter}"
 G_CONF="$G_DATA_DIR/launchers.conf"
@@ -97,6 +97,26 @@ gate_target_icon() {
     printf '%s' "$_ti_path"
 }
 
+# ---------- проверка для обёртки ----------
+# По умолчанию — страна RU (allow), хост выключен, onFail=block.
+gate_check_defaults() {
+    W_C_EN='1'; W_C_MODE='allow'; W_C_CODE='RU'
+    W_H_EN='0'; W_H_METHOD='tcp'; W_H_HOST=''; W_H_PORT='443'
+    W_H_URL=''; W_H_EXPECT='up'; W_H_TIMEOUT='3'; W_ONFAIL='block'
+}
+
+# Сторож рабочего VPN: страна не проверяется, рабочий хост должен быть НЕдоступен.
+gate_check_guard() {
+    W_C_EN='0'; W_C_MODE='allow'; W_C_CODE='RU'
+    W_H_EN='1'; W_H_METHOD=$1; W_H_HOST=$2; W_H_PORT=$3
+    W_H_URL=$4; W_H_EXPECT='down'; W_H_TIMEOUT='2'; W_ONFAIL='block'
+}
+
+gate_check_defaults
+# id, для которых проверку задал пользователь прямо сейчас (--guard-* или ответ
+# на вопрос): при слиянии их поля не перекрываются старой записью.
+G_FORCE_IDS=''
+
 # ---------- создание обёртки ----------
 # gate_make_wrapper <id> <label> <target.app> <место размещения>
 gate_make_wrapper() {
@@ -176,11 +196,54 @@ RUNNER
             warn "не удалось скопировать иконку для $_w_label"
     fi
 
-    # 15 полей: проверки по умолчанию — страна RU (allow), хост выключен, onFail=block
     printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' \
         "$_w_id" "$_w_label" "$_w_bid" "$_w_target" \
-        '1' 'allow' 'RU' '0' 'tcp' '' '443' '' 'up' '3' 'block' >> "$G_CONF.new"
+        "$W_C_EN" "$W_C_MODE" "$W_C_CODE" "$W_H_EN" "$W_H_METHOD" "$W_H_HOST" "$W_H_PORT" "$W_H_URL" "$W_H_EXPECT" "$W_H_TIMEOUT" "$W_ONFAIL" >> "$G_CONF.new"
+    if [ "$W_H_EN" = '1' ] && [ "$W_H_EXPECT" = 'down' ]; then
+        G_FORCE_IDS="$G_FORCE_IDS $_w_id"
+    fi
     say "  создана: $_w_bundle"
+    return 0
+}
+
+# ---------- сторож рабочего VPN ----------
+# Спрашивает способ, хост, порт/URL; включает проверку «хост НЕдоступен».
+ask_guard() {
+    gate_check_defaults
+    printf 'Не запускать %s, если рабочий VPN включён?\n' "$1"
+    printf '  Рабочий хост доступен только из-под рабочего VPN — проверяем, что он НЕдоступен.\n'
+    printf 'Создать ярлык с такой проверкой? (y/N) '
+    read -r _g_ans
+    case "$_g_ans" in
+        y|Y|д|Д) : ;;
+        *) return 0 ;;
+    esac
+    printf 'Способ проверки: 1 — TCP host:port (надёжнее), 2 — ping, 3 — HTTP 200 [1] '
+    read -r _g_m
+    _g_method='tcp'
+    case "$_g_m" in
+        2) _g_method='ping' ;;
+        3) _g_method='http' ;;
+    esac
+    printf 'Рабочий хост (имя или IP): '
+    read -r _g_host
+    if [ -z "$_g_host" ]; then
+        printf 'Хост не указан — проверка не включена.\n'
+        return 0
+    fi
+    _g_port=443
+    if [ "$_g_method" != 'ping' ]; then
+        printf 'Порт [443]: '
+        read -r _g_p
+        if [ -n "$_g_p" ]; then _g_port=$_g_p; fi
+    fi
+    _g_url=''
+    if [ "$_g_method" = 'http' ]; then
+        printf 'URL (Enter — http://хост:порт/): '
+        read -r _g_url
+    fi
+    gate_check_guard "$_g_method" "$_g_host" "$_g_port" "$_g_url"
+    printf '  проверка: %s %s:%s — хост должен быть недоступен\n' "$_g_method" "$_g_host" "$_g_port"
     return 0
 }
 
@@ -198,14 +261,15 @@ gate_merge_conf() {
     awk -F'|' '!seen[$1]++' "$G_CONF.new" > "$G_CONF.new.uniq" || return 1
     mv "$G_CONF.new.uniq" "$G_CONF.new"
     if [ -f "$G_CONF" ] && [ -s "$G_CONF" ]; then
-        awk -F'|' -v OFS='|' '
+        awk -F'|' -v OFS='|' -v force="$G_FORCE_IDS" '
             NR == FNR {
                 if ($0 ~ /^#/ || $0 == "") next
                 old[$1] = $0
                 next
             }
             {
-                if ($1 in old) {
+                forced = index(" " force " ", " " $1 " ") > 0
+                if (($1 in old) && !forced) {
                     n = split(old[$1], o, "|")
                     for (i = 5; i <= 15; i++) {
                         if (i <= n && o[i] != "") $i = o[i]
@@ -245,16 +309,25 @@ AppArbiter Gate на macOS — обёртки с проверкой перед �
   sh install-AppArbiterGate.sh                 найти NGate и IVA Connect в /Applications
   sh install-AppArbiterGate.sh --app <путь>    обернуть произвольную программу (.app)
        [--app <путь> ...] [--to desktop|userapps|both] [--yes]
+       [--guard-host <хост> [--guard-method tcp|ping|http] [--guard-port 443] [--guard-url <url>]]
 
   --app   путь к .app; можно указать несколько раз
   --to    куда положить обёртку: рабочий стол (по умолчанию), ~/Applications или оба
   --yes   не спрашивать подтверждений (перезаписывать существующие обёртки)
+  --guard-host    включить сторож рабочего VPN: хост должен быть НЕдоступен
+  --guard-method  способ проверки сторожа: tcp (по умолчанию), ping, http
+  --guard-port    порт для tcp/http (по умолчанию 443)
+  --guard-url     URL для http (пусто — http://хост:порт/)
 USAGE
 }
 
 # ---------- произвольные программы ----------
 # Неинтерактивный режим: обёртки для указанных .app, без поиска по каталогу.
 install_custom_apps() {
+    if [ -n "$G_GUARD_HOST" ]; then
+        gate_check_guard "$G_GUARD_METHOD" "$G_GUARD_HOST" "$G_GUARD_PORT" "$G_GUARD_URL"
+        say "  проверка: $G_GUARD_METHOD $G_GUARD_HOST:$G_GUARD_PORT — хост должен быть недоступен"
+    fi
     _ic_count=0
     while IFS= read -r _ic_app; do
         [ -n "$_ic_app" ] || continue
@@ -303,6 +376,10 @@ mkdir -p "$G_DATA_DIR" || exit 1
 : > "$G_CONF.new"
 
 G_ASSUME_YES=0
+G_GUARD_HOST=''
+G_GUARD_METHOD='tcp'
+G_GUARD_PORT='443'
+G_GUARD_URL=''
 G_APPS_LIST="$G_DATA_DIR/.apps.list"
 : > "$G_APPS_LIST"
 APPS_GIVEN=0
@@ -321,6 +398,29 @@ while [ $# -gt 0 ]; do
                 desktop|userapps|both) DEST_MODE=$2 ;;
                 *) warn "недопустимое --to: $2 (desktop|userapps|both)"; exit 2 ;;
             esac
+            shift 2
+            ;;
+        --guard-host)
+            [ $# -ge 2 ] || { warn 'после --guard-host нужно имя хоста'; exit 2; }
+            G_GUARD_HOST=$2
+            shift 2
+            ;;
+        --guard-method)
+            [ $# -ge 2 ] || { warn 'после --guard-method нужно tcp|ping|http'; exit 2; }
+            case "$2" in
+                tcp|ping|http) G_GUARD_METHOD=$2 ;;
+                *) warn "недопустимое --guard-method: $2 (tcp|ping|http)"; exit 2 ;;
+            esac
+            shift 2
+            ;;
+        --guard-port)
+            [ $# -ge 2 ] || { warn 'после --guard-port нужен номер порта'; exit 2; }
+            G_GUARD_PORT=$2
+            shift 2
+            ;;
+        --guard-url)
+            [ $# -ge 2 ] || { warn 'после --guard-url нужен URL'; exit 2; }
+            G_GUARD_URL=$2
             shift 2
             ;;
         --yes) G_ASSUME_YES=1; shift ;;
@@ -342,12 +442,20 @@ say 'Ищу рабочее ПО в /Applications и ~/Applications…'
 FOUND=0
 INSTALLED=0
 
-# id|паттерн имени|подпись
-for CAND in 'ngate|ngate|CryptoPro NGate' 'iva|iva|IVA Connect'; do
+# id|паттерн имени|подпись|группа (work — рабочее ПО, personal — личный VPN)
+for CAND in \
+    'ngate|ngate|CryptoPro NGate|work' \
+    'iva|iva|IVA Connect|work' \
+    'happ|happ|Happ|personal' \
+    'incy|incy|INCY|personal'
+do
     ID=${CAND%%|*}
     REST=${CAND#*|}
-    PAT=${REST%%|*}
-    LABEL=${REST#*|}
+    GROUP=${REST##*|}
+    BODY=${REST%|*}
+    PAT=${BODY%%|*}
+    LABEL=${BODY#*|}
+    gate_check_defaults
 
     TARGET=$(gate_find_app "$PAT")
     if [ -z "$TARGET" ]; then
@@ -362,6 +470,15 @@ for CAND in 'ngate|ngate|CryptoPro NGate' 'iva|iva|IVA Connect'; do
     case "$ANS" in
         n|N|н|Н) say '  пропущено по выбору'; continue ;;
     esac
+
+    if [ "$GROUP" = 'personal' ]; then
+        if [ -n "$G_GUARD_HOST" ]; then
+            gate_check_guard "$G_GUARD_METHOD" "$G_GUARD_HOST" "$G_GUARD_PORT" "$G_GUARD_URL"
+            say "  проверка: $G_GUARD_METHOD $G_GUARD_HOST:$G_GUARD_PORT — хост должен быть недоступен"
+        else
+            ask_guard "$LABEL"
+        fi
+    fi
 
     say '  Куда положить обёртку?'
     say '    1) Рабочий стол (по умолчанию)'

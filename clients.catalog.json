@@ -12,6 +12,8 @@
       "match": [ { "name": "Citrix.DesktopViewer.App" }, { "name": "Citrix.EngineUI.App" } ], "service": null },
     { "id": "happ", "label": "Happ", "category": "proxy", "defaultGroup": "personal", "confidence": "verified",
       "match": [ { "name": "Happ" }, { "name": "happd" }, { "name": "xray", "parentName": "Happ" } ], "service": "HappService" },
+    { "id": "incy", "label": "INCY", "category": "proxy", "defaultGroup": "personal", "confidence": "check",
+      "match": [ { "name": "incy" }, { "name": "incy-worker" } ], "service": null },
     { "id": "flclash", "label": "FlClash", "category": "proxy", "defaultGroup": "personal", "confidence": "verified",
       "match": [ { "name": "FlClashX" }, { "name": "FlClash" }, { "name": "FlClashCore" } ], "service": "FlClashHelperService" },
 
