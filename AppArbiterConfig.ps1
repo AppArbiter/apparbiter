@@ -28,7 +28,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppTitle = 'AppArbiter — редактор конфигурации'
-$AppVersion = '1.19.3'
+$AppVersion = '1.20.0'
 $MonitorTaskName = 'AppArbiterMonitor'
 
 # %ProgramData% есть только на Windows; вне Windows (проверки в ВМ) — папка скрипта.

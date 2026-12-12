@@ -19,7 +19,7 @@ $LATEST    = 'https://github.com/AppArbiter/apparbiter/releases/latest'
 $EMAIL     = 'apparbiterwg@gmail.com'
 
 Write-Host '--- ссылки и контакты в документации ---'
-foreach ($f in @('README.md', 'USER_INSTRUCTIONS.md', 'docs/QUICKSTART.md', 'macos/QUICKSTART.md', 'docs/TESTING-macOS.md', 'docs/AGENT-GUIDE.md')) {
+foreach ($f in @('README.md', 'USER_INSTRUCTIONS.md', 'docs/QUICKSTART.md', 'macos/QUICKSTART.md', 'macos/USER_INSTRUCTIONS.md', 'docs/TESTING-macOS.md', 'docs/AGENT-GUIDE.md')) {
     $t = Read-Text $f
     Check "${f}: ссылка на проект"      ($t.Contains($REPO_URL))
     Check "${f}: ссылка на последнюю"   ($t.Contains($LATEST))
@@ -143,6 +143,21 @@ foreach ($f in $scan) {
 }
 Check ('нет старых macos-версий в файлах' + $(if ($stale.Count -gt 0) { ': ' + (($stale | Select-Object -First 3) -join '; ') } else { '' })) ($stale.Count -eq 0)
 
+Write-Host '--- документация macOS: кратко и полно ---'
+$macQs = Read-Text 'macos/QUICKSTART.md'
+Check 'macOS QUICKSTART: не длиннее 60 строк' (@($macQs -split "`n").Count -le 60)
+Check 'macOS QUICKSTART: установка --app'      ($macQs.Contains('--app'))
+Check 'macOS QUICKSTART: ссылка на USER_INSTRUCTIONS' ($macQs.Contains('USER_INSTRUCTIONS.md'))
+$macUi = Read-Text 'macos/USER_INSTRUCTIONS.md'
+foreach ($need in @('Сторож рабочего VPN', 'launchers.conf', 'host_method', 'onFail', 'Диагностика', 'uninstall-AppArbiterGate.sh')) {
+    Check ("macOS USER_INSTRUCTIONS: " + $need) ($macUi.Contains($need))
+}
+
+Write-Host '--- всплывающее окно ярлыка ---'
+$launcherSrc = Read-Text 'Start-WorkApp.ps1'
+Check 'нет WScript.Popup (служебные числа)' (-not ($launcherSrc -match '\$ws\.Popup|New-Object -ComObject WScript\.Shell'))
+Check 'своё окно Show-Popup'                  ($launcherSrc -match 'function Show-Popup')
+
 Write-Host '--- машинный манифест ---'
 $manPath = Join-Path $repo 'docs/agent-manifest.json'
 Check 'манифест: файл есть' ($(Test-Path -LiteralPath $manPath))
@@ -175,6 +190,7 @@ Write-Host '--- поставка ---'
 $dist = Read-Text 'tools/build-dist.py'
 Check 'в архив входит AGENT-GUIDE'   ($dist.Contains('docs/AGENT-GUIDE.md'))
 Check 'в архив входит agent-manifest' ($dist.Contains('docs/agent-manifest.json'))
+Check 'в macOS-архив входит USER_INSTRUCTIONS' ($dist.Contains('macos/USER_INSTRUCTIONS.md'))
 Check 'в архив входит ARCHITECTURE' ($dist.Contains('docs/ARCHITECTURE.md'))
 
 Write-Host ''

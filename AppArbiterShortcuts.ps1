@@ -14,7 +14,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppName    = 'AppArbiter'
-$AppVersion = '1.19.3'
+$AppVersion = '1.20.0'
 $AppTitle   = "$AppName $AppVersion — конструктор ярлыков"
 $DataDir    = Join-Path $env:ProgramData 'AppArbiter'
 if (-not $ConfigPath) { $ConfigPath = Join-Path $DataDir 'launchers.json' }
@@ -387,6 +387,18 @@ function Show-EntryCard($Entry) {
         if ($found) { $cboCountry.Text = $found } else { $cboCountry.Text = $code }
     }
 
+    # Поля хоста/порта/URL зависят от способа: ping — только хост, tcp — хост и порт,
+    # http — только URL (хост и порт берутся из него, чтобы не дублировать ввод).
+    $syncCheckFields = {
+        $on = [bool]$cbHost.Checked
+        $m = $cboMethod.SelectedIndex
+        $tHost.Enabled = ($on -and ($m -ne 2))
+        $numPort.Enabled = ($on -and ($m -eq 0))
+        $tUrl.Enabled = ($on -and ($m -eq 2))
+    }
+    $cbHost.add_CheckedChanged({ & $syncCheckFields })
+    $cboMethod.add_SelectedIndexChanged({ & $syncCheckFields })
+
     if ($Entry) {
         $tLabel.Text = $Entry.label
         $tExe.Text = $Entry.exePath
@@ -418,6 +430,8 @@ function Show-EntryCard($Entry) {
         $cboFail.SelectedIndex = 0
         $cbDesktop.Checked = $true
     }
+
+    & $syncCheckFields
 
     $btnBrowse.add_Click({
         $ofd = New-Object System.Windows.Forms.OpenFileDialog
@@ -459,15 +473,36 @@ function Show-EntryCard($Entry) {
         $mode = 'allow'
         if ($rbDeny.Checked) { $mode = 'deny' }
 
+        $method = 'tcp'
+        if ($cboMethod.SelectedIndex -eq 1) { $method = 'ping' }
+        if ($cboMethod.SelectedIndex -eq 2) { $method = 'http' }
+
         $hName = ([string]$tHost.Text).Trim()
-        if ($cbHost.Checked -and -not $hName) {
+        $portNum = [int]$numPort.Value
+        if ($cbHost.Checked -and $method -eq 'http') {
+            $rawUrl = ([string]$tUrl.Text).Trim()
+            if (-not $rawUrl) {
+                $lblMsg.ForeColor = [System.Drawing.Color]::Firebrick
+                $lblMsg.Text = 'Для HTTP 200 укажите URL: хост и порт берутся из него.'
+                return
+            }
+            $parsed = $null
+            try { $parsed = [Uri]$rawUrl } catch { $parsed = $null }
+            if ($null -eq $parsed -or -not $parsed.IsAbsoluteUri -or -not $parsed.Host) {
+                $lblMsg.ForeColor = [System.Drawing.Color]::Firebrick
+                $lblMsg.Text = 'URL должен быть полным, например https://corp.local/health'
+                return
+            }
+            $hName = $parsed.Host
+            if ($parsed.Port -gt 0) { $portNum = $parsed.Port }
+            elseif ($parsed.Scheme -eq 'https') { $portNum = 443 }
+            else { $portNum = 80 }
+        }
+        if ($cbHost.Checked -and $method -ne 'http' -and -not $hName) {
             $lblMsg.ForeColor = [System.Drawing.Color]::Firebrick
             $lblMsg.Text = 'Укажите хост для проверки доступности.'
             return
         }
-        $method = 'tcp'
-        if ($cboMethod.SelectedIndex -eq 1) { $method = 'ping' }
-        if ($cboMethod.SelectedIndex -eq 2) { $method = 'http' }
         $expect = 'up'
         if ($rbDown.Checked) { $expect = 'down' }
 
@@ -481,7 +516,7 @@ function Show-EntryCard($Entry) {
             args      = ([string]$tArgs.Text).Trim()
             country   = @{ enabled = [bool]$cbCountry.Checked; mode = $mode; code = $code }
             host      = @{ enabled = [bool]$cbHost.Checked; method = $method; host = $hName
-                           port = [int]$numPort.Value; url = ([string]$tUrl.Text).Trim()
+                           port = $portNum; url = if ($method -eq 'http') { ([string]$tUrl.Text).Trim() } else { '' }
                            expect = $expect; timeoutSec = 3 }
             onFail    = $onFail
             locations = @($locs)

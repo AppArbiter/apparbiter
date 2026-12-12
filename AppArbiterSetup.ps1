@@ -36,7 +36,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.19.3'
+$AppVersion   = '1.20.0'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -170,11 +170,11 @@ function Select-ClientsGui($clients, [string]$title, [string[]]$preselect, [bool
     $form.FormBorderStyle = 'FixedDialog'
     $form.MaximizeBox = $false
     $form.MinimizeBox = $false
-    $form.ClientSize = New-Object System.Drawing.Size(470, 482)
+    $form.ClientSize = New-Object System.Drawing.Size(520, 566)
     $list = New-Object System.Windows.Forms.CheckedListBox
     $list.CheckOnClick = $true
     $list.Location = New-Object System.Drawing.Point(12, 12)
-    $list.Size = New-Object System.Drawing.Size(446, 286)
+    $list.Size = New-Object System.Drawing.Size(496, 300)
     foreach ($c in $clients) {
         $label = "{0}  ({1})" -f $c.label, $c.id
         # «не проверялся» понятнее, чем «уточнить»: поддержка есть, но на практике клиент не проверен
@@ -185,7 +185,7 @@ function Select-ClientsGui($clients, [string]$title, [string[]]$preselect, [bool
     # «Выбрать все»: включает все отметки, повторное нажатие снимает все.
     $all = New-Object System.Windows.Forms.CheckBox
     $all.Text = 'Выбрать все'
-    $all.Location = New-Object System.Drawing.Point(12, 302)
+    $all.Location = New-Object System.Drawing.Point(12, 318)
     $all.Size = New-Object System.Drawing.Size(200, 24)
     $script:AllSync = $false
     $all.add_CheckedChanged({
@@ -210,20 +210,20 @@ function Select-ClientsGui($clients, [string]$title, [string[]]$preselect, [bool
     $ok = New-Object System.Windows.Forms.Button
     $ok.Text = 'ОК'
     $ok.DialogResult = [System.Windows.Forms.DialogResult]::OK
-    $ok.Location = New-Object System.Drawing.Point(280, 440)
+    $ok.Location = New-Object System.Drawing.Point(330, 524)
     $cancel = New-Object System.Windows.Forms.Button
     $cancel.Text = 'Отмена'
     $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
-    $cancel.Location = New-Object System.Drawing.Point(360, 440)
+    $cancel.Location = New-Object System.Drawing.Point(410, 524)
     $hint = New-Object System.Windows.Forms.Label
     $hint.Text = 'Выберите программы'
-    $hint.Location = New-Object System.Drawing.Point(12, 330)
-    $hint.Size = New-Object System.Drawing.Size(446, 18)
+    $hint.Location = New-Object System.Drawing.Point(12, 346)
+    $hint.Size = New-Object System.Drawing.Size(496, 18)
     $tip = New-Object System.Windows.Forms.Label
     $tip.Text = 'Свою программу можно добавить после установки: меню трея → «Настройки» → «Редактор конфигурации…» → «Добавить программу».'
     $tip.ForeColor = [System.Drawing.Color]::DimGray
-    $tip.Location = New-Object System.Drawing.Point(12, 392)
-    $tip.Size = New-Object System.Drawing.Size(446, 38)
+    $tip.Location = New-Object System.Drawing.Point(12, 462)
+    $tip.Size = New-Object System.Drawing.Size(496, 46)
     $form.Controls.AddRange(@($list, $all, $hint, $tip, $ok, $cancel))
     if ($ShowNote) {
         $note = New-Object System.Windows.Forms.Label
@@ -231,8 +231,8 @@ function Select-ClientsGui($clients, [string]$title, [string[]]$preselect, [bool
                      'Отклик: apparbiterwg@gmail.com — сообщите о проверке, снимем пометку «не тестировался»' + "`r`n" +
                      'и по необходимости внесём правки.'
         $note.ForeColor = [System.Drawing.Color]::DimGray
-        $note.Location = New-Object System.Drawing.Point(12, 350)
-        $note.Size = New-Object System.Drawing.Size(446, 44)
+        $note.Location = New-Object System.Drawing.Point(12, 368)
+        $note.Size = New-Object System.Drawing.Size(496, 88)
         $form.Controls.Add($note)
     }
     $form.AcceptButton = $ok
@@ -318,15 +318,15 @@ function Resolve-InteractiveSelection($cat, [bool]$useGui, [string]$components) 
         $defWork = @($workClients | ForEach-Object { $_.id })
 
         $step++
-        Show-Title ("Шаг {0} из {1} — VPN-клиенты (личная группа)" -f $step, $total)
+        $titlePersonal = "Шаг {0} из {1} — VPN-клиенты (личная группа)" -f $step, $total
         Show-Info 'Какие VPN/прокси-клиенты мониторить? Общие ядра (xray/sing-box/mihomo) различаются по пути/родителю.'
-        $personal = Select-Clients $personalClients 'Личная группа — VPN-клиенты' $defPersonal $useGui
+        $personal = Select-Clients $personalClients $titlePersonal $defPersonal $useGui
 
         $step++
-        Show-Title ("Шаг {0} из {1} — рабочая группа (NGate, IVA, Onyx, Citrix)" -f $step, $total)
+        $titleWork = "Шаг {0} из {1} — рабочая группа (NGate, IVA, Onyx, Citrix)" -f $step, $total
         Show-Info 'По умолчанию выбраны все. Можно выбрать отдельные программы или ничего (свой конфиг загрузите позже).'
         # рабочая группа проверена целиком — пометку «не тестировался» здесь не показываем
-        $work = Select-Clients $workClients 'Рабочая группа' $defWork $useGui $false
+        $work = Select-Clients $workClients $titleWork $defWork $useGui $false
     }
 
     if ($wantLauncher) {
@@ -1120,11 +1120,62 @@ function Get-LauncherApp([string]$id) {
     return ($LauncherApps | Where-Object { $_.id -eq $id } | Select-Object -First 1)
 }
 function Find-LauncherExe($app) {
+    if ($app.ContainsKey('exePath') -and $app.exePath) {
+        if (Test-Path -LiteralPath $app.exePath) { return $app.exePath }
+        return $null
+    }
+    if (-not $app.dir) { return $null }
     if (-not (Test-Path $app.dir)) { return $null }
     $found = Get-ChildItem -Path $app.dir -Filter ($app.proc + '.exe') -Recurse -File -ErrorAction SilentlyContinue |
         Select-Object -First 1
     if ($null -eq $found) { return $null }
     return $found.FullName
+}
+
+# Индекс установленных exe: имя файла без расширения -> полный путь.
+# Нужен, чтобы предлагать ярлыки для всех клиентов каталога, а не только для трёх рабочих.
+function Get-ExeIndex {
+    $map = @{}
+    $roots = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, (Join-Path $env:LOCALAPPDATA 'Programs'), $env:LOCALAPPDATA)
+    foreach ($root in $roots) {
+        if (-not $root) { continue }
+        if (-not (Test-Path -LiteralPath $root)) { continue }
+        $files = Get-ChildItem -LiteralPath $root -Filter *.exe -Recurse -Depth 4 -File -ErrorAction SilentlyContinue
+        foreach ($f in $files) {
+            $key = $f.BaseName.ToLowerInvariant()
+            if (-not $map.ContainsKey($key)) { $map[$key] = $f.FullName }
+        }
+    }
+    return $map
+}
+
+# Клиенты каталога, у которых нашёлся exe. Порядок — как в каталоге.
+function Get-InstalledLauncherApps($catalog) {
+    $out = @()
+    if ($null -eq $catalog) { return $out }
+    $map = Get-ExeIndex
+    foreach ($c in @($catalog)) {
+        $names = @()
+        foreach ($m in @($c.match)) {
+            if ($null -eq $m) { continue }
+            if ($m.PSObject.Properties.Name -contains 'parentName' -and $m.parentName) { continue }
+            if ($m.name) { $names += ([string]$m.name).ToLowerInvariant() }
+        }
+        $hit = $null
+        foreach ($n in $names) {
+            if ($map.ContainsKey($n)) { $hit = $map[$n]; break }
+        }
+        if ($hit) { $out += @{ id = $c.id; label = $c.label; exePath = $hit } }
+    }
+    return $out
+}
+
+# Итоговый список для шага ярлыков: найденные в системе клиенты каталога;
+# если ничего не нашли — прежние три рабочих приложения по папкам.
+function Build-LauncherAppList($catalog) {
+    $found = @(Get-InstalledLauncherApps $catalog)
+    if ($found.Count -gt 0) { return $found }
+    return @($LauncherApps)
 }
 # Поиск exe личного VPN: папка установки у клиентов разная, ищем по имени файла.
 function Find-AnyExe([string[]]$patterns) {
@@ -1271,9 +1322,11 @@ function Select-LaunchersGui([string]$StepTitle) {
     $list.Location = New-Object System.Drawing.Point(12, 380)
     $list.Size = New-Object System.Drawing.Size(660, 76)
     foreach ($a in $LauncherApps) {
+        $path = ''
+        if ($a.ContainsKey('exePath')) { $path = $a.exePath } else { $path = $a.dir }
         $mark = ''
-        if (-not (Test-Path $a.dir)) { $mark = '   [папка не найдена]' }
-        [void]$list.Items.Add(('{0}  —  {1}{2}' -f $a.label, $a.dir, $mark))
+        if (-not (Test-Path -LiteralPath $path)) { $mark = '   [не найдено]' }
+        [void]$list.Items.Add(('{0}  —  {1}{2}' -f $a.label, $path, $mark))
     }
 
     $cbDesktop = New-Object System.Windows.Forms.CheckBox
@@ -1376,13 +1429,16 @@ function Select-LaunchersGui([string]$StepTitle) {
 
     $guardCtrls = @($cboPers, $cboM, $txtH, $numP)
     foreach ($gc in $guardCtrls) { $gc.Enabled = $false }
-    $cbGuard.add_Click({
-        $on = $cbGuard.Checked
+    $syncGuardFields = {
+        $on = [bool]$cbGuard.Checked
         $cboPers.Enabled = $on
         $cboM.Enabled = $on
         $txtH.Enabled = $on
-        $numP.Enabled = $on
-    })
+        # ping не использует порт; для http порт входит в URL по умолчанию
+        $numP.Enabled = ($on -and ($cboM.SelectedIndex -ne 1))
+    }
+    $cbGuard.add_Click({ & $syncGuardFields })
+    $cboM.add_SelectedIndexChanged({ & $syncGuardFields })
 
     $form.Controls.AddRange(@($title, $expl, $scheme, $warn, $lbl, $list, $cbDesktop, $cbMenu, $all3, $cbCtor, $lblCtor, $cbGuard, $lblPers, $cboPers, $lblM, $cboM, $lblH, $txtH, $lblP, $numP, $lblGuardHint, $ok, $skip))
     $form.AcceptButton = $ok
@@ -1423,9 +1479,11 @@ function Select-LaunchersConsole([string]$StepTitle) {
     Show-Info 'Программы (по умолчанию ничего не выбрано):'
     for ($i = 0; $i -lt $LauncherApps.Count; $i++) {
         $a = $LauncherApps[$i]
+        $path = ''
+        if ($a.ContainsKey('exePath')) { $path = $a.exePath } else { $path = $a.dir }
         $mark = ''
-        if (-not (Test-Path $a.dir)) { $mark = '  [папка не найдена]' }
-        Show-Info ("  {0}. {1}  —  {2}{3}" -f ($i + 1), $a.label, $a.dir, $mark)
+        if (-not (Test-Path -LiteralPath $path)) { $mark = '  [не найдено]' }
+        Show-Info ("  {0}. {1}  —  {2}{3}" -f ($i + 1), $a.label, $path, $mark)
     }
     $ans = Read-Host 'Номера через запятую (Enter — пропустить шаг)'
     if ($null -eq $ans) { $ans = '' }
@@ -1736,6 +1794,7 @@ function Invoke-Install {
     if ($wantGuard) { Assert-Admin 'Install' }
 
     $cat = Get-Catalog
+    $script:LauncherApps = Build-LauncherAppList $cat
     $selection = $null
     $launcherSel = $null
     if ($interactive) {
