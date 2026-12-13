@@ -1,5 +1,9 @@
 # AppArbiter
 
+Утилита для Windows и macOS: не даёт одновременно работать программам из рабочего
+контура и личного VPN. Watch — сторож процессов (Windows), Gate — ярлыки с проверкой
+страны выхода и доступности хоста (Windows и macOS).
+
 ## Скачать
 
 **[Последний опубликованный релиз →](https://github.com/AppArbiter/apparbiter/releases/latest)** — файл

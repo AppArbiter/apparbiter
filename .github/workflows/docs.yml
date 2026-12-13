@@ -37,5 +37,9 @@ jobs:
         run: python3 tools/release-check.py
         continue-on-error: true
 
+      - name: Метаданные репозитория (About)
+        run: python3 tools/repo-meta.py --check
+        continue-on-error: true
+
       - name: Синтаксис sh
         run: sh tools/check-sh.sh

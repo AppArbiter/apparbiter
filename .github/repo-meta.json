@@ -1,0 +1,18 @@
+{
+  "description": "Watch — сторож процессов для Windows, Gate — ярлыки с проверкой страны выхода и доступности хоста для Windows и macOS. Каталог из 40 VPN/прокси-клиентов, установщик с GUI, логи и статистика.",
+  "homepage": "https://github.com/AppArbiter/apparbiter/releases/latest",
+  "topics": [
+    "windows",
+    "macos",
+    "powershell",
+    "vpn",
+    "proxy",
+    "xray",
+    "wireguard",
+    "security",
+    "process-monitor",
+    "shortcuts",
+    "sysadmin",
+    "mit-license"
+  ]
+}

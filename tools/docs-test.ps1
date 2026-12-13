@@ -168,6 +168,20 @@ $launcherSrc = Read-Text 'Start-WorkApp.ps1'
 Check 'нет WScript.Popup (служебные числа)' (-not ($launcherSrc -match '\$ws\.Popup|New-Object -ComObject WScript\.Shell'))
 Check 'своё окно Show-Popup'                  ($launcherSrc -match 'function Show-Popup')
 
+Write-Host '--- заголовок и подзаголовок репозитория ---'
+$readmeHead = Read-Text 'README.md'
+Check 'README: подзаголовок под названием' ($readmeHead -match '(?m)^# AppArbiter\r?\n\r?\nУтилита для Windows и macOS')
+$metaPath = Join-Path $repo '.github/repo-meta.json'
+Check 'repo-meta.json существует' (Test-Path -LiteralPath $metaPath)
+if (Test-Path -LiteralPath $metaPath) {
+    $meta = Get-Content -LiteralPath $metaPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    Check 'repo-meta: описание 10..350 символов' (($meta.description.Length -ge 10) -and ($meta.description.Length -le 350))
+    Check 'repo-meta: сайт задан' ([bool]$meta.homepage)
+    Check 'repo-meta: темы не пусты' (@($meta.topics).Count -gt 0)
+}
+Check 'инструмент repo-meta' (Test-Path (Join-Path $repo 'tools/repo-meta.py'))
+Check 'CI: шаг метаданных' ((Read-Text '.github/workflows/docs.yml').Contains('repo-meta.py'))
+
 Write-Host '--- релизы ---'
 $readmeSrc = Read-Text 'README.md'
 Check 'README: «опубликованный релиз»' ($readmeSrc.Contains('Последний опубликованный релиз'))
