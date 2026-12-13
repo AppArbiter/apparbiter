@@ -1836,6 +1836,21 @@ function Install-Launchers($sel) {
         }
     }
     Show-Ok "Создано ярлыков: $n"
+    # лишние ярлыки там, где запись больше не разрешает место (например, после выбора личного VPN)
+    foreach ($e in $entries) {
+        $locsForEntry = @($locations)
+        if ($e.ContainsKey('locations') -and $e.locations) { $locsForEntry = @($e.locations) }
+        foreach ($loc in @('desktop', 'startmenu')) {
+            if ($locsForEntry -contains $loc) { continue }
+            $dir = Get-LauncherShortcutDir $loc
+            if (-not $dir) { continue }
+            $lnkPath = Join-Path $dir ($e.label + ' (проверка VPN).lnk')
+            if (Test-Path -LiteralPath $lnkPath) {
+                Remove-Item -LiteralPath $lnkPath -Force -ErrorAction SilentlyContinue
+                if (-not (Test-Path -LiteralPath $lnkPath)) { Show-Info ("Удалён лишний ярлык: {0}" -f $lnkPath) }
+            }
+        }
+    }
     if ($wantCtor) { Install-ShortcutBuilder $locsForCtor }
     Show-Warn $LauncherOldWarn
 }

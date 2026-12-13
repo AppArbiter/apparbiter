@@ -75,6 +75,7 @@ Ok 'нет проверки guard через PSObject' (-not $src.Contains('.PSO
 Ok 'ярлык сторожа: рабочий стол' ($src -match 'guard = \$true\r?\n\s+locations = @\(''desktop''\)')
 Ok 'дубликат клиента снимается' ($src.Contains('$entries = @($entries | Where-Object { $_.id -ne $ga.id })'))
 Ok 'создание по местам записи' ($src.Contains('$locsForEntry = @($locations)'))
+Ok 'лишний ярлык удаляется' ($src.Contains('Удалён лишний ярлык'))
 Ok 'слияние учитывает места записи' ($src.Contains("if (`$e.ContainsKey('locations') -and `$e.locations) { `$locs = @(`$e.locations) }"))
 
 Write-Host "итог: $script:pass ok, $script:fail FAIL"
