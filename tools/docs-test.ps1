@@ -19,7 +19,7 @@ $LATEST    = 'https://github.com/AppArbiter/apparbiter/releases/latest'
 $EMAIL     = 'apparbiterwg@gmail.com'
 
 Write-Host '--- ссылки и контакты в документации ---'
-foreach ($f in @('README.md', 'USER_INSTRUCTIONS.md', 'docs/QUICKSTART.md', 'macos/QUICKSTART.md', 'macos/USER_INSTRUCTIONS.md', 'docs/TESTING-macOS.md', 'docs/AGENT-GUIDE.md')) {
+foreach ($f in @('README.md', 'USER_INSTRUCTIONS.md', 'docs/QUICKSTART.md', 'macos/QUICKSTART.md', 'macos/USER_INSTRUCTIONS.md', 'macos/AGENT-GUIDE.md', 'docs/TESTING-macOS.md', 'docs/AGENT-GUIDE.md')) {
     $t = Read-Text $f
     Check "${f}: ссылка на проект"      ($t.Contains($REPO_URL))
     Check "${f}: ссылка на последнюю"   ($t.Contains($LATEST))
@@ -142,6 +142,18 @@ foreach ($f in $scan) {
     }
 }
 Check ('нет старых macos-версий в файлах' + $(if ($stale.Count -gt 0) { ': ' + (($stale | Select-Object -First 3) -join '; ') } else { '' })) ($stale.Count -eq 0)
+
+Write-Host '--- macOS: руководство для агента ---'
+$macAgent = Read-Text 'macos/AGENT-GUIDE.md'
+foreach ($need in @('set-AppArbiterGateCheck.sh', 'launchers.conf', '--guard-host', 'UNKNOWN:', 'uninstall-AppArbiterGate.sh', 'agent-manifest.json')) {
+    Check ("macOS AGENT-GUIDE: " + $need) ($macAgent.Contains($need))
+}
+Check 'macOS AGENT-GUIDE: не длиннее 150 строк' (@($macAgent -split "`n").Count -le 150)
+Check 'macOS USER_INSTRUCTIONS ссылается на агента' ((Read-Text 'macos/USER_INSTRUCTIONS.md').Contains('AGENT-GUIDE.md'))
+Check 'macOS QUICKSTART ссылается на агента' ((Read-Text 'macos/QUICKSTART.md').Contains('AGENT-GUIDE.md'))
+$distSrc = Read-Text 'tools/build-dist.py'
+Check 'в macOS-архив входит AGENT-GUIDE' ($distSrc.Contains('macos/AGENT-GUIDE.md'))
+Check 'в macOS-архив входит agent-manifest' ($distSrc.Contains('docs/agent-manifest.json", "agent-manifest.json'))
 
 Write-Host '--- подсказки шага личного VPN ---'
 $setupGuard = Read-Text 'AppArbiterSetup.ps1'

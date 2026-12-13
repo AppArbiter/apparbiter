@@ -52,6 +52,8 @@ MACOS_LAYOUT = [
     ("macos/set-AppArbiterGateCheck.sh", "set-AppArbiterGateCheck.sh"),
     ("macos/QUICKSTART.md", "QUICKSTART.md"),
     ("macos/USER_INSTRUCTIONS.md", "USER_INSTRUCTIONS.md"),
+    ("macos/AGENT-GUIDE.md", "AGENT-GUIDE.md"),
+    ("docs/agent-manifest.json", "agent-manifest.json"),
     ("docs/TESTING-macOS.md", "TESTING.md"),
     ("LICENSE", "LICENSE"),
 ]

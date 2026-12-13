@@ -3,6 +3,20 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.4] — 2026-12-13
+
+### Добавлено
+- **macOS-архив: руководство для агента.** `AGENT-GUIDE.md` (самодостаточное, только
+  про Gate: команды установки, `set-AppArbiterGateCheck.sh`, формат `launchers.conf`,
+  разбор лога, диагностика, запреты, метка `UNKNOWN`) и `agent-manifest.json`
+  с платформенными командами. В архиве теперь 10 файлов.
+- Ссылки на агентское руководство из `QUICKSTART.md` и `USER_INSTRUCTIONS.md` (macOS).
+
+### Проверки
+- `docs-test` — 137 проверок: разделы macOS-руководства, длина ≤ 150 строк, ссылки
+  из пользовательских документов, наличие обоих файлов в поставке.
+
+
 ## [1.20.3] — 2026-12-12
 
 ### Исправлено

@@ -49,4 +49,5 @@ sh uninstall-AppArbiterGate.sh
 
 - `USER_INSTRUCTIONS.md` — все параметры, форматы файлов, ограничения, диагностика.
 - `TESTING.md` — сценарии проверки на живом Mac.
+- `AGENT-GUIDE.md` — настройка агентом, без диалогов.
 - Windows-версия — отдельный архив `AppArbiter-<версия>-win.zip`.
