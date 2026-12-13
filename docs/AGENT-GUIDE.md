@@ -74,6 +74,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\AppArbiterSetup.ps1 -Actio
 -Launchers all|none|<id>,<id>           ярлыки рабочего ПО
 -LauncherLocations desktop,startmenu    куда положить ярлыки
 -PersonalGuard happ|incy|none           ярлык личного VPN со сторожем рабочего VPN
+                                        (создаётся один ярлык на рабочем столе)
 -GuardMethod tcp|ping|http              способ сторожевой проверки (по умолчанию tcp)
 -GuardHost <имя|IP>                     рабочий хост, доступный только из-под рабочего VPN
 -GuardPort 443                          порт для tcp и http
@@ -195,7 +196,7 @@ $lnk.Save()
 `monitor.log` — запуск, конфликты, службы:
 
 ```text
-2026-12-11 14:37:59.433  [arb]  AppArbiter 1.20.4 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
+2026-12-11 14:37:59.433  [arb]  AppArbiter 1.20.5 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
 2026-12-11 14:41:02.115  [arb]  conflict: personal 'xray' (PID 5312) killed, reason=work 'ngateclient'
 ```
 

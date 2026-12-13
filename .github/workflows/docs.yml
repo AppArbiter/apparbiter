@@ -30,6 +30,10 @@ jobs:
         shell: pwsh
         run: ./tools/check-ps.ps1
 
+      - name: Сторож ярлыков личного VPN
+        shell: pwsh
+        run: ./tools/launcher-guard-test.ps1
+
       - name: Смена версии (самотест)
         run: python3 tools/bump-version.py --self-test
 

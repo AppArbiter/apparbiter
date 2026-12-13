@@ -36,7 +36,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.4'
+$AppVersion   = '1.20.5'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -1108,7 +1108,11 @@ $LauncherExplanation = @(
     '  - split-routing на роутере (часть трафика идёт мимо туннеля).',
     '',
     'Если сервисы не ответили или вернули разные страны — спросит,',
-    'проверили ли вы вручную, что VPN на роутере выключен.'
+    'проверили ли вы вручную, что VPN на роутере выключен.',
+    '',
+    'Программы из списка получают эту проверку страны. Для правила',
+    '«не запускать, пока рабочий VPN включён» ниже есть отдельный блок:',
+    'он даёт один ярлык на рабочем столе и проверку хоста, а не страны.'
 )
 $LauncherScheme = @(
     'Ярлык -> 3 сервиса: страна выходного IP?',
@@ -1238,6 +1242,7 @@ function New-GuardCheck([string]$method, [string]$guardHost, [int]$port, [string
 
 function Resolve-PersonalGuardConsole {
     Show-Info 'Ярлык личного VPN — отдельный ярлык для Happ или INCY.'
+    Show-Info '  создаётся один ярлык на рабочем столе; проверка — доступность рабочего хоста.'
     Show-Info 'Он не запустит личный VPN, если рабочий VPN уже включён: Gate проверяет рабочий'
     Show-Info 'хост, который виден только из-под рабочего VPN, и требует, чтобы хост был НЕдоступен.'
     Show-Info '  Хост доступен  -> рабочий VPN включён, запуск блокируется с подсказкой.'
@@ -1699,20 +1704,36 @@ function Install-ShortcutBuilder($locations) {
     if ($n -gt 0) { Show-Ok "Ярлык «Конструктор ярлыков»: $n" }
 }
 
+function Get-GuardSelection($sel) {
+    # Возвращает настройки сторожа личного VPN или $null.
+    # Работает и с хеш-таблицей (GUI, консоль), и с PSCustomObject.
+    $g = Get-EntryValue $sel 'guard'
+    if (-not [bool](Get-EntryValue $g 'enabled')) { return $null }
+    $appId = [string](Get-EntryValue $g 'appId')
+    $hostName = [string](Get-EntryValue $g 'host')
+    if (-not $appId -or -not $hostName) { return $null }
+    $method = [string](Get-EntryValue $g 'method')
+    if (@('tcp', 'ping', 'http') -notcontains $method) { $method = 'tcp' }
+    $port = 0
+    [void][int]::TryParse([string](Get-EntryValue $g 'port'), [ref]$port)
+    if ($port -le 0 -or $port -gt 65535) { $port = 443 }
+    $url = [string](Get-EntryValue $g 'url')
+    return @{ appId = $appId; method = $method; host = $hostName; port = $port; url = $url }
+}
+
 function Install-Launchers($sel) {
     $ids = @()
-    if ($null -ne $sel -and $sel.apps) { $ids = @($sel.apps) }
-    $wantCtor = $false
-    if ($null -ne $sel -and $sel.PSObject.Properties.Name -contains 'ctor') { $wantCtor = [bool]$sel.ctor }
+    $idsRaw = Get-EntryValue $sel 'apps'
+    if ($idsRaw) { $ids = @($idsRaw) }
+    $wantCtor = [bool](Get-EntryValue $sel 'ctor')
     $locsForCtor = @()
-    if ($null -ne $sel -and $sel.PSObject.Properties.Name -contains 'locations') { $locsForCtor = @($sel.locations) }
-    $guardOn = $false
-    if ($null -ne $sel -and $sel.PSObject.Properties.Name -contains 'guard' -and $sel.guard) {
-        if ($sel.guard.PSObject.Properties.Name -contains 'enabled') { $guardOn = [bool]$sel.guard.enabled }
-    }
+    $locsRaw = Get-EntryValue $sel 'locations'
+    if ($locsRaw) { $locsForCtor = @($locsRaw) }
+    $guardSel = Get-GuardSelection $sel
+    $guardOn = ($null -ne $guardSel)
     if ($ids.Count -eq 0 -and -not $wantCtor -and -not $guardOn) { Show-Info 'Шаг 3: ярлыки-лаунчеры не создавались.'; return }
     $locations = @()
-    if ($sel.locations) { $locations = @($sel.locations) }
+    if ($locsRaw) { $locations = @($locsRaw) }
     if ($locations.Count -eq 0 -and $guardOn) { $locations = @('desktop') }
     if ($locations.Count -eq 0) {
         Show-Warn 'Шаг 3: программы выбраны, но места ярлыков не выбраны — ярлыки не созданы.'
@@ -1733,7 +1754,7 @@ function Install-Launchers($sel) {
     }
 
     if ($guardOn) {
-        $ga = Get-PersonalLauncherApp $sel.guard.appId
+        $ga = Get-PersonalLauncherApp $guardSel.appId
         if ($null -eq $ga) {
             Show-Warn ("Ярлык личного VPN: неизвестная программа '{0}'." -f $sel.guard.appId)
         } else {
@@ -1741,14 +1762,19 @@ function Install-Launchers($sel) {
             if ($null -eq $gexe) {
                 Show-Warn ("Ярлык личного VPN: не найден {0} — пропускаю." -f ($ga.patterns -join ', '))
             } else {
+                # одна программа — один ярлык: обычная запись того же клиента уступает сторожу
+                $entries = @($entries | Where-Object { $_.id -ne $ga.id })
                 $entries += @{
                     id = $ga.id; label = $ga.label; exePath = $gexe; guard = $true
-                    check = (New-GuardCheck ([string]$sel.guard.method) ([string]$sel.guard.host) ([int]$sel.guard.port) ([string]$sel.guard.url))
+                    locations = @('desktop')
+                    check = (New-GuardCheck ([string]$guardSel.method) ([string]$guardSel.host) ([int]$guardSel.port) ([string]$guardSel.url))
                 }
                 Show-Ok ("{0} (личный VPN): {1}" -f $ga.label, $gexe)
-                $guardText = "не запустится, если {0}:{1} доступен" -f $sel.guard.host, $sel.guard.port
-                if ("$($sel.guard.method)" -eq 'ping') { $guardText = "не запустится, если хост $($sel.guard.host) отвечает на ping" }
-                Show-Info ("  проверка: {0} — {1}" -f $sel.guard.method, $guardText)
+                $guardText = "не запустится, если {0}:{1} доступен" -f $guardSel.host, $guardSel.port
+                if ($guardSel.method -eq 'ping') { $guardText = "не запустится, если хост $($guardSel.host) отвечает на ping" }
+                if ($guardSel.method -eq 'http') { $guardText = "не запустится, если $($guardSel.url) отвечает кодом 200" }
+                Show-Info ("  проверка: {0} — {1}" -f $guardSel.method, $guardText)
+                Show-Info '  ярлык: рабочий стол (один)'
             }
         }
     }
@@ -1775,6 +1801,7 @@ function Install-Launchers($sel) {
                 if ($prev.PSObject.Properties.Name -contains 'args') { $argsText = [string]$prev.args }
                 if ($prev.PSObject.Properties.Name -contains 'locations' -and $prev.locations) { $locs = @($prev.locations) }
             }
+            if ($e.ContainsKey('locations') -and $e.locations) { $locs = @($e.locations) }
             if ($e.ContainsKey('guard') -and $e.guard) { $check = $e.check }
             if (-not $check) {
                 $check = [ordered]@{
@@ -1802,7 +1829,9 @@ function Install-Launchers($sel) {
     $scriptPath = Join-Path (Join-Path $DataDir 'launchers') $LauncherScript
     $n = 0
     foreach ($e in $entries) {
-        foreach ($loc in $locations) {
+        $locsForEntry = @($locations)
+        if ($e.ContainsKey('locations') -and $e.locations) { $locsForEntry = @($e.locations) }
+        foreach ($loc in $locsForEntry) {
             if (New-LauncherShortcut $e $loc $scriptPath) { $n++ }
         }
     }

@@ -191,6 +191,11 @@ if (Test-Path -LiteralPath $metaPath) {
     Check 'repo-meta: сайт задан' ([bool]$meta.homepage)
     Check 'repo-meta: темы не пусты' (@($meta.topics).Count -gt 0)
 }
+Check 'USER_INSTRUCTIONS: один ярлык личного VPN' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('один ярлык — на рабочем столе'))
+Check 'AGENT-GUIDE: один ярлык личного VPN' ((Read-Text 'docs/AGENT-GUIDE.md').Contains('один ярлык на рабочем столе'))
+Check 'харнесс сторожа ярлыков' (Test-Path (Join-Path $repo 'tools/launcher-guard-test.ps1'))
+Check 'CI: харнесс сторожа ярлыков' ((Read-Text '.github/workflows/docs.yml').Contains('launcher-guard-test.ps1'))
+
 Check 'инструмент repo-meta' (Test-Path (Join-Path $repo 'tools/repo-meta.py'))
 Check 'CI: шаг метаданных' ((Read-Text '.github/workflows/docs.yml').Contains('repo-meta.py'))
 
