@@ -4,7 +4,7 @@
 Ставится только Gate; сторож процессов (Watch) есть в Windows-версии.
 
 Проект: <https://github.com/AppArbiter/apparbiter>
-Последняя версия: <https://github.com/AppArbiter/apparbiter/releases/latest>
+Последний опубликованный релиз: <https://github.com/AppArbiter/apparbiter/releases/latest>
 Почта: <apparbiterwg@gmail.com>
 
 ## Установка

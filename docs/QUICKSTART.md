@@ -6,7 +6,7 @@ Windows 10/11 x64, PowerShell 5.1.
 
 ## 1. Скачать и распаковать
 
-1. Откройте **[последний релиз](https://github.com/AppArbiter/apparbiter/releases/latest)**
+1. Откройте **[последний опубликованный релиз](https://github.com/AppArbiter/apparbiter/releases/latest)**
    и скачайте `AppArbiter-<версия>-win.zip`. Именно его, а не «Source code» —
    в архиве релиза ровно то, что нужно для установки, без файлов разработки.
    Для macOS есть отдельный архив `AppArbiter-<версия>-macos.tar.gz` (только Gate,
@@ -81,7 +81,7 @@ Windows 10/11 x64, PowerShell 5.1.
 ## Ссылки и контакты
 
 - Страница проекта: <https://github.com/AppArbiter/apparbiter>
-- **Последняя версия:** <https://github.com/AppArbiter/apparbiter/releases/latest>
+- Последний опубликованный релиз: <https://github.com/AppArbiter/apparbiter/releases/latest>
 - Все версии: <https://github.com/AppArbiter/apparbiter/releases>
 - Почта: <apparbiterwg@gmail.com>
 

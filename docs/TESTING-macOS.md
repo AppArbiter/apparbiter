@@ -1,13 +1,13 @@
 # AppArbiter Gate на macOS — что проверить
 
 Страница проекта: <https://github.com/AppArbiter/apparbiter> · последняя версия:
-<https://github.com/AppArbiter/apparbiter/releases/latest> · почта:
+<https://github.com/AppArbiter/apparbiter/releases/latest> (последний опубликованный) · почта:
 <apparbiterwg@gmail.com>
 
 Спасибо, что согласился. Ниже короткая инструкция и список проверок: 25–35 минут.
 Права администратора не нужны, в систему ничего не ставится — создаются только
-ярлыки-обёртки, которые удаляются одной командой. Версия линии: **macos-1.11**
-(архив `AppArbiter-1.20.2-macos.tar.gz`).
+ярлыки-обёртки, которые удаляются одной командой. Версия линии: **macos-1.12**
+(архив `AppArbiter-1.20.3-macos.tar.gz`).
 
 ## Что это
 
@@ -32,7 +32,7 @@
 
 ```sh
 mkdir -p ~/AppArbiterGate
-tar -xzf ~/Downloads/AppArbiter-1.20.2-macos.tar.gz -C ~/AppArbiterGate
+tar -xzf ~/Downloads/AppArbiter-1.20.3-macos.tar.gz -C ~/AppArbiterGate
 cd ~/AppArbiterGate
 sh install-AppArbiterGate.sh --app /Applications/Notes.app
 ```

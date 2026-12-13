@@ -1,7 +1,7 @@
 # AppArbiter Gate для macOS — руководство
 
 Страница проекта: <https://github.com/AppArbiter/apparbiter>
-Последняя версия: <https://github.com/AppArbiter/apparbiter/releases/latest>
+Последний опубликованный релиз: <https://github.com/AppArbiter/apparbiter/releases/latest>
 Почта: <apparbiterwg@gmail.com>
 
 Короткая версия — `QUICKSTART.md`. Здесь полное описание: параметры, форматы

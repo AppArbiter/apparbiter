@@ -2,7 +2,7 @@
 
 ## Скачать
 
-**[Последняя версия →](https://github.com/AppArbiter/apparbiter/releases/latest)** — файл
+**[Последний опубликованный релиз →](https://github.com/AppArbiter/apparbiter/releases/latest)** — файл
 `AppArbiter-<версия>-win.zip` (Windows) или `AppArbiter-<версия>-macos.tar.gz` (macOS, только Gate) в разделе Assets. Это готовые к установке наборы:
 скрипты, каталог клиентов и документация, без файлов разработки.
 
@@ -10,12 +10,16 @@
 2. Распаковать в постоянную папку, например `C:\Tools\AppArbiter`.
 3. Двойной клик по **`INSTALL.cmd`** → «Да» в запросе Windows.
 
+Если на странице релиза версия старее, чем текущая (см. ниже), значит более новые сборки
+ещё не публиковались: актуальную версию показывает раздел «Текущая версия» и меню
+трея → «О программе».
+
 Подробности — [QUICKSTART.md](docs/QUICKSTART.md).
 
 **Ссылки и контакты**
 
 - Страница проекта: <https://github.com/AppArbiter/apparbiter>
-- Последняя версия: <https://github.com/AppArbiter/apparbiter/releases/latest>
+- Последний опубликованный релиз: <https://github.com/AppArbiter/apparbiter/releases/latest>
 - Все версии: <https://github.com/AppArbiter/apparbiter/releases>
 - Почта: <apparbiterwg@gmail.com>
 - Инструкция для агентов (настройка без GUI): [docs/AGENT-GUIDE.md](docs/AGENT-GUIDE.md)
@@ -74,7 +78,7 @@ AppArbiter закрывает этот случай двумя компонен�
 
 Подробные границы защиты — в [USER_INSTRUCTIONS.md](USER_INSTRUCTIONS.md).
 
-**Текущая версия:** 1.20.2 (Windows), macos-1.11 (macOS, только Gate)
+**Текущая версия:** 1.20.3 (Windows), macos-1.12 (macOS, только Gate)
 **Платформа:** Windows 10/11, PowerShell 5.1 (несовместимо с PS7 из-за `System.Management`); macOS 13+ — только Gate, `/bin/sh`
 **Состав Windows:** `AppArbiter.ps1`, `AppArbiterSetup.ps1`, `AppArbiterConfig.ps1`, `Start-WorkApp.ps1`, `Install-AppArbiter.ps1`, `TrayIcon.ps1`, `Install-Tray.ps1`, `clients.catalog.json`, `README.md`, `USER_INSTRUCTIONS.md`, `CHANGELOG.md`
 **Состав macOS:** `macos/AppArbiterGate.sh`, `macos/install-AppArbiterGate.sh`, `macos/uninstall-AppArbiterGate.sh`, `macos/QUICKSTART.md`

@@ -168,6 +168,13 @@ $launcherSrc = Read-Text 'Start-WorkApp.ps1'
 Check 'нет WScript.Popup (служебные числа)' (-not ($launcherSrc -match '\$ws\.Popup|New-Object -ComObject WScript\.Shell'))
 Check 'своё окно Show-Popup'                  ($launcherSrc -match 'function Show-Popup')
 
+Write-Host '--- релизы ---'
+$readmeSrc = Read-Text 'README.md'
+Check 'README: «опубликованный релиз»' ($readmeSrc.Contains('Последний опубликованный релиз'))
+Check 'README: пояснение про отставание' ($readmeSrc.Contains('ещё не публиковались'))
+Check 'инструмент release-check' (Test-Path (Join-Path $repo 'tools/release-check.py'))
+Check 'CI: шаг сверки релиза' ((Read-Text '.github/workflows/docs.yml').Contains('release-check.py'))
+
 Write-Host '--- машинный манифест ---'
 $manPath = Join-Path $repo 'docs/agent-manifest.json'
 Check 'манифест: файл есть' ($(Test-Path -LiteralPath $manPath))

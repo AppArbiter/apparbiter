@@ -33,5 +33,9 @@ jobs:
       - name: Смена версии (самотест)
         run: python3 tools/bump-version.py --self-test
 
+      - name: Сверка с опубликованным релизом
+        run: python3 tools/release-check.py
+        continue-on-error: true
+
       - name: Синтаксис sh
         run: sh tools/check-sh.sh

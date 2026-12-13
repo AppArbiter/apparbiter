@@ -7,7 +7,8 @@
 Машинный манифест с теми же данными: `docs/agent-manifest.json`.
 
 - Проект: <https://github.com/AppArbiter/apparbiter>
-- Последняя версия: <https://github.com/AppArbiter/apparbiter/releases/latest>
+- Последний опубликованный релиз: <https://github.com/AppArbiter/apparbiter/releases/latest>
+- Версия в коде: `$AppVersion` в `AppArbiter.ps1`, macOS — `G_VERSION`; сверка: `python3 tools/release-check.py`
 - Почта: <apparbiterwg@gmail.com>
 
 ## 1. Что делает программа
@@ -194,7 +195,7 @@ $lnk.Save()
 `monitor.log` — запуск, конфликты, службы:
 
 ```text
-2026-12-11 14:37:59.433  [arb]  AppArbiter 1.20.2 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
+2026-12-11 14:37:59.433  [arb]  AppArbiter 1.20.3 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
 2026-12-11 14:41:02.115  [arb]  conflict: personal 'xray' (PID 5312) killed, reason=work 'ngateclient'
 ```
 
