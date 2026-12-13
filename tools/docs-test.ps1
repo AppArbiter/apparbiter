@@ -193,6 +193,12 @@ if (Test-Path -LiteralPath $metaPath) {
 }
 Check 'USER_INSTRUCTIONS: один ярлык личного VPN' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('один ярлык — на рабочем столе'))
 Check 'AGENT-GUIDE: один ярлык личного VPN' ((Read-Text 'docs/AGENT-GUIDE.md').Contains('один ярлык на рабочем столе'))
+Check 'USER_INSTRUCTIONS: пауза между окнами объяснена' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('установка не зависла'))
+Check 'AGENT-GUIDE: служебные строки поиска' ((Read-Text 'docs/AGENT-GUIDE.md').Contains('Ищу установленные программы'))
+Check 'харнесс индекса программ' (Test-Path (Join-Path $repo 'tools/exe-index-test.ps1'))
+Check 'CI: харнесс индекса программ' ((Read-Text '.github/workflows/docs.yml').Contains('exe-index-test.ps1'))
+Check 'харнесс хода установки' (Test-Path (Join-Path $repo 'tools/install-flow-test.ps1'))
+Check 'CI: харнесс хода установки' ((Read-Text '.github/workflows/docs.yml').Contains('install-flow-test.ps1'))
 Check 'харнесс сторожа ярлыков' (Test-Path (Join-Path $repo 'tools/launcher-guard-test.ps1'))
 Check 'CI: харнесс сторожа ярлыков' ((Read-Text '.github/workflows/docs.yml').Contains('launcher-guard-test.ps1'))
 

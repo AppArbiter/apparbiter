@@ -36,7 +36,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.5'
+$AppVersion   = '1.20.6'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -113,6 +113,45 @@ function Show-Ok([string]$t)   { Write-Host ("  [ok] {0}" -f $t) -ForegroundColo
 function Show-Warn([string]$t) { Write-Host ("  [!] {0}" -f $t) -ForegroundColor Yellow }
 function Show-Err([string]$t)  { Write-Host ("  [x] {0}" -f $t) -ForegroundColor Red }
 function Show-Info([string]$t) { Write-Host ("  {0}" -f $t) }
+
+# ---------- долгие операции ----------
+# Пауза без пояснений выглядит как зависание. Каждая долгая операция начинается
+# строкой в консоли; при установке с окнами дополнительно показывается карточка,
+# потому что окно предыдущего шага к этому моменту уже закрыто.
+function Start-StepNotice([string]$text, [bool]$useGui) {
+    Show-Info ($text + '…')
+    if (-not $useGui) { return $null }
+    $form = $null
+    try {
+        Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
+        Add-Type -AssemblyName System.Drawing -ErrorAction Stop
+        $form = New-Object System.Windows.Forms.Form
+        $form.Text = 'AppArbiter — установка'
+        $form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedDialog
+        $form.MaximizeBox = $false
+        $form.MinimizeBox = $false
+        $form.ShowInTaskbar = $true
+        $form.TopMost = $true
+        $form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
+        $form.ClientSize = New-Object System.Drawing.Size(460, 88)
+        $lbl = New-Object System.Windows.Forms.Label
+        $lbl.Text = $text + '…'
+        $lbl.AutoSize = $false
+        $lbl.Location = New-Object System.Drawing.Point(18, 18)
+        $lbl.Size = New-Object System.Drawing.Size(424, 52)
+        $lbl.Font = New-Object System.Drawing.Font('Segoe UI', 10)
+        $form.Controls.Add($lbl)
+        $form.Show()
+        [System.Windows.Forms.Application]::DoEvents()
+    } catch {
+        $form = $null
+    }
+    return $form
+}
+function Stop-StepNotice($form, [string]$doneText) {
+    if ($form) { try { $form.Close(); $form.Dispose() } catch { $form = $null } }
+    if ($doneText) { Show-Info $doneText }
+}
 
 # ---------- проверки ----------
 function Test-Admin {
@@ -333,6 +372,7 @@ function Resolve-InteractiveSelection($cat, [bool]$useGui, [string]$components) 
 
     if ($wantLauncher) {
         $step++
+        Ensure-LauncherLists $cat $useGui
         $launchers = Resolve-LauncherSelection $useGui $step $total
     }
 
@@ -1140,19 +1180,59 @@ function Find-LauncherExe($app) {
 
 # Индекс установленных exe: имя файла без расширения -> полный путь.
 # Нужен, чтобы предлагать ярлыки для всех клиентов каталога, а не только для трёх рабочих.
+# Обход дисков долгий, поэтому строится один раз за запуск и переиспользуется.
+# Перебор идёт средствами .NET: без объекта PowerShell на каждый файл и без захода
+# в junction и символьные ссылки, по которым Get-ChildItem уходит по кругу.
 function Get-ExeIndex {
+    if ($script:ExeIndexReady) { return $script:ExeIndexCache }
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $map = @{}
+    $unreadable = 0   # папки, к которым нет доступа: не мешают поиску, но учитываются
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
     $roots = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, (Join-Path $env:LOCALAPPDATA 'Programs'), $env:LOCALAPPDATA)
     foreach ($root in $roots) {
         if (-not $root) { continue }
-        if (-not (Test-Path -LiteralPath $root)) { continue }
-        $files = Get-ChildItem -LiteralPath $root -Filter *.exe -Recurse -Depth 4 -File -ErrorAction SilentlyContinue
-        foreach ($f in $files) {
-            $key = $f.BaseName.ToLowerInvariant()
-            if (-not $map.ContainsKey($key)) { $map[$key] = $f.FullName }
+        if (-not [System.IO.Directory]::Exists($root)) { continue }
+        $queue = New-Object System.Collections.Queue
+        $queue.Enqueue(@($root, 0))
+        while ($queue.Count -gt 0) {
+            $node = $queue.Dequeue()
+            $dir = [string]$node[0]
+            $depth = [int]$node[1]
+            # LocalAppData\Programs лежит внутри LocalAppData: каждую папку посещаем один раз
+            if (-not $seen.Add($dir.TrimEnd('\'))) { continue }
+            $di = New-Object System.IO.DirectoryInfo $dir
+            try {
+                foreach ($f in $di.EnumerateFiles('*.exe')) {
+                    # маска *.exe в Windows попадает и в имена вида name.exe1 — их отбрасываем
+                    if (-not $f.Name.EndsWith('.exe', [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+                    $key = $f.Name.Substring(0, $f.Name.Length - 4).ToLowerInvariant()
+                    if (-not $map.ContainsKey($key)) { $map[$key] = $f.FullName }
+                }
+            } catch { $unreadable++ }
+            if ($depth -lt 4) {
+                try {
+                    foreach ($d in $di.EnumerateDirectories()) {
+                        # символьные ссылки и junction не проходим: они ведут по кругу и наружу корня
+                        if (([int]$d.Attributes -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+                        $queue.Enqueue(@($d.FullName, ($depth + 1)))
+                    }
+                } catch { $unreadable++ }
+            }
         }
     }
+    $sw.Stop()
+    $script:ExeIndexSecs = [math]::Round($sw.Elapsed.TotalSeconds, 1)
+    $script:ExeIndexUnreadable = $unreadable
+    $script:ExeIndexBuilds = ([int]$script:ExeIndexBuilds) + 1
+    $script:ExeIndexCache = $map
+    $script:ExeIndexReady = $true
     return $map
+}
+function Reset-ExeIndex {
+    $script:ExeIndexCache = $null
+    $script:ExeIndexReady = $false
+    $script:ExeIndexUnreadable = 0
 }
 
 # Клиенты каталога, у которых нашёлся exe. Порядок — как в каталоге.
@@ -1184,7 +1264,15 @@ function Build-LauncherAppList($catalog) {
     return @($LauncherApps)
 }
 # Поиск exe личного VPN: папка установки у клиентов разная, ищем по имени файла.
+# Обычное имя берётся из индекса мгновенно; обход дисков остался только для масок.
 function Find-AnyExe([string[]]$patterns) {
+    $map = Get-ExeIndex
+    foreach ($pat in $patterns) {
+        if (-not $pat) { continue }
+        if ($pat.IndexOfAny([char[]]'*?') -ge 0) { continue }
+        $key = ([System.IO.Path]::GetFileNameWithoutExtension($pat)).ToLowerInvariant()
+        if ($map.ContainsKey($key) -and (Test-Path -LiteralPath $map[$key])) { return $map[$key] }
+    }
     $roots = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, (Join-Path $env:LOCALAPPDATA 'Programs'), $env:LOCALAPPDATA)
     foreach ($root in $roots) {
         if (-not $root) { continue }
@@ -1227,6 +1315,20 @@ function Build-PersonalLauncherList($catalog) {
     }
     if ($out.Count -eq 0) { return @($PersonalLauncherFallback) }
     return $out
+}
+
+# Списки программ для шага ярлыков. Строятся один раз и только когда ярлыки нужны:
+# для состава «только Watch» обход дисков не требуется. Карточка закрывает паузу поиска.
+function Ensure-LauncherLists($catalog, [bool]$useGui) {
+    if ($script:LauncherListsReady) { return }
+    $notice = Start-StepNotice 'Ищу установленные программы (Program Files, LocalAppData)' $useGui
+    $script:LauncherApps = Build-LauncherAppList $catalog
+    $script:PersonalLauncherApps = Build-PersonalLauncherList $catalog
+    $script:LauncherListsReady = $true
+    $done = "Программы каталога найдены: {0}, из них личных: {1} ({2} с)" -f @($script:LauncherApps).Count, @($script:PersonalLauncherApps).Count, $script:ExeIndexSecs
+    if ($null -eq $script:ExeIndexSecs) { $done = "Программы каталога найдены: {0}, из них личных: {1}" -f @($script:LauncherApps).Count, @($script:PersonalLauncherApps).Count }
+    if ([int]$script:ExeIndexUnreadable -gt 0) { $done += ", папок без доступа: $($script:ExeIndexUnreadable)" }
+    Stop-StepNotice $notice $done
 }
 
 # Проверка-сторож: рабочий хост должен быть НЕдоступен (значит рабочий VPN выключен).
@@ -1918,8 +2020,7 @@ function Invoke-Install {
     if ($wantGuard) { Assert-Admin 'Install' }
 
     $cat = Get-Catalog
-    $script:LauncherApps = Build-LauncherAppList $cat
-    $script:PersonalLauncherApps = Build-PersonalLauncherList $cat
+    # Списки для шага ярлыков строит Ensure-LauncherLists — при первом обращении.
     $selection = $null
     $launcherSel = $null
     if ($interactive) {
@@ -1933,6 +2034,7 @@ function Invoke-Install {
             Show-Info ("Набор клиентов: {0}" -f ($selection.active -join ', '))
         }
         if ($wantLauncher) {
+            Ensure-LauncherLists $cat $false
             $launcherSel = Resolve-LauncherParam $Launchers $LauncherLocations
             $launcherSel.guard = @{ enabled = $false }
             $pg = ([string]$PersonalGuard).Trim().ToLowerInvariant()
@@ -1994,6 +2096,7 @@ function Invoke-Install {
         if ($Clients -eq 'all' -or (@($selection.active).Count -gt 15)) {
             Show-Warn 'Выбрано много клиентов: общие ядра (xray/sing-box/mihomo) могут совпадать по имени. Неопознанные процессы сначала убиваются, затем трей запросит решение.'
         }
+        $notice = Start-StepNotice 'Останавливаю монитор, настраиваю права и копирую файлы' $interactive
         Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
         Stop-MonitorProcesses
         Start-Sleep -Milliseconds 500
@@ -2005,8 +2108,11 @@ function Invoke-Install {
         Set-DataFilesAcl
         Register-MonitorTask
         New-TrayShortcut
+        Stop-StepNotice $notice 'Файлы скопированы, права настроены, задача монитора зарегистрирована'
+        $notice = Start-StepNotice 'Запускаю монитор и жду до 3 секунд' $interactive
         Start-ScheduledTask -TaskName $TaskName
         Start-Sleep -Seconds 3
+        Stop-StepNotice $notice $null
         $state = (Get-ScheduledTask -TaskName $TaskName).State
         Show-Info "Состояние задачи: $state"
         if ($state -ne 'Running') {
@@ -2023,8 +2129,10 @@ function Invoke-Install {
     if ($wantLauncher) {
         # Без сторожа админ не нужен: пишем в ProgramData и создаём ярлыки от пользователя.
         try {
+            $notice = Start-StepNotice 'Настраиваю папку данных и создаю ярлыки' $interactive
             Set-DataAcl
             Copy-LauncherRuntime
+            Stop-StepNotice $notice $null
             Install-Launchers $launcherSel
         } catch {
             $hint = ''

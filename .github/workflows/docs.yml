@@ -34,6 +34,14 @@ jobs:
         shell: pwsh
         run: ./tools/launcher-guard-test.ps1
 
+      - name: Поиск установленных программ
+        shell: pwsh
+        run: ./tools/exe-index-test.ps1
+
+      - name: Порядок сообщений установки
+        shell: pwsh
+        run: ./tools/install-flow-test.ps1
+
       - name: Смена версии (самотест)
         run: python3 tools/bump-version.py --self-test
 

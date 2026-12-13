@@ -1,0 +1,150 @@
+# install-flow-test.ps1 — какие сообщения печатает установка и в каком порядке.
+# Windows-команды (задачи, права, копирование) заменены заглушками: проверяется
+# только последовательность шагов и то, где выполняется поиск программ.
+
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path -Parent $PSScriptRoot
+$src = [System.IO.File]::ReadAllText((Join-Path $repo 'AppArbiterSetup.ps1'))
+
+function Get-FunctionText([string]$name) {
+    $ast = [System.Management.Automation.Language.Parser]::ParseInput($src, [ref]$null, [ref]$null)
+    $fn = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true) | Select-Object -First 1
+    if (-not $fn) { throw "функция $name не найдена" }
+    return $fn.Extent.Text
+}
+
+# реальные функции: ход установки, поиск программ и сообщения о долгих операциях
+foreach ($name in @('Invoke-Install', 'Resolve-ComponentsParam', 'Get-ComponentsLabel', 'Get-ClientGroup', 'Resolve-InteractiveSelection',
+                    'Ensure-LauncherLists', 'Start-StepNotice', 'Stop-StepNotice', 'Get-ExeIndex', 'Reset-ExeIndex',
+                    'Find-AnyExe', 'Get-InstalledLauncherApps', 'Build-LauncherAppList', 'Build-PersonalLauncherList')) {
+    . ([scriptblock]::Create((Get-FunctionText $name)))
+}
+
+# вывод пишется в список: проверяем порядок, а не консоль
+$script:log = New-Object System.Collections.ArrayList
+function Show-Title([string]$t)  { [void]$script:log.Add("=== $t ===") }
+function Show-Info([string]$t)   { [void]$script:log.Add($t) }
+function Show-Ok([string]$t)     { [void]$script:log.Add("[ok] $t") }
+function Show-Warn([string]$t)   { [void]$script:log.Add("[!] $t") }
+function Show-Err([string]$t)    { [void]$script:log.Add("[x] $t") }
+
+# параметры установщика
+$TrayOnly = $false; $Silent = $false; $Clients = ''; $Launchers = ''; $LauncherLocations = ''
+$Components = ''; $TaskName = 'AppArbiterMonitor'; $InstallDir = $repo
+$script:DataDir = Join-Path ([System.IO.Path]::GetTempPath()) 'apparbiter-flow'
+$ComponentChoices = @(
+    @{ key = 'all'; label = 'Watch + Gate' }, @{ key = 'guard'; label = 'Watch' }, @{ key = 'launcher'; label = 'Gate' }
+)
+$DefaultActive = @('happ', 'ngate')
+
+# заглушки вместо окон, служб, прав и копирования
+$script:Pick = 'all'
+$script:AdminAsked = 0
+$script:LauncherStepRan = 0
+$script:LauncherListsReady = $false
+$script:LauncherApps = @()
+$script:PersonalLauncherApps = @()
+$script:PersonalLauncherFallback = @(@{ id = 'happ'; label = 'Happ'; patterns = @('Happ.exe') })
+function Show-Intro([bool]$useGui) { return $true }
+function Select-Components([bool]$useGui) { return $script:Pick }
+function Assert-Admin([string]$act) { $script:AdminAsked++ }
+function Get-Catalog { return @([pscustomobject]@{ id = 'happ'; label = 'Happ'; defaultGroup = 'personal'; match = @([pscustomobject]@{ name = 'happ' }) }) }
+function Select-Clients($clients, [string]$title, $preselect, [bool]$useGui, [bool]$ShowNote = $true) { return @('happ') }
+function Resolve-LauncherSelection([bool]$useGui, [int]$step, [int]$total) {
+    $script:LauncherStepRan++
+    return @{ apps = @(); locations = @('desktop'); ctor = $false; guard = @{ enabled = $false } }
+}
+function Get-ClientServices($cat, $active) { return ,@() }
+function Stop-ScheduledTask { param($TaskName, $ErrorAction) }
+function Stop-MonitorProcesses { }
+function Set-DataAcl { }
+function Copy-RuntimeFiles { }
+function Get-ExistingConfig { return $null }
+function Build-Config($selection, $existing) { return @{} }
+function Save-Config($cfg) { }
+function Set-DataFilesAcl { }
+function Register-MonitorTask { }
+function New-TrayShortcut { }
+function Start-ScheduledTask { param($TaskName) }
+function Start-TrayNow { }
+function Get-ScheduledTask { param($TaskName) return [pscustomobject]@{ State = 'Running' } }
+function Copy-LauncherRuntime { }
+function Install-Launchers($sel) { }
+function Start-Sleep { param($Milliseconds, $Seconds) }
+
+# индекс exe строится по пустому каталогу: сам обход здесь не проверяется (см. exe-index-test.ps1)
+$emptyRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('apparbiter-flow-root-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $emptyRoot -Force | Out-Null
+$env:ProgramFiles = $emptyRoot
+[System.Environment]::SetEnvironmentVariable('ProgramFiles(x86)', $emptyRoot, [System.EnvironmentVariableTarget]::Process)
+$env:LOCALAPPDATA = $emptyRoot
+
+$script:pass = 0; $script:fail = 0
+function Ok([string]$name, [bool]$cond) {
+    if ($cond) { $script:pass++; Write-Host "  ok   $name" } else { $script:fail++; Write-Host "  FAIL $name" }
+}
+function Index-Of([string]$prefix) {
+    for ($i = 0; $i -lt $script:log.Count; $i++) { if ($script:log[$i].StartsWith($prefix)) { return $i } }
+    return -1
+}
+function Count-Of([string]$prefix) { return @($script:log | Where-Object { $_.StartsWith($prefix) }).Count }
+function Run-Install([string]$pick) {
+    $script:Pick = $pick
+    $script:log.Clear()
+    $script:AdminAsked = 0
+    $script:LauncherStepRan = 0
+    $script:LauncherListsReady = $false
+    Reset-ExeIndex
+    Invoke-Install
+}
+
+try {
+    Write-Host '--- Watch + Gate ---'
+    Run-Install 'all'
+    Ok 'запрошены права администратора' ($script:AdminAsked -eq 1)
+    Ok 'состав напечатан' ((Count-Of 'Состав установки: Watch + Gate') -eq 1)
+    Ok 'окно ярлыков вызвано' ($script:LauncherStepRan -eq 1)
+    Ok 'поиск программ выполнен один раз' ((Count-Of 'Ищу установленные программы') -eq 1)
+    Ok 'итог поиска напечатан' ((Count-Of 'Программы каталога найдены') -eq 1)
+    Ok 'поиск — до копирования файлов' ((Index-Of 'Ищу установленные программы') -lt (Index-Of 'Останавливаю монитор'))
+    Ok 'сообщение перед правами и копированием' ((Count-Of 'Останавливаю монитор') -eq 1)
+    Ok 'итог копирования напечатан' ((Count-Of 'Файлы скопированы') -eq 1)
+    Ok 'сообщение перед ожиданием монитора' ((Count-Of 'Запускаю монитор и жду до 3 секунд') -eq 1)
+    Ok 'ожидание — после копирования' ((Index-Of 'Запускаю монитор и жду') -gt (Index-Of 'Файлы скопированы'))
+    Ok 'монитор активен' ((Count-Of '[ok] AppArbiter активен.') -eq 1)
+    Ok 'установка завершена' ((Count-Of '[ok] Установка завершена.') -eq 1)
+
+    Write-Host '--- только Watch ---'
+    Run-Install 'guard'
+    Ok 'состав напечатан' ((Count-Of 'Состав установки: Watch') -eq 1)
+    Ok 'поиск программ не выполняется' ((Count-Of 'Ищу установленные программы') -eq 0)
+    Ok 'окно ярлыков не вызывается' ($script:LauncherStepRan -eq 0)
+    Ok 'копирование и запуск монитора на месте' (((Count-Of 'Останавливаю монитор') -eq 1) -and ((Count-Of 'Запускаю монитор и жду') -eq 1))
+
+    Write-Host '--- только Gate ---'
+    Run-Install 'launcher'
+    Ok 'права администратора не запрашиваются' ($script:AdminAsked -eq 0)
+    Ok 'поиск программ выполняется перед окном ярлыков' ((Count-Of 'Ищу установленные программы') -eq 1)
+    Ok 'сообщение перед ярлыками' ((Count-Of 'Настраиваю папку данных и создаю ярлыки') -eq 1)
+    Ok 'часть монитора пропущена' ((Count-Of 'Останавливаю монитор') -eq 0)
+    Ok 'установка завершена' ((Count-Of '[ok] Установка завершена.') -eq 1)
+
+    Write-Host '--- параметры без диалогов ---'
+    $script:Pick = 'all'
+    $Silent = $true; $Clients = 'default'
+    $script:log.Clear(); $script:LauncherListsReady = $false
+    Reset-ExeIndex
+    function Resolve-ClientParam([string]$spec, $cat) { return @{ active = @('happ') } }
+    function Resolve-LauncherParam([string]$spec, [string]$locSpec) { return @{ apps = @(); locations = @('desktop'); ctor = $false } }
+    Invoke-Install
+    Ok 'тихая установка: состав «только Watch» по умолчанию' ((Count-Of 'Состав установки: Watch') -eq 1)
+    Ok 'тихая установка: поиск не выполняется' ((Count-Of 'Ищу установленные программы') -eq 0)
+    Ok 'тихая установка завершена' ((Count-Of '[ok] Установка завершена.') -eq 1)
+} finally {
+    $Silent = $false; $Clients = ''
+    Remove-Item -LiteralPath $emptyRoot -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $script:DataDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+Write-Host "итог: $script:pass ok, $script:fail FAIL"
+if ($script:fail -gt 0) { exit 1 }
