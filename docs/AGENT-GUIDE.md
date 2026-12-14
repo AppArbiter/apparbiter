@@ -199,8 +199,8 @@ $lnk.Save()
 `monitor.log` — запуск, конфликты, службы:
 
 ```text
-2026-12-11 14:37:59.433  [arb]  AppArbiter 1.20.25 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
-2026-12-11 14:41:02.115  [arb]  conflict: personal 'xray' (PID 5312) killed, reason=work 'ngateclient'
+2026-12-11 14:37:59.433  [arb]  AppArbiter 1.20.26 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
+2026-12-11 14:41:02.115  [arb]  conflict: victim='xray' (pid=5312) [newcomer]
 ```
 
 `launcher.log` — одно решение Gate на строку:
@@ -217,6 +217,32 @@ $lnk.Save()
 1. Выключите рабочий VPN. Запустите ярлык. Ожидайте `host=…:down action=launch`.
 2. Включите рабочий VPN. Запустите ярлык. Ожидайте окно с подсказкой и
    `host=…:up action=cancel`.
+
+### Общие ядра и неопознанные процессы
+
+Ядра `xray`, `sing-box`, `mihomo`, `openvpn`, `v2ray` встречаются у нескольких клиентов —
+монитор различает их по уточнениям матчера (`parentName`, `pathContains`,
+`cmdlineContains`), а не только по имени.
+
+- `xray` с родителем `Happ` (или `v2rayN`) — процесс этого клиента: обычный конфликт,
+  окно без вопроса (`conflict: victim='xray' (pid=…) [newcomer]`).
+- Процесс с именем ядра активного личного клиента, но без подходящего матчера и без
+  правила в `learnedRules`, — `ambiguous`:
+  - рабочая группа работает, процесс стартует → kill-first (`taskkill /F /T`, лог
+    `conflict: victim='xray' (pid=…) [ambiguous, kill-first]`), пишется
+    `pending-decision.json`, трей спрашивает «мониторить клиента / не реагировать»;
+  - неопознанный процесс уже работает, стартует рабочая программа → закрывается она
+    как новичок (`[newcomer]`, окно «Закрыто: …`) **без вопроса**: `ambiguous` (как и
+    любой не-`ignore`) считается «личная группа работает»;
+  - рабочая группа не запущена → старт ничего не делает, только `start: xray (pid=…)`.
+- Ответ трея — в `config.json.learnedRules` и `learned-rules.txt` (`name` + `pathContains`
+  = папка exe; `ignore` — не трогать, `monitor` — считать личным). Монитор читает файл
+  при старте: правило действует после перезапуска монитора.
+- «Статус приложений» (трей) — `Get-Process` по именам процессов активных клиентов, без
+  атрибуции: чужой `xray` там виден, уточнения и `learnedRules` не учитываются.
+- Записи каталога «Xray-core CLI» и «sing-box CLI» — голые матчеры по имени, в
+  `activeClients` по умолчанию не входят; добавили в наблюдаемые — любой процесс с этим
+  именем считается личным без вопросов.
 
 ## 9. macOS (только Gate)
 
@@ -252,6 +278,7 @@ UNKNOWN: обёртки `.app`, диалоги `osascript` и Gatekeeper про�
 | Ярлык не запускает программу | `launcher.log`: `action=noexe` — неверный `exePath`; `action=cancel` — не прошла проверка |
 | Gate блокирует всегда | `host.expect`, доступность хоста, `country.code` и фактическую страну |
 | «Нет ответа от сервисов» | сеть или файрвол. Конфиг исправен: Gate спросит пользователя |
+| Рабочая программа закрывается сразу, хотя личный VPN не запущен | запущен неопознанный процесс с именем ядра (`xray`…): см. «Общие ядра и неопознанные процессы», `[ambiguous]`/`learnedRules` в `monitor.log` |
 
 ## 11. Отчёт пользователю
 
