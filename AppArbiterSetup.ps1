@@ -36,7 +36,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.10'
+$AppVersion   = '1.20.11'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -1346,8 +1346,10 @@ function Build-PersonalLauncherList($catalog) {
 function Ensure-LauncherLists($catalog, [bool]$useGui) {
     if ($script:LauncherListsReady) { return }
     $notice = Start-StepNotice 'Ищу установленные программы (Program Files, LocalAppData)' $useGui
-    $script:LauncherApps = Build-LauncherAppList $catalog
-    $script:PersonalLauncherApps = Build-PersonalLauncherList $catalog
+    # @(): результат функции из одного элемента PowerShell разворачивает в голую
+    # хеш-таблицу, и $list[0] стал бы $null (индексация хеша по ключу 0) — сторож терял appId.
+    $script:LauncherApps = @(Build-LauncherAppList $catalog)
+    $script:PersonalLauncherApps = @(Build-PersonalLauncherList $catalog)
     $script:LauncherListsReady = $true
     $done = "Программы каталога найдены: {0}, из них личных: {1} ({2} с)" -f @($script:LauncherApps).Count, @($script:PersonalLauncherApps).Count, $script:ExeIndexSecs
     if ($null -eq $script:ExeIndexSecs) { $done = "Программы каталога найдены: {0}, из них личных: {1}" -f @($script:LauncherApps).Count, @($script:PersonalLauncherApps).Count }

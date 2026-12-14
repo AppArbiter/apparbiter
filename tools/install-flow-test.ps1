@@ -178,6 +178,31 @@ Ok 'сторож: выпадающий список без CLI-ядер' ((@($gu
 Ok 'сторож: Happ доступен' ((@($guardList | Where-Object { $_.id -eq 'happ' }).Count -eq 1))
 Reset-ExeIndex
 
+Write-Host '--- списки ярлыков: один элемент остаётся массивом (unroll PowerShell) ---'
+# Если Build-PersonalLauncherList вернул 1 элемент, PowerShell разворачивает массив в
+# голую хеш-таблицу: $list[0] становится $null (поиск ключа 0), и сторож терял appId.
+function UnrollDemo { return @(@{ id = 'happ' }) }
+$demo = UnrollDemo
+Ok 'демо: одиночный результат функции разворачивается' ($demo -is [hashtable] -and $null -eq $demo[0])
+$script:LauncherListsReady = $false
+Reset-ExeIndex
+$script:ExeIndexCache = @{ happ = 'C:\Program Files\FlyFrogLLC\Happ\Happ.exe'; xray = 'C:\Program Files\FlyFrogLLC\Happ\core\xray.exe'; 'sing-box' = 'C:\Program Files\FlyFrogLLC\Happ\tun\sing-box.exe' }
+$script:ExeIndexReady = $true
+$catOne = @(
+    [pscustomobject]@{ id = 'happ'; label = 'Happ'; defaultGroup = 'personal'; match = @([pscustomobject]@{ name = 'Happ' }) },
+    [pscustomobject]@{ id = 'xray'; label = 'Xray-core CLI'; defaultGroup = 'personal'; noLauncher = $true; match = @([pscustomobject]@{ name = 'xray' }) },
+    [pscustomobject]@{ id = 'singbox'; label = 'sing-box CLI'; defaultGroup = 'personal'; noLauncher = $true; match = @([pscustomobject]@{ name = 'sing-box' }) }
+)
+Ensure-LauncherLists $catOne $false
+Ok 'Ensure: личный список — массив' ($script:PersonalLauncherApps -is [array])
+Ok 'Ensure: обычный список — массив' ($script:LauncherApps -is [array])
+Ok 'Ensure: личный список из 1 — индексация даёт id' (@($script:PersonalLauncherApps)[0].id -eq 'happ')
+Ok 'Ensure: обычный список из 1 — индексация даёт id' (@($script:LauncherApps)[0].id -eq 'happ')
+$script:LauncherListsReady = $false
+Reset-ExeIndex
+$srcEnsure = Get-FunctionText 'Ensure-LauncherLists'
+Ok 'Ensure: оборачивает оба списка в @()' ($srcEnsure.Contains('@(Build-LauncherAppList') -and $srcEnsure.Contains('@(Build-PersonalLauncherList'))
+
 Write-Host '--- лог установщика ---'
 $script:InstallLogFile = Join-Path ([System.IO.Path]::GetTempPath()) ('apparbiter-install-log-' + [guid]::NewGuid().ToString('N') + '.log')
 Write-InstallLog 'тестовая строка лога'

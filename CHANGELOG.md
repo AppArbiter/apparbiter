@@ -3,6 +3,25 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.11] — 2026-12-14
+
+### Исправлено
+- **Сторож личного VPN всё равно терялся, если личный клиент найден один.** `Ensure-LauncherLists`
+  присваивал `$script:PersonalLauncherApps = Build-PersonalLauncherList $catalog` без `@(...)`:
+  PowerShell разворачивает массив из одного элемента (Happ) в голую хеш-таблицу, а
+  `$PersonalLauncherApps[0]` для хеш-таблицы — это поиск ключа 0 → `$null`. В итоге `appId`
+  сторожа был пустым: установщик не создавал запись сторожа, Happ получал обычный ярлык
+  «проверка страны = RU» (строка `install.log` 1.20.10: «личный VPN= ping <хост>:443» — пустое
+  имя программы). Теперь оба списка оборачиваются в `@(...)`; та же проблема закрыта для
+  обычного списка ярлыков при единственном найденном приложении.
+
+### Проверки
+- `install-flow-test.ps1` 35 → 41: демо разворачивания одиночного результата функции,
+  `Ensure-LauncherLists` на каталоге с одним личным клиентом (оба списка — массивы,
+  индексация даёт `happ`). `gate-test` 52, `config-editor-test` 157, `docs-test` 157,
+  `launcher-guard-test` 38. OpenSpec: дельта `launcher-lists-array-unroll` заархивирована,
+  спека `geo-launcher` обновлена, `validate --all --strict` 14/14.
+
 ## [1.20.10] — 2026-12-14
 
 ### Исправлено
