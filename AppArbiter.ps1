@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.0
 $ErrorActionPreference = 'SilentlyContinue'
 
-$AppVersion = '1.20.14'
+$AppVersion = '1.20.15'
 
 # Один экземпляр монитора (имя совпадает с проверкой в TrayIcon.ps1)
 $mutex = New-Object System.Threading.Mutex($false, 'Global\AppArbiterMonitor_v1')
@@ -766,7 +766,7 @@ public static class ProcessGuard
             Log("conflict: victim='" + name + "' (pid=" + pid + ") [ambiguous, kill-first]");
             LogStat(name);
             WritePending(pid, name, path, parentName);
-            ShowWarningAsync(name + " (неоднозначное ядро)");
+            ReportConflict(name);
         }
         finally { lock (_reportInProgress) { _reportInProgress.Remove(pid); } }
     }
@@ -871,7 +871,7 @@ public static class ProcessGuard
             if (!killed) { Log("ERROR: could not kill newcomer '" + name + "' pid=" + pid); return; }
             Log("conflict: victim='" + name + "' (pid=" + pid + ") [newcomer]");
             LogStat(name);
-            ShowWarningAsync(name);
+            ReportConflict(name);
         }
         finally { lock (_reportInProgress) { _reportInProgress.Remove(pid); } }
     }
@@ -889,7 +889,7 @@ public static class ProcessGuard
             if (!killed) { Log("ERROR: could not kill '" + name + "' pid=" + pid); return; }
             Log("conflict: victim='" + name + "' (pid=" + pid + ")");
             LogStat(name);
-            ShowWarningAsync(name);
+            ReportConflict(name);
         }
         finally { lock (_reportInProgress) { _reportInProgress.Remove(pid); } }
     }
@@ -912,24 +912,56 @@ public static class ProcessGuard
         catch { return false; }
     }
 
-    private static void ShowWarningAsync(string victimName)
+    // Одно окно на серию убийств одного конфликта: жертвы копятся ~0,7 с и
+    // перечисляются в одном MessageBox; пока окно на экране, новых окон нет.
+    private static readonly object _warnLock = new object();
+    private static readonly List<string> _warnVictims = new List<string>();
+    private static bool _warnLoopActive;
+
+    private static void ReportConflict(string victim)
     {
-        var t = new Thread(() =>
+        lock (_warnLock)
         {
-            try
-            {
-                string msg = "Обнаружен конфликт рабочей и личной сети." + Environment.NewLine + Environment.NewLine
-                    + "Закрыто: " + victimName + Environment.NewLine + Environment.NewLine
-                    + "Одновременно могут работать программы только одной группы. "
-                    + "Приоритет у уже запущенной группы — новая программа закрывается.";
-                MessageBox.Show(msg, "AppArbiter", MessageBoxButtons.OK, MessageBoxIcon.Warning,
-                    MessageBoxDefaultButton.Button1, (MessageBoxOptions)0x40000);
-            }
-            catch { }
-        });
+            if (!_warnVictims.Contains(victim)) _warnVictims.Add(victim);
+            if (_warnLoopActive) return;
+            _warnLoopActive = true;
+        }
+        var t = new Thread(WarnLoop);
         t.SetApartmentState(ApartmentState.STA);
         t.IsBackground = true;
         t.Start();
+    }
+
+    private static void WarnLoop()
+    {
+        try
+        {
+            Thread.Sleep(700);
+            while (true)
+            {
+                List<string> victims;
+                lock (_warnLock)
+                {
+                    if (_warnVictims.Count == 0) { _warnLoopActive = false; return; }
+                    victims = new List<string>(_warnVictims);
+                    _warnVictims.Clear();
+                }
+                try
+                {
+                    string msg = "Обнаружен конфликт рабочей и личной сети." + Environment.NewLine + Environment.NewLine
+                        + "Закрыто: " + string.Join(", ", victims.ToArray()) + Environment.NewLine + Environment.NewLine
+                        + "Одновременно могут работать программы только одной группы. "
+                        + "Приоритет у уже запущенной группы — новая программа закрывается.";
+                    MessageBox.Show(msg, "AppArbiter", MessageBoxButtons.OK, MessageBoxIcon.Warning,
+                        MessageBoxDefaultButton.Button1, (MessageBoxOptions)0x40000);
+                }
+                catch { }
+            }
+        }
+        catch
+        {
+            lock (_warnLock) { _warnLoopActive = false; }
+        }
     }
 }
 

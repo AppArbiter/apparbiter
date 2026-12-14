@@ -14,7 +14,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppName    = 'AppArbiter'
-$AppVersion = '1.20.14'
+$AppVersion = '1.20.15'
 $AppTitle   = "$AppName $AppVersion — конструктор ярлыков"
 $DataDir    = Join-Path $env:ProgramData 'AppArbiter'
 if (-not $ConfigPath) { $ConfigPath = Join-Path $DataDir 'launchers.json' }
@@ -420,8 +420,9 @@ function Show-EntryCard($Entry) {
         if ($Entry.host.port) { $numPort.Value = [int]$Entry.host.port }
         $tUrl.Text = [string]$Entry.host.url
         if ($Entry.host.expect -eq 'down') { $rbDown.Checked = $true } else { $rbUp.Checked = $true }
-        # личный VPN: смысл проверки обратный — хост должен быть НЕдоступен
-        if ($Entry.guard) { $rbDown.Checked = $true; $rbUp.Enabled = $false; $rbDown.Text = 'должен быть недоступен (личный VPN)' }
+        # личный VPN: смысл проверки обратный — хост должен быть НЕдоступен; пользователь
+        # может переключить на «доступен» — тогда при сохранении запись станет обычной.
+        if ($Entry.guard) { $rbDown.Text = 'должен быть недоступен (личный VPN)' }
         switch ($Entry.onFail) {
             'warn'  { $cboFail.SelectedIndex = 1 }
             'allow' { $cboFail.SelectedIndex = 2 }
@@ -438,6 +439,11 @@ function Show-EntryCard($Entry) {
     }
 
     & $syncCheckFields
+
+    if ($Entry -and $Entry.guard) {
+        $lblMsg.ForeColor = [System.Drawing.Color]::DimGray
+        $lblMsg.Text = 'Личный VPN: хост должен быть НЕдоступен (рабочий VPN включён). Можно переключить на «доступен» — тогда ярлык станет обычным.'
+    }
 
     $btnBrowse.add_Click({
         $ofd = New-Object System.Windows.Forms.OpenFileDialog
@@ -511,7 +517,6 @@ function Show-EntryCard($Entry) {
         }
         $expect = 'up'
         if ($rbDown.Checked) { $expect = 'down' }
-        if ($Entry -and $Entry.guard -and $cbHost.Checked) { $expect = 'down' }
 
         $onFail = 'block'
         if ($cboFail.SelectedIndex -eq 1) { $onFail = 'warn' }
@@ -526,7 +531,7 @@ function Show-EntryCard($Entry) {
                            port = $portNum; url = if ($method -eq 'http') { ([string]$tUrl.Text).Trim() } else { '' }
                            expect = $expect; timeoutSec = 3 }
             onFail    = $onFail
-            guard     = [bool]($Entry -and $Entry.guard)
+            guard     = [bool]($Entry -and $Entry.guard -and $cbHost.Checked -and ($expect -eq 'down'))
             locations = @($locs)
         }
         $dlg.DialogResult = [System.Windows.Forms.DialogResult]::OK

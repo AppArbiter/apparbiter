@@ -32,9 +32,12 @@ function Get-Method([string]$name) {
 
 $onStart = Get-Method 'OnProcessStart'
 $killNew = Get-Method 'KillNewcomer'
+$killWarn = Get-Method 'KillAndWarn'
+$killAmb = Get-Method 'KillFirstAmbiguous'
 $persRun = Get-Method 'PersonalRunning'
 $checkInit = Get-Method 'CheckInitialState'
-$warn = Get-Method 'ShowWarningAsync'
+$report = Get-Method 'ReportConflict'
+$warnLoop = Get-Method 'WarnLoop'
 $poll = Get-Method 'PollLoop'
 
 Write-Host '--- конфликт: новичок — жертва (в обе стороны) ---'
@@ -47,14 +50,22 @@ Ok 'личный старт при активной рабочей: HandlePerson
     $onStart -match 'if \(WorkRunning\(\)\) HandlePersonal\(pid, name\)')
 Ok 'PersonalRunning пропускает learned-ignore' (
     $persRun.Length -gt 0 -and $persRun.Contains('Attribute(p, name) == "ignore"'))
-Ok 'KillNewcomer: taskkill-дерево, лог с [newcomer], статистика, окно' (
+Ok 'KillNewcomer: taskkill-дерево, лог с [newcomer], статистика, отчёт' (
     $killNew.Contains('KillTree(pid)') -and $killNew.Contains('[newcomer]') -and
-    $killNew.Contains('LogStat(name)') -and $killNew.Contains('ShowWarningAsync(name)'))
+    $killNew.Contains('LogStat(name)') -and $killNew.Contains('ReportConflict(name)'))
 Ok 'стартовая сверка: рабочая активна -> гасит личных' (
     $checkInit.Contains('if (!WorkRunning()) return;') -and $checkInit.Contains('HandlePersonal(pid, name)'))
+Ok 'все убийцы сообщают через ReportConflict' (
+    $killWarn.Length -gt 0 -and $killWarn.Contains('ReportConflict(name)') -and
+    $killAmb.Length -gt 0 -and $killAmb.Contains('ReportConflict(name)'))
+Ok 'одно окно на серию: ReportConflict + WarnLoop' (
+    $report.Length -gt 0 -and $report.Contains('_warnVictims') -and $report.Contains('_warnLoopActive') -and
+    $warnLoop.Length -gt 0 -and $warnLoop.Contains('Thread.Sleep(700') -and
+    $warnLoop.Contains('string.Join(", ", victims') -and $warnLoop.Contains('MessageBox.Show'))
+Ok 'ShowWarningAsync больше нет (окно на жертву не множится)' (-not $src.Contains('ShowWarningAsync'))
 Ok 'окно конфликта без совета «перезапустите рабочий клиент»' (
-    $warn.Length -gt 0 -and -not $warn.Contains('перезапустите рабочий клиент') -and
-    $warn.Contains('только одной группы'))
+    $warnLoop.Length -gt 0 -and -not $warnLoop.Contains('перезапустите рабочий клиент') -and
+    $warnLoop.Contains('только одной группы'))
 
 Write-Host '--- службы: grace только на старте, стоп без задержки ---'
 Ok 'PollLoop найден' ($poll.Length -gt 0)

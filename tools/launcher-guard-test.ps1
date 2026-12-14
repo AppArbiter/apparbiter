@@ -121,5 +121,13 @@ Remove-Item -LiteralPath $script:DataDir -Recurse -Force -ErrorAction SilentlyCo
 Write-Host '--- удаление ярлыков (замечание 1) ---'
 Ok 'удаление снимает ярлык конструктора' ((Get-FunctionText 'Remove-LauncherShortcuts').Contains('Конструктор ярлыков.lnk'))
 
+Write-Host '--- конструктор: настройки записи личного VPN можно менять ---'
+$ctorSrc = [System.IO.File]::ReadAllText((Join-Path $repo 'AppArbiterShortcuts.ps1'))
+Ok 'переключатель «доступен» не заблокирован' (-not $ctorSrc.Contains('$rbUp.Enabled = $false'))
+Ok 'expect не принудительно down при сохранении' (-not $ctorSrc.Contains('and $cbHost.Checked) { $expect = ''down'' }'))
+Ok 'guard сбрасывается, если проверка изменена' ($ctorSrc.Contains('guard     = [bool]($Entry -and $Entry.guard -and $cbHost.Checked -and ($expect -eq ''down''))'))
+Ok 'подсказка в карточке про смысл личного VPN' ($ctorSrc.Contains('Личный VPN: хост должен быть'))
+Ok 'заголовок карточки личного VPN сохранён' ($ctorSrc.Contains('(личный VPN)'))
+
 Write-Host "итог: $script:pass ok, $script:fail FAIL"
 if ($script:fail -gt 0) { exit 1 }

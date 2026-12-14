@@ -3,6 +3,33 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.15] — 2026-12-14
+
+### Исправлено
+- **Настройки ярлыка личного VPN нельзя было изменить.** Карточка конструктора с
+  1.20.9 блокировала переключатель «должен быть доступен» и принудительно ставила
+  `expect = down` при сохранении — правка настроек и пересоздание ярлыка ничего не
+  меняли. Теперь карточка по-прежнему предлагает «должен быть недоступен (личный VPN)»
+  и показывает подсказку, но переключатель доступен; при сохранении применяется выбор,
+  а признак `guard` остаётся только пока проверка хоста включена и `expect = down` —
+  иначе запись становится обычной (пометка «личный VPN» снимается).
+- **Watch множил окна «Закрыто: …» на один конфликт.** Каждый убитый процесс (Happ,
+  затем happd, xray) показывал своё окно. Теперь жертвы копятся ~0,7 с и показываются
+  одним окном списком («Закрыто: Happ, happd, xray»); пока окно на экране, новых окон
+  нет; повторные события по PID окно не дублируют.
+
+### Документация
+- `docs/ARCHITECTURE.md` §3.2 (окно конфликта), `USER_INSTRUCTIONS.md` (настройки
+  записи личного VPN можно менять).
+- OpenSpec: дельта `guard-editable-and-conflict-window` заархивирована; `geo-launcher`
+  MODIFIED «Guard record is marked in launchers.json», `process-conflict-guard`
+  MODIFIED «Kill the newcomer»; `validate --all --strict` 14/14.
+
+### Проверки
+- `tools/monitor-guard-test.ps1` 15 → 18 (ReportConflict/WarnLoop, нет ShowWarningAsync,
+  все убийцы сообщают через ReportConflict). `tools/launcher-guard-test.ps1` 38 → 43
+  (переключатель не заблокирован, expect не форсится, guard сбрасывается, подсказка).
+
 ## [1.20.14] — 2026-12-14
 
 ### Изменено
