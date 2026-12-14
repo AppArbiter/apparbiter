@@ -36,7 +36,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.9'
+$AppVersion   = '1.20.10'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -1403,9 +1403,12 @@ function Resolve-PersonalGuardConsole {
         default { $method = 'tcp' }
     }
 
-    $hostName = Read-Host 'Рабочий хост (имя или IP)'
-    if ($null -eq $hostName) { $hostName = '' }
-    $hostName = $hostName.Trim()
+    $hostName = ''
+    for ($try = 0; $try -lt 3 -and -not $hostName; $try++) {
+        $hAns = Read-Host 'Рабочий хост (имя или IP)'
+        if ($null -ne $hAns) { $hostName = ([string]$hAns).Trim() }
+        if (-not $hostName) { Show-Warn 'Хост обязателен для сторожа: введите имя или IP.' }
+    }
     if (-not $hostName) {
         Show-Warn 'Хост не указан — ярлык личного VPN не создаётся.'
         return @{ enabled = $false }
@@ -1481,7 +1484,7 @@ function Select-LaunchersGui([string]$StepTitle) {
     $warn.Size = New-Object System.Drawing.Size(660, 32)
 
     $lbl = New-Object System.Windows.Forms.Label
-    $lbl.Text = 'Программы (по умолчанию ничего не выбрано):'
+    $lbl.Text = 'Обычные ярлыки — проверка страны = RU (по умолчанию ничего не выбрано):'
     $lbl.Location = New-Object System.Drawing.Point(12, 358)
     $lbl.Size = New-Object System.Drawing.Size(660, 18)
 
@@ -1651,75 +1654,56 @@ function Select-LaunchersGui([string]$StepTitle) {
     $form.Controls.AddRange(@($title, $expl, $scheme, $warn, $lbl, $list, $cbDesktop, $cbMenu, $all3, $cbCtor, $lblCtor, $cbGuard, $btnGuardHelp, $lblPers, $cboPers, $lblM, $cboM, $lblH, $txtH, $lblP, $numP, $lblGuardHint, $ok, $skip))
     $form.AcceptButton = $ok
     $form.CancelButton = $skip
-    $form.ClientSize = New-Object System.Drawing.Size(684, 760)
+    # диалог не должен вылезать за экран: на 1366x768 рабочая область ниже 760 px
+    $wc = 700
+    $hc = 764
+    $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    if ($wa.Height - 56 -lt $hc) { $hc = [Math]::Max(420, ($wa.Height - 56)) }
+    $form.AutoScroll = $true
+    $form.ClientSize = New-Object System.Drawing.Size($wc, $hc)
 
-    $res = $form.ShowDialog()
+    $res = [System.Windows.Forms.DialogResult]::None
+    while ($true) {
+        $form.DialogResult = [System.Windows.Forms.DialogResult]::None
+        $res = $form.ShowDialog()
+        if ($res -ne [System.Windows.Forms.DialogResult]::OK) { break }
+        # галочка личного VPN без хоста: не закрываем диалог молча, а переспрашиваем
+        if ($cbGuard.Checked -and -not ([string]$txtH.Text).Trim()) {
+            [void][System.Windows.Forms.MessageBox]::Show('Укажите рабочий хост или снимите галочку «Ярлык личного VPN».', 'AppArbiter')
+            continue
+        }
+        break
+    }
     $apps = @()
     $locations = @()
+    $wantCtor = $false
     if ($res -eq [System.Windows.Forms.DialogResult]::OK) {
         for ($i = 0; $i -lt $list.Items.Count; $i++) {
             if ($list.GetItemChecked($i)) { $apps += $LauncherApps[$i].id }
         }
         if ($cbDesktop.Checked) { $locations += 'desktop' }
         if ($cbMenu.Checked) { $locations += 'startmenu' }
+        $wantCtor = $cbCtor.Checked
     }
-    $wantCtor = $false
-    if ($res -eq [System.Windows.Forms.DialogResult]::OK) { $wantCtor = $cbCtor.Checked }
 
     $guard = @{ enabled = $false }
     if ($res -eq [System.Windows.Forms.DialogResult]::OK -and $cbGuard.Checked) {
         $ghost = ([string]$txtH.Text).Trim()
-        if (-not $ghost) {
-            [void][System.Windows.Forms.MessageBox]::Show('Укажите рабочий хост или снимите галочку личного VPN.', 'AppArbiter')
-        } else {
-            $gapp = $PersonalLauncherApps[$cboPers.SelectedIndex]
-            $gmethod = 'tcp'
-            if ($cboM.SelectedIndex -ge 0) { $gmethod = @('tcp', 'ping', 'http')[$cboM.SelectedIndex] }
-            $guard = @{ enabled = $true; appId = $gapp.id; method = $gmethod; host = $ghost; port = [int]$numP.Value; url = '' }
-        }
+        $gapp = $PersonalLauncherApps[$cboPers.SelectedIndex]
+        $gmethod = 'tcp'
+        if ($cboM.SelectedIndex -ge 0) { $gmethod = @('tcp', 'ping', 'http')[$cboM.SelectedIndex] }
+        $guard = @{ enabled = $true; appId = $gapp.id; method = $gmethod; host = $ghost; port = [int]$numP.Value; url = '' }
+        # одна программа — один ярлык: сторож заменяет обычный ярлык той же программы
+        $apps = @($apps | Where-Object { $_ -ne $guard.appId })
     }
+
+    $selText = 'шаг ярлыков: обычные=[' + ($apps -join ', ') + '] места=[' + ($locations -join ', ') + '] конструктор=' + $wantCtor
+    if ($guard.enabled) { $selText += ' личный VPN=' + $guard.appId + ' ' + $guard.method + ' ' + $guard.host + ':' + $guard.port }
+    else { $selText += ' личный VPN=нет' }
+    Write-InstallLog $selText
 
     $form.Dispose()
     return @{ apps = @($apps); locations = @($locations); ctor = $wantCtor; guard = $guard }
-}
-
-function Select-LaunchersConsole([string]$StepTitle) {
-    Show-LauncherStepText $StepTitle
-    Show-Info 'Программы (по умолчанию ничего не выбрано):'
-    for ($i = 0; $i -lt $LauncherApps.Count; $i++) {
-        $a = $LauncherApps[$i]
-        $path = ''
-        if ($a.ContainsKey('exePath')) { $path = $a.exePath } else { $path = $a.dir }
-        $mark = ''
-        if (-not (Test-Path -LiteralPath $path)) { $mark = '  [не найдено]' }
-        Show-Info ("  {0}. {1}  —  {2}{3}" -f ($i + 1), $a.label, $path, $mark)
-    }
-    $ans = Read-Host 'Номера через запятую (Enter — пропустить шаг)'
-    if ($null -eq $ans) { $ans = '' }
-    $apps = @()
-    foreach ($part in ($ans -split ',')) {
-        $n = 0
-        if ([int]::TryParse($part.Trim(), [ref]$n)) {
-            if ($n -ge 1 -and $n -le $LauncherApps.Count) { $apps += $LauncherApps[$n - 1].id }
-        }
-    }
-    $apps = @($apps | Select-Object -Unique)
-    $locations = @()
-    if ($apps.Count -gt 0) {
-        Show-Info 'Куда положить ярлыки: 1 — рабочий стол (по умолчанию), 2 — рабочий стол + меню Пуск, 3 — только меню Пуск'
-        $l = Read-Host 'Выбор [1]'
-        if ($null -eq $l) { $l = '' }
-        switch ($l.Trim()) {
-            '2' { $locations = @('desktop', 'startmenu') }
-            '3' { $locations = @('startmenu') }
-            default { $locations = @('desktop') }
-        }
-    }
-    $c = Read-Host 'Установить Конструктор ярлыков — отдельную программу? (y/N)'
-    $wantCtor = $false
-    if ($c -match '^(y|yes|д|да)$') { $wantCtor = $true }
-    $guard = Resolve-PersonalGuardConsole
-    return @{ apps = $apps; locations = $locations; ctor = $wantCtor; guard = $guard }
 }
 
 function Resolve-LauncherSelection([bool]$useGui, [int]$step, [int]$total) {

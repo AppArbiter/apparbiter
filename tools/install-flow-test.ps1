@@ -149,6 +149,16 @@ try {
 
 Write-Host "итог: $script:pass ok, $script:fail FAIL"
 
+Write-Host '--- диалог шага ярлыков (сторож личного VPN) ---'
+$gui = Get-FunctionText 'Select-LaunchersGui'
+Ok 'диалог: пустой хост сторожа не закрывает шаг молча' ($gui.Contains("`$form.DialogResult = [System.Windows.Forms.DialogResult]::None") -and $gui.Contains('continue'))
+Ok 'диалог: помещается в экран (AutoScroll + WorkingArea)' ($gui.Contains('PrimaryScreen.WorkingArea') -and $gui.Contains('AutoScroll = $true'))
+Ok 'диалог: сторож заменяет обычный ярлык программы' ($gui.Contains('$apps = @($apps | Where-Object { $_ -ne $guard.appId })'))
+Ok 'диалог: выбор шага пишется в install.log' ($gui.Contains('шаг ярлыков:'))
+Ok 'обычные ярлыки отделены в подписи' ($gui.Contains('проверка страны = RU'))
+$con = Get-FunctionText 'Resolve-PersonalGuardConsole'
+Ok 'консоль: хост сторожа переспрашивается' ($con.Contains('for ($try = 0'))
+
 Write-Host '--- списки ярлыков: CLI-ядра не предлагаются ---'
 # xray / sing-box — ядра Happ, найденные поиском exe внутри его папки:
 # в списке ярлыков и в выпадающем списке сторожа их быть не должно (находка 72).
