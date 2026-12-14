@@ -60,7 +60,7 @@ jobs:
           python3 - <<'PY'
           import zipfile, sys
           names = zipfile.ZipFile(f"AppArbiter-{__import__('os').environ['VER']}-win.zip").namelist()
-          required = {'AppArbiter.ps1', 'AppArbiterSetup.ps1', 'TrayIcon.ps1',
+          required = {'AppArbiter.ps1', 'AppArbiter.Acl.ps1', 'AppArbiterSetup.ps1', 'TrayIcon.ps1',
                       'clients.catalog.json', 'INSTALL.cmd', 'QUICKSTART.md', 'LICENSE',
                       'docs/USER_INSTRUCTIONS.md', 'docs/ARCHITECTURE.md'}
           missing = required - set(names)

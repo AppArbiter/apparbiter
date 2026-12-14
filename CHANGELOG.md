@@ -3,6 +3,42 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.27] — 2026-12-14
+
+### Исправлено (находка 29)
+- **Схема ACL — единый `AppArbiter.Acl.ps1`** вместо двух ручных зеркал (`Set-DataAcl`/
+  `Protect-RuntimeFiles` в установщике и `Update-DataFileAcl` в мониторе), которые
+  разошлись. Общий файл подключается dot-source из `AppArbiter.ps1` и
+  `AppArbiterSetup.ps1`: `$ArbRuntimeFiles` (6 файлов — теперь с
+  `AppArbiterShortcuts.ps1` и самим файлом схемы), `Get-ArbDataFolderRules` (эталонные
+  правила Users: папка RX+создание файлов, файлы `Modify (OI)(IO)`, подпапки и файлы в них
+  `RX (CI)(OI)`), `Protect-ArbScripts` (Deny записи/удаления для Users на все скрипты и
+  лаунчер, идемпотентно), `Unprotect-ArbFile`, `Update-ArbLauncherScriptAcl` (RX + Deny
+  лаунчера, находка 03), помощники сравнения правил. `Set-DataAcl`, `Protect-RuntimeFiles`,
+  `Unprotect-RuntimeFile` и `Update-DataFileAcl` — тонкие обёртки.
+- Монитор теперь защищает и `AppArbiterShortcuts.ps1` (раньше — только при полной
+  установке через установщик); после тика Deny на нём восстанавливается.
+- `Install-ShortcutBuilder` после копирования возвращает Deny (`Protect-RuntimeFiles`):
+  при составе «только Gate + конструктор» скрипт оставался с наследуемым `Users: Modify`.
+- `AppArbiter.Acl.ps1` входит в дистрибутив (LAYOUT) и в обязательный состав релиза.
+
+### OpenSpec
+- Заархивирован старый виток `service-policy-and-data-acl` (задачи выполнены с 1.12.0,
+  дельты слиты в спеки CLI-архивом); «Data folder and ACL» переписана под единую схему
+  (+14 сценариев), ADDED «Runtime scripts protection»; дельта `acl-single-schema`
+  заархивирована. Незаархивированных витков: 6.
+
+### Документация
+- `docs/ARCHITECTURE.md` (дерево файлов, §права на папку данных), `USER_INSTRUCTIONS.md`
+  (список защищённых скриптов, таблица «Состав проекта»), `docs/AGENT-GUIDE.md` (строка
+  в §6), `README.md` (состав).
+
+### Проверки
+- `tools/acl-test.ps1` переписан: 25 проверок на Linux (статика схемы, списки и пути)
+  + на Windows — разбор эталонных правил и живая проверка `Protect-ArbScripts`
+  (Deny на `AppArbiterShortcuts.ps1` и лаунчере, идемпотентность, `Unprotect-ArbFile`),
+  тик монитора возвращает Deny; `tools/docs-test.ps1` 165 → 171.
+
 ## [1.20.26] — 2026-12-14
 
 ### Документация

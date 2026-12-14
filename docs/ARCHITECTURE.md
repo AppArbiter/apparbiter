@@ -1,6 +1,6 @@
 # AppArbiter — техническое описание для передачи в разработку
 
-**Версия:** 1.20.26
+**Версия:** 1.20.27
 **Платформа:** Windows 10/11
 **Стек:** PowerShell 5.1 + C# (inline через `Add-Type`)
 
@@ -31,6 +31,7 @@
 C:\Tools\AppArbiter\
 ├── AppArbiter.ps1           ← основной монитор (запускается задачей Планировщика)
 ├── Install-AppArbiter.ps1   ← установщик задачи (от админа)
+├── AppArbiter.Acl.ps1       ← единая схема ACL папки данных (dot-source из монитора и установщика)
 ├── TrayIcon.ps1             ← иконка в трее + меню
 ├── Install-Tray.ps1         ← обёртка: автозапуск трея через ярлык в Startup
 ├── AppArbiterSetup.ps1      ← единый установщик (Install/Uninstall/Update/Status/Configure)
@@ -169,7 +170,7 @@ C:\ProgramData\AppArbiter\
 - Grace редактируется из трея (**ПКМ → Настройки → Grace period**); трей сохраняет полный конфиг, не затирая остальные поля.
 - `serviceCheckSec` (1.12.0) — период сверки типов запуска: default 60, `0` — только при старте и после остановки службы, допустимо 10–600; вне диапазона берётся 60 со строкой в логе.
 - `serviceStartupOriginal` (1.12.0) — карта «имя службы → исходный тип запуска», записанная установщиком до перевода в `Manual`; используется при удалении для возврата. Допустимые типы: `Automatic`, `AutomaticDelayed`, `Manual`, `Disabled`.
-- **Права на папку данных (1.12.0):** `C:\ProgramData\AppArbiter` — `Users` чтение/выполнение и создание файлов; файлы данных получают `Modify` по наследованию (трей пишет конфиг, логи и `learned-rules.txt` без админ-прав). Рабочие скрипты в установочной папке (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterConfig.ps1`, `clients.catalog.json`) защищены явным запретом записи для `Users` — смена ACL не запрещена, иначе установщик не смог бы обновлять файлы. Наследуемое `Users Modify` на папку, выданное до 1.12.0, снимается при установке/обновлении; монитор довыдаёт и чинит права на watchdog-тике (`Update-DataFileAcl`). Правило подпапок — `ReadAndExecute` с `ContainerInherit, ObjectInherit` (без `InheritOnly`): вложенная `launchers\` и её файлы (скрипт лаунчера `Start-WorkApp.ps1`, на который ссылаются все ярлыки «(проверка VPN)») наследуют `Users: RX`; сам лаунчер дополнительно защищён явным `Deny` записи/удаления, а монитор на каждом тике проверяет у него `Users RX` и `Deny` и восстанавливает пропавшие (находка 03: до 1.20.23 правило подпапок не включало `ObjectInherit`, после первого тика файл оставался без прав `Users`, и ярлыки молча не запускались — окно скрыто, `Access denied`).
+- **Права на папку данных (1.12.0):** `C:\ProgramData\AppArbiter` — `Users` чтение/выполнение и создание файлов; файлы данных получают `Modify` по наследованию (трей пишет конфиг, логи и `learned-rules.txt` без админ-прав). Рабочие скрипты в папке данных (`AppArbiter.ps1`, `AppArbiter.Acl.ps1`, `TrayIcon.ps1`, `AppArbiterConfig.ps1`, `AppArbiterShortcuts.ps1`, `clients.catalog.json`) и лаунчер защищены явным запретом записи для `Users` — смена ACL не запрещена, иначе установщик не смог бы обновлять файлы. Схема ACL — единый `AppArbiter.Acl.ps1`, который монитор и установщик подключают dot-source: список защищаемых скриптов (`$ArbRuntimeFiles`), эталонные правила Users на папку (`Get-ArbDataFolderRules`), `Protect-ArbScripts` / `Unprotect-ArbFile` / `Update-ArbLauncherScriptAcl`; `Set-DataAcl`, `Protect-RuntimeFiles`, `Unprotect-RuntimeFile` и `Update-DataFileAcl` — тонкие обёртки над ними (находка 29: до 1.20.27 это были два ручных зеркала — монитор не защищал `AppArbiterShortcuts.ps1`, `Install-ShortcutBuilder` не возвращал Deny после копирования, правило подпапок в мониторе потеряло `ObjectInherit`). Наследуемое `Users Modify` на папку, выданное до 1.12.0, снимается при установке/обновлении; монитор довыдаёт и чинит права на watchdog-тике (`Update-DataFileAcl`). Правило подпапок — `ReadAndExecute` с `ContainerInherit, ObjectInherit` (без `InheritOnly`): вложенная `launchers\` и её файлы (скрипт лаунчера `Start-WorkApp.ps1`, на который ссылаются все ярлыки «(проверка VPN)») наследуют `Users: RX`; сам лаунчер дополнительно защищён явным `Deny` записи/удаления, а монитор на каждом тике проверяет у него `Users RX` и `Deny` и восстанавливает пропавшие (находка 03: до 1.20.23 правило подпапок не включало `ObjectInherit`, после первого тика файл оставался без прав `Users`, и ярлыки молча не запускались — окно скрыто, `Access denied`).
 - Нормативное поведение — `openspec/specs/client-configuration/`, `process-conflict-guard/`, `service-sync/`.
 
 ---

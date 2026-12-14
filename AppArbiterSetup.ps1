@@ -36,7 +36,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.26'
+$AppVersion   = '1.20.27'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -52,9 +52,12 @@ $CatalogSrc = Join-Path $InstallDir 'clients.catalog.json'
 $DefaultWorkActive     = @('ngate', 'iva', 'onyx', 'citrix')  # рабочая группа
 $DefaultPersonalActive = @('happ')                            # личный VPN: по умолчанию только Happ
 $DefaultActive = @($DefaultWorkActive + $DefaultPersonalActive)
-$RuntimeFiles  = @('AppArbiter.ps1', 'TrayIcon.ps1', 'AppArbiterConfig.ps1', 'AppArbiterShortcuts.ps1', 'clients.catalog.json')
+# Единая схема ACL (находка 29): список защищаемых скриптов, правила Users на папку
+# данных и функции защиты — в AppArbiter.Acl.ps1, общем для установщика и монитора.
+. (Join-Path $InstallDir 'AppArbiter.Acl.ps1')
+$RuntimeFiles  = @($script:ArbRuntimeFiles)
 # Лаунчер копируется отдельно — в подпапку launchers\ (см. Copy-LauncherRuntime).
-$LauncherScript = 'Start-WorkApp.ps1'
+$LauncherScript = $script:ArbLauncherScript
 
 # Программы для ярлыков-лаунчеров (шаг 3). Citrix исключён: запуск из скачиваемых
 # файлов, своя специфика, и без NGate до них не добраться.
@@ -509,24 +512,9 @@ function Set-DataAcl {
             try { $isUsers = ($r.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq $usersSid.Value) } catch { $isUsers = $false }
             if ($isUsers) { [void]$acl.RemoveAccessRule($r) }
         }
-        # папка: чтение/выполнение и создание файлов — новые данные создаёт трей без админа
-        $folderRule = New-Object System.Security.AccessControl.FileSystemAccessRule(
-            $usersSid,
-            ([System.Security.AccessControl.FileSystemRights]::ReadAndExecute -bor [System.Security.AccessControl.FileSystemRights]::CreateFiles),
-            'None', 'None', 'Allow')
-        $acl.AddAccessRule($folderRule)
-        # файлы данных наследуют Modify: конфиг, логи, learned-rules, pending-decision
-        $fileRule = New-Object System.Security.AccessControl.FileSystemAccessRule(
-            $usersSid, 'Modify', 'ObjectInherit', 'InheritOnly', 'Allow')
-        $acl.AddAccessRule($fileRule)
-        # подпапки (launchers) и файлы в них — чтение/выполнение. ObjectInherit обязателен:
-        # без него файлы в launchers\ (Start-WorkApp.ps1, на который ссылаются все ярлыки
-        # «(проверка VPN)») не получали RX, и после первого тика монитора ярлыки молча не
-        # запускались от обычного пользователя (находка 03). Без InheritOnly —
-        # папка launchers тоже доступна Users.
-        $dirRule = New-Object System.Security.AccessControl.FileSystemAccessRule(
-            $usersSid, 'ReadAndExecute', 'ContainerInherit, ObjectInherit', 'None', 'Allow')
-        $acl.AddAccessRule($dirRule)
+        # Эталонные правила Users — из AppArbiter.Acl.ps1 (один набор для установщика и
+        # монитора: папка RX+создание, файлы Modify, подпапки и файлы в них RX).
+        foreach ($d in @(Get-ArbDataFolderRules $usersSid)) { $acl.AddAccessRule($d) }
         Set-Acl -Path $DataDir -AclObject $acl
         Show-Ok "ACL: Users чтение/выполнение папки, Modify на файлы данных"
     } catch { Show-Warn "Не удалось выдать ACL папки: $($_.Exception.Message)" }
@@ -534,95 +522,23 @@ function Set-DataAcl {
     Protect-RuntimeFiles
 }
 
-# Запрет записи скриптов для Users. Смену ACL (WriteDAC) не запрещаем: иначе
-# установщик, работающий под тем же пользователем с админ-правами, не смог бы
-# снять запрет при обновлении файлов.
-function Get-ScriptWriteDenyRights {
-    return ([System.Security.AccessControl.FileSystemRights]::WriteData -bor
-            [System.Security.AccessControl.FileSystemRights]::AppendData -bor
-            [System.Security.AccessControl.FileSystemRights]::WriteAttributes -bor
-            [System.Security.AccessControl.FileSystemRights]::WriteExtendedAttributes -bor
-            [System.Security.AccessControl.FileSystemRights]::Delete)
-}
+# Get-ScriptWriteDenyRights, Test-RuleForSid — в AppArbiter.Acl.ps1 (общая схема ACL).
 
 function Protect-RuntimeFiles {
-    try {
-        $usersSid = New-Object System.Security.Principal.SecurityIdentifier(
-            [System.Security.Principal.WellKnownSidType]::BuiltinUsersSid, $null)
-    } catch { return }
-    $done = 0
-    foreach ($name in $RuntimeFiles) {
-        $p = Join-Path $DataDir $name
-        if (-not (Test-Path -LiteralPath $p)) { continue }
-        try {
-            $acl = Get-Acl -Path $p
-            $has = $false
-            foreach ($r in @($acl.Access)) {
-                if ($r.AccessControlType -ne 'Deny' -or $r.IsInherited) { continue }
-                $isUsers = $false
-                try { $isUsers = ($r.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq $usersSid.Value) } catch { $isUsers = $false }
-                if ($isUsers) { $has = $true }
-            }
-            if (-not $has) {
-                $rule = New-Object System.Security.AccessControl.FileSystemAccessRule(
-                    $usersSid, (Get-ScriptWriteDenyRights), 'None', 'None', 'Deny')
-                $acl.AddAccessRule($rule)
-                Set-Acl -Path $p -AclObject $acl
-                $done++
-            }
-        } catch { Show-Warn "Защита $name : $($_.Exception.Message)" }
-    }
-    # Лаунчер в launchers\ — тоже скрипт (его запускают ярлыки от имени пользователя):
-    # запрещаем Users запись/удаление, как у скриптов корня (находка 03).
-    $lps = Join-Path (Join-Path $DataDir 'launchers') $LauncherScript
-    if (Test-Path -LiteralPath $lps) {
-        try {
-            $acl = Get-Acl -Path $lps
-            $has = $false
-            foreach ($r in @($acl.Access)) {
-                if ($r.AccessControlType -ne 'Deny' -or $r.IsInherited) { continue }
-                $isUsers = $false
-                try { $isUsers = ($r.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq $usersSid.Value) } catch { $isUsers = $false }
-                if ($isUsers) { $has = $true }
-            }
-            if (-not $has) {
-                $rule = New-Object System.Security.AccessControl.FileSystemAccessRule(
-                    $usersSid, (Get-ScriptWriteDenyRights), 'None', 'None', 'Deny')
-                $acl.AddAccessRule($rule)
-                Set-Acl -Path $lps -AclObject $acl
-                $done++
-            }
-        } catch { Show-Warn "Защита $LauncherScript : $($_.Exception.Message)" }
-    }
-    if ($done -gt 0) { Show-Ok "Скрипты защищены от записи Users ($done шт.)" }
+    # Список скриптов (включая AppArbiterShortcuts.ps1) и лаунчер — в
+    # AppArbiter.Acl.ps1 (Protect-ArbScripts): единая схема для установщика и монитора.
+    $protected = @(Protect-ArbScripts $DataDir { param($m) Show-Warn ($m -replace '^ERROR: ', '') })
+    if (@($protected).Count -gt 0) { Show-Ok "Скрипты защищены от записи Users ($(@($protected).Count) шт.)" }
 }
 
 # Снятие запрета перед перезаписью файла установщиком.
 function Unprotect-RuntimeFile([string]$Path) {
-    if (-not (Test-Path -LiteralPath $Path)) { return }
-    try {
-        $usersSid = New-Object System.Security.Principal.SecurityIdentifier(
-            [System.Security.Principal.WellKnownSidType]::BuiltinUsersSid, $null)
-        $acl = Get-Acl -Path $Path
-        $dirty = $false
-        foreach ($r in @($acl.Access)) {
-            if ($r.AccessControlType -ne 'Deny') { continue }
-            $isUsers = $false
-            try { $isUsers = ($r.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq $usersSid.Value) } catch { $isUsers = $false }
-            if ($isUsers) { [void]$acl.RemoveAccessRule($r); $dirty = $true }
-        }
-        if ($dirty) { Set-Acl -Path $Path -AclObject $acl }
-    } catch { Show-Warn "Не удалось снять защиту $Path : $($_.Exception.Message)" }
+    [void](Unprotect-ArbFile $Path { param($m) Show-Warn ($m -replace '^ERROR: ', '') })
 }
 
 # Снятие защиты перед удалением. Явный Deny для BUILTIN\Users включает Delete,
 # а удаление идёт под тем же пользователем (он входит в Users), поэтому запрет
 # сильнее админских прав: Remove-Item падал с «Access to the path is denied».
-function Test-RuleForSid($rule, $sid) {
-    try { return ($rule.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq $sid.Value) }
-    catch { return $false }
-}
-
 function Clear-DataFolderAcl {
     if (-not (Test-Path -LiteralPath $DataDir)) { return }
     $users = New-Object System.Security.Principal.SecurityIdentifier(
@@ -1824,6 +1740,9 @@ function Install-ShortcutBuilder($locations) {
     if (Test-Path -LiteralPath $src) {
         Unprotect-RuntimeFile $dst
         Copy-Item -LiteralPath $src -Destination $dst -Force
+        # После копирования скрипт снова защищается от записи Users (находка 29): без
+        # этого при составе «только Gate» он оставался с наследуемым Users: Modify.
+        Protect-RuntimeFiles
         Show-Ok "Конструктор: $dst"
     }
     if (-not (Test-Path -LiteralPath $dst)) { Show-Warn 'AppArbiterShortcuts.ps1 не найден — Конструктор не установлен.'; return }

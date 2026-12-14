@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.0
 $ErrorActionPreference = 'SilentlyContinue'
 
-$AppVersion = '1.20.26'
+$AppVersion = '1.20.27'
 
 # Один экземпляр монитора (имя совпадает с проверкой в TrayIcon.ps1)
 $mutex = New-Object System.Threading.Mutex($false, 'Global\AppArbiterMonitor_v1')
@@ -15,6 +15,9 @@ $ConfigPath  = Join-Path $LogDir 'config.json'
 $LearnedPath = Join-Path $LogDir 'learned-rules.txt'
 $PendingPath = Join-Path $LogDir 'pending-decision.json'
 $CatalogPath = Join-Path $PSScriptRoot 'clients.catalog.json'
+# Единая схема ACL (находка 29): список защищаемых скриптов, правила Users на папку
+# данных и функции защиты — в AppArbiter.Acl.ps1, общем для монитора и установщика.
+. (Join-Path $PSScriptRoot 'AppArbiter.Acl.ps1')
 $MaxLogBytes = 1MB
 
 # ---------- разрешение конфигурации (каталог + config.json) ----------
@@ -252,38 +255,9 @@ function Get-ServiceStartupType {
 
 $DataFileNames = @('config.json', 'config.json.bak', 'config.json.tmp', 'launchers.json',
                   'learned-rules.txt', 'pending-decision.json', 'monitor.log', 'stats.log', 'tray.log', 'editor.log')
-$RuntimeScriptNames = @('AppArbiter.ps1', 'TrayIcon.ps1', 'AppArbiterConfig.ps1', 'clients.catalog.json')
 
-function Test-UsersRule {
-    param($Rule)
-    try { return $Rule.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-545' }
-    catch { return $false }
-}
+# Test-UsersRule, Get-ScriptWriteDenyRights, Test-AclRuleSame — в AppArbiter.Acl.ps1 (общая схема ACL, находка 29).
 
-# Запрет записи скриптов для Users; смену ACL не запрещаем, иначе установщик
-# не смог бы снять запрет при обновлении файлов.
-function Get-ScriptWriteDenyRights {
-    return ([System.Security.AccessControl.FileSystemRights]::WriteData -bor
-            [System.Security.AccessControl.FileSystemRights]::AppendData -bor
-            [System.Security.AccessControl.FileSystemRights]::WriteAttributes -bor
-            [System.Security.AccessControl.FileSystemRights]::WriteExtendedAttributes -bor
-            [System.Security.AccessControl.FileSystemRights]::Delete)
-}
-
-# Папка — чтение/выполнение и создание файлов; файлы данных наследуют Modify;
-# скрипты защищены явным запретом записи. Вызывается на каждом watchdog-тике,
-# чтобы новые файлы данных не оставались недоступными трею.
-# Папка данных в мониторе называется $LogDir (не $DataDir): необъявленная
-# переменная давала Get-Acl с пустым путём и ERROR на каждом тике.
-# Сравнение правил доступа: бит Synchronize (0x100000) не входит в наши маски
-# и может появляться при чтении ACL, поэтому перед сравнением его отбрасываем.
-function Test-AclRuleSame($a, $b) {
-    $mask = 0xEFFFFF
-    if (([int]$a.FileSystemRights -band $mask) -ne ([int]$b.FileSystemRights -band $mask)) { return $false }
-    if ([string]$a.InheritanceFlags -ne [string]$b.InheritanceFlags) { return $false }
-    if ([string]$a.PropagationFlags -ne [string]$b.PropagationFlags) { return $false }
-    return $true
-}
 function Update-DataFileAcl {
     $changes = @()
     $users = $null
@@ -295,26 +269,8 @@ function Update-DataFileAcl {
         # право записи по битам»: CreateFiles входит в маску Write, поэтому прежняя
         # проверка снимала собственное правило «чтение + создание файлов» и добавляла
         # его заново каждый тик (в monitor.log — бесконечные строки acl:).
-        $desired = @(
-            (New-Object System.Security.AccessControl.FileSystemAccessRule($users,
-                ([System.Security.AccessControl.FileSystemRights]::ReadAndExecute -bor [System.Security.AccessControl.FileSystemRights]::CreateFiles),
-                [System.Security.AccessControl.InheritanceFlags]::None,
-                [System.Security.AccessControl.PropagationFlags]::None,
-                [System.Security.AccessControl.AccessControlType]::Allow)),
-            (New-Object System.Security.AccessControl.FileSystemAccessRule($users,
-                [System.Security.AccessControl.FileSystemRights]::Modify,
-                [System.Security.AccessControl.InheritanceFlags]::ObjectInherit,
-                [System.Security.AccessControl.PropagationFlags]::InheritOnly,
-                [System.Security.AccessControl.AccessControlType]::Allow)),
-            # Подпапки (launchers) И файлы в них: ObjectInherit обязателен, иначе файлы в
-            # launchers\ не получают RX, и ярлыки Gate молча не запускаются после первого
-            # тика (находка 03). Без InheritOnly — папка launchers тоже доступна Users.
-            (New-Object System.Security.AccessControl.FileSystemAccessRule($users,
-                [System.Security.AccessControl.FileSystemRights]::ReadAndExecute,
-                ([System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit),
-                [System.Security.AccessControl.PropagationFlags]::None,
-                [System.Security.AccessControl.AccessControlType]::Allow))
-        )
+        # Эталонный набор — из AppArbiter.Acl.ps1 (один для монитора и установщика).
+        $desired = @(Get-ArbDataFolderRules $users)
         $current = @()
         foreach ($r in @($acl.Access)) {
             if ($r.AccessControlType -eq 'Allow' -and -not $r.IsInherited -and (Test-UsersRule $r)) { $current += $r }
@@ -340,65 +296,12 @@ function Update-DataFileAcl {
         if ($dirty) { Set-Acl -Path $LogDir -AclObject $acl }
     } catch { [ProcessGuard]::Log("ERROR: acl папки данных: $($_.Exception.Message)"); return }
 
-    foreach ($n in $RuntimeScriptNames) {
-        $p = Join-Path $LogDir $n
-        if (-not (Test-Path -LiteralPath $p)) { continue }
-        try {
-            $sacl = Get-Acl -Path $p
-            $has = $false
-            foreach ($r in @($sacl.Access)) {
-                if ($r.AccessControlType -eq 'Deny' -and -not $r.IsInherited -and (Test-UsersRule $r)) { $has = $true }
-            }
-            if (-not $has) {
-                $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($users, (Get-ScriptWriteDenyRights),
-                    [System.Security.AccessControl.InheritanceFlags]::None,
-                    [System.Security.AccessControl.PropagationFlags]::None,
-                    [System.Security.AccessControl.AccessControlType]::Deny)
-                $sacl.AddAccessRule($rule)
-                Set-Acl -Path $p -AclObject $sacl
-                $changes += "$n : запрет записи для Users"
-            }
-        } catch { [ProcessGuard]::Log("ERROR: acl $p : $($_.Exception.Message)") }
+    # Deny записи на runtime-скрипты (включая AppArbiterShortcuts.ps1) и на лаунчер,
+    # затем проверка RX/Deny лаунчера (находка 03) — обе в AppArbiter.Acl.ps1.
+    foreach ($n in @(Protect-ArbScripts $LogDir { param($m) [ProcessGuard]::Log($m) })) {
+        $changes += "$n : запрет записи для Users"
     }
-
-    # Лаунчер лежит в подпапке launchers\ — на него ссылаются все ярлыки «(проверка VPN)».
-    # До 1.20.23 правило подпапок не включало ObjectInherit: после первого тика файл
-    # оставался без единого ACE для Users, и запуск ярлыка от обычного пользователя падал
-    # с Access denied при скрытом окне — «клик и ничего» (находка 03). Здесь каждый тик
-    # проверяем: Users — чтение/выполнение (RX) и запрет записи/удаления (Deny).
-    $lps = Join-Path (Join-Path $LogDir 'launchers') 'Start-WorkApp.ps1'
-    if (Test-Path -LiteralPath $lps) {
-        try {
-            $lacl = Get-Acl -Path $lps
-            $ldirty = $false
-            $hasRx = $false
-            $hasDeny = $false
-            foreach ($r in @($lacl.Access)) {
-                if (-not (Test-UsersRule $r)) { continue }
-                if ($r.AccessControlType -eq 'Allow' -and
-                    (($r.FileSystemRights -band [System.Security.AccessControl.FileSystemRights]::ReadAndExecute) -eq [System.Security.AccessControl.FileSystemRights]::ReadAndExecute)) { $hasRx = $true }
-                if ($r.AccessControlType -eq 'Deny' -and -not $r.IsInherited) { $hasDeny = $true }
-            }
-            if (-not $hasRx) {
-                $lacl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($users,
-                    [System.Security.AccessControl.FileSystemRights]::ReadAndExecute,
-                    [System.Security.AccessControl.InheritanceFlags]::None,
-                    [System.Security.AccessControl.PropagationFlags]::None,
-                    [System.Security.AccessControl.AccessControlType]::Allow)))
-                $ldirty = $true
-                $changes += 'launchers\Start-WorkApp.ps1: Users чтение/выполнение'
-            }
-            if (-not $hasDeny) {
-                $lacl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($users, (Get-ScriptWriteDenyRights),
-                    [System.Security.AccessControl.InheritanceFlags]::None,
-                    [System.Security.AccessControl.PropagationFlags]::None,
-                    [System.Security.AccessControl.AccessControlType]::Deny)))
-                $ldirty = $true
-                $changes += 'launchers\Start-WorkApp.ps1: запрет записи для Users'
-            }
-            if ($ldirty) { Set-Acl -Path $lps -AclObject $lacl }
-        } catch { [ProcessGuard]::Log("ERROR: acl $lps : $($_.Exception.Message)") }
-    }
+    foreach ($c in @(Update-ArbLauncherScriptAcl $LogDir { param($m) [ProcessGuard]::Log($m) })) { $changes += $c }
 
     $files = @()
     foreach ($n in $DataFileNames) { $files += (Join-Path $LogDir $n) }

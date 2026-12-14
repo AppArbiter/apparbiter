@@ -26,6 +26,7 @@ REPO = Path(__file__).resolve().parent.parent
 # (путь в репозитории, путь в дистрибутиве)
 LAYOUT = [
     ("AppArbiter.ps1", "AppArbiter.ps1"),
+    ("AppArbiter.Acl.ps1", "AppArbiter.Acl.ps1"),
     ("AppArbiterSetup.ps1", "AppArbiterSetup.ps1"),
     ("TrayIcon.ps1", "TrayIcon.ps1"),
     ("AppArbiterConfig.ps1", "AppArbiterConfig.ps1"),

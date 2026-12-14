@@ -140,6 +140,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "C:\ProgramData\AppArbiter\A
 | `launchers.json` | `version: 3`; массив `apps[]` |
 | `clients.catalog.json` | каталог клиентов, 40 записей, только чтение |
 | `launchers\Start-WorkApp.ps1` | исполняемая часть ярлыков |
+| `AppArbiter.Acl.ps1` | единая схема прав на папку данных (dot-source из монитора и установщика): список защищаемых скриптов, правила `Users`, защита/снятие защиты; скрипты `AppArbiter*.ps1`, `TrayIcon.ps1`, `clients.catalog.json` и лаунчер — `Deny` записи для `Users` |
 | `monitor.log`, `stats.log`, `tray.log`, `launcher.log`, `editor.log` | диагностика |
 
 Запись ярлыка:
@@ -199,7 +200,7 @@ $lnk.Save()
 `monitor.log` — запуск, конфликты, службы:
 
 ```text
-2026-12-11 14:37:59.433  [arb]  AppArbiter 1.20.26 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
+2026-12-11 14:37:59.433  [arb]  AppArbiter 1.20.27 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
 2026-12-11 14:41:02.115  [arb]  conflict: victim='xray' (pid=5312) [newcomer]
 ```
 
