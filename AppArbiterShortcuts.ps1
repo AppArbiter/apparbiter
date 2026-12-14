@@ -14,7 +14,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppName    = 'AppArbiter'
-$AppVersion = '1.20.16'
+$AppVersion = '1.20.17'
 $AppTitle   = "$AppName $AppVersion — конструктор ярлыков"
 $DataDir    = Join-Path $env:ProgramData 'AppArbiter'
 if (-not $ConfigPath) { $ConfigPath = Join-Path $DataDir 'launchers.json' }
@@ -258,18 +258,25 @@ function Show-EntryCard($Entry) {
     $cbCountry.Size = New-Object System.Drawing.Size 170, 22
     $dlg.Controls.Add($cbCountry)
 
+    # Радиокнопки взаимоисключаются в пределах контейнера, поэтому «страна» и «хост» —
+    # в разных Panel: иначе выбор в одной паре сбрасывает выбор в другой.
+    $pnlCountry = New-Object System.Windows.Forms.Panel
+    $pnlCountry.Location = New-Object System.Drawing.Point 186, 184
+    $pnlCountry.Size = New-Object System.Drawing.Size 450, 30
+    $dlg.Controls.Add($pnlCountry)
+
     $rbAllow = New-Object System.Windows.Forms.RadioButton
     $rbAllow.Text = 'должна быть'
     $rbAllow.Checked = $true
-    $rbAllow.Location = New-Object System.Drawing.Point 190, 188
+    $rbAllow.Location = New-Object System.Drawing.Point 4, 4
     $rbAllow.Size = New-Object System.Drawing.Size 130, 22
-    $dlg.Controls.Add($rbAllow)
+    $pnlCountry.Controls.Add($rbAllow)
 
     $rbDeny = New-Object System.Windows.Forms.RadioButton
     $rbDeny.Text = 'должна быть НЕ'
-    $rbDeny.Location = New-Object System.Drawing.Point 330, 188
+    $rbDeny.Location = New-Object System.Drawing.Point 144, 4
     $rbDeny.Size = New-Object System.Drawing.Size 160, 22
-    $dlg.Controls.Add($rbDeny)
+    $pnlCountry.Controls.Add($rbDeny)
 
     $cboCountry = New-Object System.Windows.Forms.ComboBox
     $cboCountry.DropDownStyle = 'DropDown'
@@ -325,18 +332,23 @@ function Show-EntryCard($Entry) {
     $tUrl.Size = New-Object System.Drawing.Size 616, 24
     $dlg.Controls.Add($tUrl)
 
+    $pnlHost = New-Object System.Windows.Forms.Panel
+    $pnlHost.Location = New-Object System.Drawing.Point 8, 394
+    $pnlHost.Size = New-Object System.Drawing.Size 620, 30
+    $dlg.Controls.Add($pnlHost)
+
     $rbUp = New-Object System.Windows.Forms.RadioButton
     $rbUp.Text = 'должен быть доступен'
     $rbUp.Checked = $true
-    $rbUp.Location = New-Object System.Drawing.Point 12, 398
+    $rbUp.Location = New-Object System.Drawing.Point 4, 4
     $rbUp.Size = New-Object System.Drawing.Size 200, 22
-    $dlg.Controls.Add($rbUp)
+    $pnlHost.Controls.Add($rbUp)
 
     $rbDown = New-Object System.Windows.Forms.RadioButton
     $rbDown.Text = 'должен быть недоступен'
-    $rbDown.Location = New-Object System.Drawing.Point 220, 398
-    $rbDown.Size = New-Object System.Drawing.Size 220, 22
-    $dlg.Controls.Add($rbDown)
+    $rbDown.Location = New-Object System.Drawing.Point 212, 4
+    $rbDown.Size = New-Object System.Drawing.Size 340, 22
+    $pnlHost.Controls.Add($rbDown)
 
     [void](New-Label 'Если проверка не прошла' 12 428)
     $cboFail = New-Object System.Windows.Forms.ComboBox
@@ -548,8 +560,8 @@ $script:Apps = @(Read-Launchers $ConfigPath)
 $form = New-Object System.Windows.Forms.Form
 $form.Text = $AppTitle
 $form.StartPosition = 'CenterScreen'
-$form.ClientSize = New-Object System.Drawing.Size 860, 460
-$form.MinimumSize = New-Object System.Drawing.Size 720, 420
+$form.ClientSize = New-Object System.Drawing.Size 860, 472
+$form.MinimumSize = New-Object System.Drawing.Size 720, 520
 
 $lblHint = New-Object System.Windows.Forms.Label
 $lblHint.Text = 'Ярлык проверяет страну выходного IP перед запуском программы. Нужен, когда VPN включён на роутере: локального процесса в этом случае нет.'
@@ -628,7 +640,7 @@ $form.Controls.Add($btnClose)
 
 $lblStatus = New-Object System.Windows.Forms.Label
 $lblStatus.Location = New-Object System.Drawing.Point 12, 418
-$lblStatus.Size = New-Object System.Drawing.Size 830, 20
+$lblStatus.Size = New-Object System.Drawing.Size 830, 42
 $form.Controls.Add($lblStatus)
 
 function Get-SelectedId {

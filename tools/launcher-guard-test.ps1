@@ -121,8 +121,15 @@ Remove-Item -LiteralPath $script:DataDir -Recurse -Force -ErrorAction SilentlyCo
 Write-Host '--- удаление ярлыков (замечание 1) ---'
 Ok 'удаление снимает ярлык конструктора' ((Get-FunctionText 'Remove-LauncherShortcuts').Contains('Конструктор ярлыков.lnk'))
 
-Write-Host '--- конструктор: настройки записи личного VPN можно менять ---'
 $ctorSrc = [System.IO.File]::ReadAllText((Join-Path $repo 'AppArbiterShortcuts.ps1'))
+Write-Host '--- карточка: радиогруппы разделены, статус формы не обрезается ---'
+Ok 'радио страны в своём контейнере' ($ctorSrc.Contains('$pnlCountry.Controls.Add($rbAllow)') -and $ctorSrc.Contains('$pnlCountry.Controls.Add($rbDeny)'))
+Ok 'радио хоста в своём контейнере' ($ctorSrc.Contains('$pnlHost.Controls.Add($rbUp)') -and $ctorSrc.Contains('$pnlHost.Controls.Add($rbDown)'))
+Ok 'все четыре радио не добавляются в форму напрямую' (-not ($ctorSrc -match '\$dlg\.Controls\.Add\(\$rb(Allow|Deny|Up|Down)\)'))
+Ok 'статусная строка двухстрочная (высота 42)' ($ctorSrc.Contains('$lblStatus.Size = New-Object System.Drawing.Size 830, 42'))
+Ok 'окно конструктора вмещает статус (860x472)' ($ctorSrc.Contains('$form.ClientSize = New-Object System.Drawing.Size 860, 472'))
+
+Write-Host '--- конструктор: настройки записи личного VPN можно менять ---'
 Ok 'переключатель «доступен» не заблокирован' (-not $ctorSrc.Contains('$rbUp.Enabled = $false'))
 Ok 'expect не принудительно down при сохранении' (-not $ctorSrc.Contains('and $cbHost.Checked) { $expect = ''down'' }'))
 Ok 'guard сбрасывается, если проверка изменена' ($ctorSrc.Contains('guard     = [bool]($Entry -and $Entry.guard -and $cbHost.Checked -and ($expect -eq ''down''))'))
