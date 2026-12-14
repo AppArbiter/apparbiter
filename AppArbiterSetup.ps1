@@ -36,7 +36,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.27'
+$AppVersion   = '1.20.28'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -1969,6 +1969,11 @@ function Invoke-Install {
     $interactive = (-not $Silent -and $Clients -eq '')
     $components = Resolve-ComponentsParam $Components $Launchers
     $useGui = $true
+    # Любой состав (включая «только Gate») пишет в C:\ProgramData\AppArbiter: папку
+    # данных, ACL, launchers.json, launchers\Start-WorkApp.ps1 — нужны права
+    # администратора. Проверяем до диалогов, чтобы отказ был ранним и понятным
+    # (находка 21; заодно закрывает «Assert-Admin после диалогов»).
+    Assert-Admin 'Install'
     if ($interactive) {
         if (-not (Show-Intro $useGui)) { Show-Info 'Установка отменена.'; return }
         $picked = Select-Components $useGui
@@ -1984,8 +1989,6 @@ function Invoke-Install {
     if (-not $interactive -and $wantLauncher -and $Launchers -eq '') {
         Show-Warn 'Ярлыки не выбраны (-Launchers не задан) — будут настроены позже повторным запуском.'
     }
-    if ($wantGuard) { Assert-Admin 'Install' }
-
     $cat = Get-Catalog
     # Списки для шага ярлыков строит Ensure-LauncherLists — при первом обращении.
     $selection = $null
@@ -2094,7 +2097,8 @@ function Invoke-Install {
     }
 
     if ($wantLauncher) {
-        # Без сторожа админ не нужен: пишем в ProgramData и создаём ярлыки от пользователя.
+        # Права администратора проверены в начале установки (Assert-Admin): пишем в
+        # ProgramData (Set-DataAcl, launchers\), ярлыки создаём от имени пользователя.
         try {
             $notice = Start-StepNotice 'Настраиваю папку данных и создаю ярлыки' $interactive
             Set-DataAcl
@@ -2156,9 +2160,11 @@ function Invoke-Update {
     $wantGuard = ($components -ne 'launcher')
     $wantLauncher = ($components -ne 'guard')
     Show-Title 'Обновление AppArbiter'
+    # Обновление любого состава пишет в ProgramData (Set-DataAcl, launchers\) — админ
+    # нужен всегда, а не только когда обновляется сторож (находка 21).
+    Assert-Admin 'Update'
     Show-Info ("Обновляемые компоненты: {0}" -f (Get-ComponentsLabel $components))
     if ($wantGuard) {
-        Assert-Admin 'Update'
         Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
         Stop-MonitorProcesses
         Stop-TrayProcesses

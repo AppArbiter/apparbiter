@@ -124,7 +124,7 @@ try {
 
     Write-Host '--- только Gate ---'
     Run-Install 'launcher'
-    Ok 'права администратора не запрашиваются' ($script:AdminAsked -eq 0)
+    Ok 'права администратора запрашиваются и для «только Gate» (находка 21)' ($script:AdminAsked -eq 1)
     Ok 'поиск программ выполняется перед окном ярлыков' ((Count-Of 'Ищу установленные программы') -eq 1)
     Ok 'сообщение перед ярлыками' ((Count-Of 'Настраиваю папку данных и создаю ярлыки') -eq 1)
     Ok 'часть монитора пропущена' ((Count-Of 'Останавливаю монитор') -eq 0)
@@ -148,6 +148,18 @@ try {
 }
 
 Write-Host "итог: $script:pass ok, $script:fail FAIL"
+
+Write-Host '--- права администратора: до диалогов и безусловно ---'
+$instSrc = Get-FunctionText 'Invoke-Install'
+$updSrc = Get-FunctionText 'Invoke-Update'
+Ok 'Install: Assert-Admin без условия $wantGuard' (-not ($instSrc -match 'if \(\$wantGuard\) \{ Assert-Admin'))
+Ok 'Install: Assert-Admin до экрана-знакомства' (($instSrc.IndexOf("Assert-Admin 'Install'") -ge 0) -and ($instSrc.IndexOf("Assert-Admin 'Install'") -lt $instSrc.IndexOf('Show-Intro')))
+Ok 'Install: Assert-Admin до выбора состава' ($instSrc.IndexOf("Assert-Admin 'Install'") -lt $instSrc.IndexOf('Select-Components'))
+Ok 'Install: Assert-Admin до шага ярлыков и копирования' ($instSrc.IndexOf("Assert-Admin 'Install'") -lt $instSrc.IndexOf('Copy-LauncherRuntime'))
+Ok 'Install: нет комментария «Без сторожа админ не нужен»' (-not $instSrc.Contains('Без сторожа админ не нужен'))
+Ok 'Update: Assert-Admin безусловный (не под if)' (-not ($updSrc -match 'if \(\$wantGuard\) \{[^}]*Assert-Admin'))
+Ok 'Update: Assert-Admin до остановки монитора' (($updSrc.IndexOf("Assert-Admin 'Update'") -ge 0) -and ($updSrc.IndexOf("Assert-Admin 'Update'") -lt $updSrc.IndexOf('Stop-ScheduledTask')))
+Ok 'Update: Assert-Admin до Set-DataAcl и копирования' (($updSrc.IndexOf("Assert-Admin 'Update'") -lt $updSrc.IndexOf("Set-DataAcl`r`n")) -and ($updSrc.IndexOf("Assert-Admin 'Update'") -lt $updSrc.IndexOf('Copy-LauncherRuntime')))
 
 Write-Host '--- диалог шага ярлыков (сторож личного VPN) ---'
 $gui = Get-FunctionText 'Select-LaunchersGui'

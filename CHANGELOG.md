@@ -3,6 +3,35 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.28] — 2026-12-14
+
+### Исправлено (находка 21)
+- **«Только Gate без прав администратора» больше не обещается.** Любой состав пишет в
+  `C:\ProgramData\AppArbiter` (папка данных, ACL, `launchers.json`,
+  `launchers\Start-WorkApp.ps1`), поэтому права администратора нужны всегда:
+  `Invoke-Install` вызывает `Assert-Admin 'Install'` **до** экрана-знакомства и выбора
+  состава (раньше — только при составе со сторожем и после первых диалогов), а раньше
+  без админа установка падала в середине с сырой ошибкой `Set-Acl`/`Copy-Item`.
+- **`Update` для состава «только Gate»** теперь тоже проверяет админа (безусловный
+  `Assert-Admin 'Update'` до остановки монитора, `Set-DataAcl` и копирования) — раньше
+  проверки не было вовсе.
+- Убран комментарий «Без сторожа админ не нужен»; `-TrayOnly` (ярлык трея на исходный
+  `TrayIcon.ps1`) админ-прав по-прежнему не требует.
+
+### Документация
+- `USER_INSTRUCTIONS.md`, `docs/QUICKSTART.md`: убрано обещание «без прав администратора»
+  для состава «только ярлыки», добавлено пояснение (установка требует админа, ярлыки
+  запускаются от пользователя); `docs/ARCHITECTURE.md` — чек-лист с ранним отказом.
+
+### OpenSpec
+- `install-and-startup`: MODIFIED «Component selection» (сценарий «Launcher only without
+  admin» — ранний отказ) и «Component-aware update» (+ сценарий «Update requires
+  administrator»); дельта `admin-required-for-install-and-update` заархивирована.
+
+### Проверки
+- `tools/install-flow-test.ps1` 41 → 49 (ожидание админа для «только Gate» + статические
+  проверки порядка `Assert-Admin`); `tools/docs-test.ps1` 171 → 174.
+
 ## [1.20.27] — 2026-12-14
 
 ### Исправлено (находка 29)
