@@ -215,6 +215,7 @@ Check 'ACL: AppArbiter.Acl.ps1 в обязательном составе рел
 Check 'находка 21: USER_INSTRUCTIONS — установка «только ярлыки» требует админа' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('Установка, как и у остальных составов, требует прав администратора') -and -not (Read-Text 'USER_INSTRUCTIONS.md').Contains('без ярлыка в автозапуске и без прав администратора'))
 Check 'находка 21: QUICKSTART — установка только ярлыков требует админа' ((Read-Text 'docs/QUICKSTART.md').Contains('установка требует прав администратора') -and -not (Read-Text 'docs/QUICKSTART.md').Contains('без сторожа, без прав администратора'))
 Check 'находка 21: ARCHITECTURE — чек-лист раннего отказа без админа' ((Read-Text 'docs/ARCHITECTURE.md').Contains("ранний отказ «Действие 'Install' требует запуска от администратора…»"))
+Check 'находка 31: ARCHITECTURE — службы установщика/Status по правилам монитора' ((Read-Text 'docs/ARCHITECTURE.md').Contains('(`Get-ClientServices`) вычисляются по той же логике, что `Resolve-AppConfig` монитора'))
 Check 'харнесс индекса программ' (Test-Path (Join-Path $repo 'tools/exe-index-test.ps1'))
 Check 'CI: харнесс индекса программ' ((Read-Text '.github/workflows/docs.yml').Contains('exe-index-test.ps1'))
 Check 'харнесс хода установки' (Test-Path (Join-Path $repo 'tools/install-flow-test.ps1'))

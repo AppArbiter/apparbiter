@@ -3,6 +3,31 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.29] — 2026-12-14
+
+### Исправлено (находка 31)
+- **Установщик и `Status` видели только каталожные службы.** `Get-ClientServices` теперь
+  считает службы по той же логике, что `Resolve-AppConfig` монитора: каталог
+  (`service`/`services`) → `customClients` из `config.json` (id, совпадающий с
+  каталожным, игнорируется) → `clientOverrides.<id>` (`services`/`service` заменяют
+  список, пустое значение — служб нет). Окно согласия и `serviceStartupOriginal`
+  записывают ту же службу, которую переводит монитор; при удалении тип вернётся.
+- `Update` передаёт в `Get-ClientServices` существующий конфиг (`$cfg0`).
+- `Get-StatusReport` и `Invoke-Status` используют `Get-ClientServices ... -IncludeMissing`:
+  в отчёте и `Status -Json` видны override/custom-службы, неустановленные — с
+  `installed: false`; формат строк «служба X: статус, запуск: тип» сохранён.
+- ARCHITECTURE §6.1 — абзац про эффективные службы.
+
+### OpenSpec
+- `install-and-startup`: ADDED «Effective client services in installer and Status» (4
+  сценария); дельта `effective-client-services` заархивирована.
+
+### Проверки
+- `tools/service-policy-test.ps1` 78 → 97: без override — регрессия; override.services /
+  override.service / пустой; customClients (служба, подпись, имя процесса); клэш id с
+  каталогом; равенство множеств с `Resolve-AppConfig().ServiceNames` на 4 конфигах;
+  статические проверки Install/Update/Status. `docs-test` 174 → 175.
+
 ## [1.20.28] — 2026-12-14
 
 ### Исправлено (находка 21)

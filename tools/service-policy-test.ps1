@@ -235,6 +235,61 @@ $after2 = Get-Content (Join-Path $tmpDir 'config.json') -Raw | ConvertFrom-Json
 Check 'Merge: повторное слияние не теряет ngateclient' ($after2.clientOverrides.ngateclient.serviceStartup -ceq 'manual')
 Check 'Merge: повторное слияние добавляет happ' ($after2.clientOverrides.happ.serviceStartup -ceq 'manual')
 
+Write-Host '--- находка 31: службы с clientOverrides и customClients ---'
+foreach ($t in (Get-FunctionText 'AppArbiterSetup.ps1' @('Get-ClientServices'))) { . ([ScriptBlock]::Create($t)) }
+$script:SvcStart = @{ HappService = 'Automatic'; OtherSvc = 'Manual'; MySvc = 'Automatic'; ngatetunservice = 'Automatic' }
+function Show-Info { param($m) }
+function Get-Service { param([string]$Name, $ErrorAction) if ($script:SvcStart.ContainsKey($Name)) { return [pscustomobject]@{ Name = $Name; Status = 'Running' } } return $null }
+function Get-ServiceStartType { param([string]$Name) return $script:SvcStart[$Name] }
+$catReal = @((Get-Content $CatalogPath -Raw -Encoding UTF8 | ConvertFrom-Json).clients)
+
+$svcList = @(Get-ClientServices $catReal @('happ') $null)
+Check 'без override: служба из каталога' ((@($svcList | ForEach-Object { $_.service }) -join ',') -eq 'HappService')
+Check 'без override: installed = true' (@($svcList)[0].installed -eq $true)
+
+$cfgOvr = [pscustomobject]@{ activeClients = @('happ'); clientOverrides = [pscustomobject]@{ happ = [pscustomobject]@{ services = @('OtherSvc') } } }
+$svcList = @(Get-ClientServices $catReal @('happ') $cfgOvr)
+Check 'находка 31: override.services заменяет службу каталога' ((@($svcList | ForEach-Object { $_.service }) -join ',') -eq 'OtherSvc')
+Check 'находка 31: HappService из override не попадает' (-not (@($svcList | ForEach-Object { $_.service }) -contains 'HappService'))
+
+$cfgSvc = [pscustomobject]@{ activeClients = @('happ'); clientOverrides = [pscustomobject]@{ happ = [pscustomobject]@{ service = 'OtherSvc' } } }
+Check 'override.service (строка) заменяет службу' ((@(@(Get-ClientServices $catReal @('happ') $cfgSvc) | ForEach-Object { $_.service }) -join ',') -eq 'OtherSvc')
+$cfgEmpty = [pscustomobject]@{ activeClients = @('happ'); clientOverrides = [pscustomobject]@{ happ = [pscustomobject]@{ service = '' } } }
+$emptyList = Get-ClientServices $catReal @('happ') $cfgEmpty
+Check 'override.service = "" — служб нет' (@($emptyList).Count -eq 0)
+
+$cfgCust = [pscustomobject]@{
+    activeClients = @('myvpn')
+    customClients = @([pscustomobject]@{ id = 'myvpn'; label = 'MyVPN'; service = 'MySvc'; match = @([pscustomobject]@{ name = 'myvpn' }) })
+}
+$svcList = @(Get-ClientServices $catReal @('myvpn') $cfgCust)
+Check 'customClients: служба своей программы видна' ((@($svcList | ForEach-Object { $_.service }) -join ',') -eq 'MySvc')
+Check 'customClients: подпись и имя процесса' ($svcList[0].label -eq 'MyVPN' -and $svcList[0].gui -eq 'myvpn')
+
+$cfgCustClash = [pscustomobject]@{ activeClients = @('happ'); customClients = @([pscustomobject]@{ id = 'happ'; label = 'X'; service = 'OtherSvc'; match = @([pscustomobject]@{ name = 'x' }) }) }
+Check 'customClients с id каталога игнорируется' ((@(@(Get-ClientServices $catReal @('happ') $cfgCustClash) | ForEach-Object { $_.service }) -join ',') -eq 'HappService')
+
+# главное: установщик и монитор видят один и тот же список служб
+$pairs = @(
+    @{ name = 'override.services'; cfg = $cfgOvr; act = @('happ') },
+    @{ name = 'override.service'; cfg = $cfgSvc; act = @('happ') },
+    @{ name = 'override пустой'; cfg = $cfgEmpty; act = @('happ') },
+    @{ name = 'customClients'; cfg = $cfgCust; act = @('myvpn') }
+)
+foreach ($pr in $pairs) {
+    $m = WithConfig $pr.cfg
+    $mon = (@($m.ServiceNames) | Sort-Object) -join ','
+    $ins = (@(@(Get-ClientServices $catReal $pr.act $pr.cfg) | ForEach-Object { $_.service }) | Sort-Object) -join ','
+    Check ("монитор и установщик совпадают: " + $pr.name + " (" + $mon + ")") ($mon -eq $ins)
+}
+$statusRepFn = (Get-FunctionText 'AppArbiterSetup.ps1' @('Get-StatusReport'))[0]
+Check 'находка 31: Install передаёт эффективный список в согласие' ($setupSrc2 -match '\$svcs = Get-ClientServices \$cat \$selection\.active')
+Check 'находка 31: Update передаёт конфиг в Get-ClientServices' ($updFn -match 'Get-ClientServices \(Get-Catalog\) \$active0 \$cfg0')
+Check 'находка 31: Get-StatusReport — службы через Get-ClientServices' ($statusRepFn -match 'Get-ClientServices \$cat \$active \$cfg -IncludeMissing')
+Check 'находка 31: Invoke-Status — службы через Get-ClientServices' ($statusFn -match 'Get-ClientServices \$cat \$active \$cfg -IncludeMissing')
+Check 'находка 31: Status сохраняет формат «служба X: статус, запуск: тип»' ($statusFn -match 'служба \{0\}: \{1\}, запуск: \{2\}')
+Check 'находка 31: Status не фильтрует службы только по каталогу' (-not ($statusFn -match "Where-Object \{ \\\$active -contains \\\$_.id -and \\\$_.service \}"))
+
 Remove-Item $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host ''
 Write-Host ("Итого: {0} ok, {1} FAIL" -f $script:pass, $script:fail)

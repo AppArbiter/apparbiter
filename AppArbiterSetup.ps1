@@ -36,7 +36,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.28'
+$AppVersion   = '1.20.29'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -641,22 +641,64 @@ function Get-ServiceStartType([string]$name) {
     } catch { return 'Unknown' }
     return 'Unknown'
 }
-function Get-ClientServices($cat, $active) {
+function Get-ClientServices($cat, $active, $cfg = $null, [switch]$IncludeMissing) {
+    # Эффективные службы активных клиентов по той же логике, что применяет монитор
+    # (Resolve-AppConfig): каталог (service / services) → customClients из конфига →
+    # clientOverrides.<id> (services / service заменяют список, пустое — служб нет).
+    # Находка 31: раньше смотрели только каталог, и окно согласия/Status расходились
+    # с тем, что реально переводит монитор (override заменял службу, custom не виделся).
+    # $cfg — существующий config.json; по умолчанию читается Get-ExistingConfig.
+    # -IncludeMissing — включить службы, которых нет в системе (start = $null, installed = $false).
+    if (-not $PSBoundParameters.ContainsKey('cfg')) {
+        try { $cfg = Get-ExistingConfig } catch { $cfg = $null }
+    }
+    $byId = @{}
+    foreach ($c in @($cat)) { if ($c -and $c.id) { $byId[[string]$c.id] = $c } }
+    $overrides = $null
+    if ($cfg) {
+        if ($cfg.PSObject.Properties.Name -contains 'clientOverrides' -and $cfg.clientOverrides) { $overrides = $cfg.clientOverrides }
+        if ($cfg.PSObject.Properties.Name -contains 'customClients' -and $cfg.customClients) {
+            foreach ($cc in @($cfg.customClients)) {
+                if (-not $cc -or -not $cc.id) { continue }
+                $cid = [string]$cc.id
+                if ($byId.ContainsKey($cid)) { continue }
+                $csvc = $null
+                if ($cc.PSObject.Properties.Name -contains 'service' -and $cc.service) { $csvc = [string]$cc.service }
+                $clbl = $cid
+                if ($cc.PSObject.Properties.Name -contains 'label' -and $cc.label) { $clbl = [string]$cc.label }
+                $byId[$cid] = [pscustomobject]@{ id = $cid; label = $clbl; service = $csvc; match = @($cc.match) }
+            }
+        }
+    }
     $found = @()
     foreach ($id in @($active)) {
-        $c = @($cat | Where-Object { $_.id -eq $id }) | Select-Object -First 1
-        if (-not $c) { continue }
+        $key = [string]$id
+        if (-not $byId.ContainsKey($key)) { continue }
+        $c = $byId[$key]
         $svcs = @()
         if ($c.PSObject.Properties.Name -contains 'services' -and $c.services) { $svcs = @($c.services) }
         elseif ($c.service) { $svcs = @([string]$c.service) }
+        $lbl = [string]$c.label
+        if ($overrides -and $overrides.PSObject.Properties.Name -contains $key) {
+            $o = $overrides.$key
+            if ($o.PSObject.Properties.Name -contains 'services') { $svcs = @($o.services) }
+            elseif ($o.PSObject.Properties.Name -contains 'service') {
+                if ($o.service) { $svcs = @([string]$o.service) } else { $svcs = @() }
+            }
+            if ($o.PSObject.Properties.Name -contains 'label' -and $o.label) { $lbl = [string]$o.label }
+        }
         $gui = ''
-        foreach ($m in @($c.match)) { if ($m.name) { $gui = $m.name; break } }
+        foreach ($m in @($c.match)) { if ($m -and $m.name) { $gui = [string]$m.name; break } }
         foreach ($name in $svcs) {
             if (-not $name) { continue }
             $svc = Get-Service -Name $name -ErrorAction SilentlyContinue
-            if (-not $svc) { Show-Info "Служба $name ($($c.label)) не найдена — пропущена"; continue }
+            if (-not $svc) {
+                if (-not $IncludeMissing) { Show-Info "Служба $name ($lbl) не найдена — пропущена"; continue }
+                $found += [pscustomobject]@{ id = $key; label = $lbl; service = [string]$name; gui = $gui; start = $null; installed = $false }
+                continue
+            }
             $start = Get-ServiceStartType $name
-            $found += [pscustomobject]@{ id = $id; label = $c.label; service = $name; gui = $gui; start = $start }
+            $found += [pscustomobject]@{ id = $key; label = $lbl; service = [string]$name; gui = $gui; start = $start; installed = $true }
         }
     }
     return ,$found
@@ -2181,7 +2223,7 @@ function Invoke-Update {
         $active0 = @()
         if ($cfg0 -and $cfg0.PSObject.Properties.Name -contains 'activeClients') { $active0 = @($cfg0.activeClients) }
         if (@($active0).Count -gt 0) {
-            $svcs0 = Get-ClientServices (Get-Catalog) $active0
+            $svcs0 = Get-ClientServices (Get-Catalog) $active0 $cfg0
             $need = @($svcs0 | Where-Object { $_.start -ne 'Manual' })
             if (@($need).Count -gt 0) {
                 $consent = $false
@@ -2298,15 +2340,15 @@ function Get-StatusReport {
     $services = @()
     if ($active.Count -gt 0 -and (Test-Path $CatalogSrc)) {
         $cat = Get-Catalog
-        foreach ($s in @($cat | Where-Object { $active -contains $_.id -and $_.service })) {
+        # Эффективные службы (с учётом clientOverrides и customClients), как у монитора;
+        # не установленные остаются в отчёте с installed = false (находка 31).
+        foreach ($s in @(Get-ClientServices $cat $active $cfg -IncludeMissing)) {
             $st = Get-Service -Name $s.service -ErrorAction SilentlyContinue
-            $stype = $null
-            if ($st) { $stype = Get-ServiceStartType $s.service }
             $services += [ordered]@{
                 name = [string]$s.service
                 installed = [bool]$st
                 status = if ($st) { [string]$st.Status } else { $null }
-                startType = $stype
+                startType = $s.start
             }
         }
     }
@@ -2498,7 +2540,7 @@ function Invoke-Status {
         Show-Info "Активные клиенты ($($active.Count)): $($active -join ', ')"
         if ($active.Count -gt 0 -and (Test-Path $CatalogSrc)) {
             $cat = Get-Catalog
-            $svc = @($cat | Where-Object { $active -contains $_.id -and $_.service })
+            $svc = @(Get-ClientServices $cat $active $cfg -IncludeMissing)
             foreach ($s in $svc) {
                 $st = (Get-Service -Name $s.service -ErrorAction SilentlyContinue)
                 if ($st) { Show-Info ("служба {0}: {1}, запуск: {2}" -f $s.service, $st.Status, (Get-StartTypeRu (Get-ServiceStartType $s.service))) }
