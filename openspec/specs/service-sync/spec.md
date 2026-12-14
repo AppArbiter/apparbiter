@@ -26,7 +26,6 @@
 
 - **WHEN** клиент с `service` не входит в `activeClients`
 - **THEN** его служба не управляется
-
 ### Requirement: Polling loop
 
 Монитор SHALL опрашивать приложение каждого активного правила раз в 1 секунду, подтверждая наличие процесса матчером клиента (имя + путь/родитель/командная строка), а не только `GetProcessesByName`. При переходе «запустилось» (`false → true`) ждать `AppStartSettle` (1 с) и при необходимости вызвать `ServiceController.Start()`; при переходе «остановилось» (`true → false`) ждать `StopDelay` (2 с) и при необходимости вызвать `ServiceController.Stop()` с `WaitForStatus`.
@@ -45,10 +44,9 @@
 
 - **WHEN** `ngateclient` останавливается и перезапускается в течение 2 секунд
 - **THEN** служба не затрагивается
-
 ### Requirement: Startup grace period
 
-Монитор SHALL в первые `StartupGraceSec` секунд после старта монитора (из `config.json`, default 10, диапазон 0–600) только наблюдать за службами и не запускать/не останавливать их.
+Монитор SHALL в первые `StartupGraceSec` секунд после старта монитора (из `config.json`, default 10, диапазон 0–600) только наблюдать за службами и не запускать/не останавливать их: переходы состояния фиксируются, отложенные действия выполняются после окончания grace. Grace SHALL NOT задерживать остановку службы при закрытии приложения после окончания grace: при переходе «остановилось» служба останавливается через `StopDelay` (2 с) без дополнительного ожидания.
 
 #### Scenario: Grace active
 
@@ -59,6 +57,11 @@
 
 - **WHEN** `grace=0`
 - **THEN** службы управляются сразу (Wi-Fi может мигать)
+
+#### Scenario: App close after grace
+
+- **WHEN** после окончания grace приложение закрывается (`Happ` завершён)
+- **THEN** через `StopDelay` (2 с) вызывается `ServiceController.Stop()` для `HappService`, без grace-задержки; процесс службы `happd` завершается
 
 ### Requirement: Missing services
 
@@ -73,7 +76,6 @@
 
 - **WHEN** служба установлена обратно
 - **THEN** в течение ≤ 5 минут правило реактивируется и пишется `became available — rule re-enabled`
-
 ### Requirement: ServiceController not taskkill
 
 Монитор SHALL управлять службами через `ServiceController.Start()` / `.Stop()`, а не убийством процесса службы, чтобы сохранять консистентность SCM (диспетчера служб Windows).

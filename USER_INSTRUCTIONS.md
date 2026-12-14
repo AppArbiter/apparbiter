@@ -1,4 +1,4 @@
-﻿# AppArbiter 1.20.11
+﻿# AppArbiter 1.20.12
 
 Монитор, который не даёт одновременно работать программам из двух групп. Плюс автоматическое управление связанными службами Windows, иконка в трее и статистика срабатываний.
 
@@ -807,14 +807,20 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force -ErrorAction SilentlyCont
 Увеличьте grace period через **ПКМ → Настройки** (например, до 20 или 30 сек).
 
 **Службы `HappService` / `ngatetunservice` / `FlClashHelperService` не останавливаются после закрытия приложения.**
-- Проверьте лог: должна быть последовательность
+- Через `StopDelay` (2 с) после закрытия приложения в `monitor.log` должна быть пара строк:
   ```
-  app 'FlClashX' detected as stopped
-  service 'FlClashHelperService' stop requested (app closed)
+  service: Happ exited, will stop HappService in 2s
+  service: HappService stopped
   ```
-- Если строки нет — возможно, ещё идёт grace-период (см. `service manager started (grace=Ns...)`).
-- Если `stop skipped ... reappeared` — приложение перезапустилось в течение 2 секунд, это защита.
-- Если `status query failed: Access denied` — монитор запущен без прав администратора. Проверьте: `(Get-ScheduledTask -TaskName 'AppArbiterMonitor').Principal.RunLevel` должен быть `Highest`.
+  (или `service: HappService already stopped`). `happd.exe` — процесс службы `HappService`:
+  после её остановки он завершается.
+- Если строки `exited` нет — процесс приложения ещё жив (GUI свернулся в трей, а не закрылся).
+- Если `ERROR: service HappService stop failed: …` — остановите вручную (`Stop-Service HappService`)
+  и пришлите `monitor.log`.
+- Первые `StartupGraceSec` секунд после старта монитора службы не трогаются (только наблюдение) —
+  защита от сброса Wi-Fi; остановку после закрытия приложения grace-период не задерживает.
+- Службы управляются только через `ServiceController`: имён служб не должно быть в группах
+  `config.json` (`groups[].members`).
 
 **Редактор конфигурации не открывается, реакции на клик нет.**
 - `C:\ProgramData\AppArbiter\editor.log` — текст ошибки, если окно редактора упало при запуске.
@@ -841,7 +847,7 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force -ErrorAction SilentlyCont
 
 ## Как это работает
 
-- **`ProcessGuard`** — событийный. Подписан на `Win32_ProcessStartTrace` по именам процессов активных клиентов из `config.json`. При старте конфликтующего — убивает его через `taskkill /F /T`, показывает окно, пишет в лог и в статистику. Реакция — единицы миллисекунд.
+- **`ProcessGuard`** — событийный. Подписан на `Win32_ProcessStartTrace` по именам процессов активных клиентов из `config.json`. При старте конфликтующего — убивает его через `taskkill /F /T`, показывает окно, пишет в лог и в статистику. Реакция — единицы миллисекунд. Правило симметрично: уже работающая группа имеет приоритет — жертвой всегда становится стартующая программа (рабочая при активном личном VPN и наоборот).
 - **`ServiceManager`** — опрашивает состояние `Happ.exe` / `xray.exe` / `ngateclient.exe` / `FlClashX.exe` / `FlClashCore.exe` раз в секунду. При старте «главного» приложения запускает связанную службу через `ServiceController.Start()` (если она ещё не запущена). При остановке — ждёт 2 секунды и останавливает службу через `ServiceController.Stop()`. Первые `StartupGraceSec` секунд после старта монитора службы не трогаются.
 - **Настройки** хранятся в `C:\ProgramData\AppArbiter\config.json`, редактируются из трея, применяются при следующем старте монитора.
 - **Статистика** накапливается в `C:\ProgramData\AppArbiter\stats.log` (одна строка на срабатывание). Трей агрегирует по дням при открытии окна.

@@ -3,6 +3,41 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.12] — 2026-12-14
+
+### Исправлено
+- **Watch гасил уже работающий личный VPN вместо нового рабочего запуска.** При открытом
+  Happ старт NGate убивал Happ: ветка `_workNames` в `OnProcessStart` звала
+  `CheckInitialState`, который завершает личные процессы. Это противоречило спеке
+  («убивать новичка») и сценарию «Citrix in work group». Теперь симметрично: уже
+  работающая группа имеет приоритет — стартующий процесс противоположной группы
+  закрывается через `taskkill /F /T` (`KillNewcomer`, лог `conflict: … [newcomer]`,
+  `stats.log`, окно). `PersonalRunning()` не считает learned-ignore клиентом.
+- **Служба после закрытия приложения останавливалась через ~12 с вместо 2 с.**
+  `ServiceManager.PollLoop` перед каждой остановкой делал `Thread.Sleep(_graceSec)`
+  (10 с) под общим `lock` — простой всех правил; `StartupGraceSec` должен действовать
+  только первые секунды после старта монитора. Теперь в grace только наблюдение
+  (`_startedAt` + `inStartupGrace`), остановка через `StopDelay` (2 с); после закрытия
+  Happ служба `HappService` и её процесс `happd` завершаются штатно.
+- **Окно конфликта** больше не советует «перезапустить рабочий клиент»: объясняет
+  правило приоритета уже запущенной группы.
+
+### Документация
+- `docs/ARCHITECTURE.md` §3.2/3.3: убраны устаревшие «дебаунс 2 секунды» и «самый
+  молодой процесс», описаны приоритет новичка и grace только на старте монитора.
+- `USER_INSTRUCTIONS.md`: актуальные строки `monitor.log` для остановки службы
+  (`service: Happ exited, will stop HappService in 2s` → `service: HappService stopped`),
+  роль `happd.exe` как процесса службы.
+- OpenSpec: дельта `newcomer-priority-and-service-grace` заархивирована;
+  `process-conflict-guard` (Citrix — новичок-жертва, сценарий «Work newcomer is the victim»)
+  и `service-sync` (grace приложения, «App close after grace»); `validate --all --strict` 14/14.
+
+### Проверки
+- Новый `tools/monitor-guard-test.ps1`: 15 проверок по исходнику `AppArbiter.ps1`
+  (ветки `OnProcessStart`, `PersonalRunning`, `KillNewcomer`, отсутствие `Thread.Sleep(_graceSec)`,
+  `inStartupGrace`, текст окна). `gate-test` 52, `config-editor-test` 157,
+  `install-flow-test` 41, `docs-test` 157, `launcher-guard-test` 38, `service-policy-test` 78.
+
 ## [1.20.11] — 2026-12-14
 
 ### Исправлено

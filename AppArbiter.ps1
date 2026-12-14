@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.0
 $ErrorActionPreference = 'SilentlyContinue'
 
-$AppVersion = '1.20.11'
+$AppVersion = '1.20.12'
 
 # Один экземпляр монитора (имя совпадает с проверкой в TrayIcon.ps1)
 $mutex = New-Object System.Threading.Mutex($false, 'Global\AppArbiterMonitor_v1')
@@ -725,6 +725,9 @@ public static class ProcessGuard
             if (_workNames.Contains(name))
             {
                 Log("start: " + name + " (pid=" + pid + ")");
+                // Новичок — жертва: если личная группа уже работает, закрываем рабочий
+                // запуск, а не гасим уже работающий личный VPN (приоритет у запущенной группы).
+                if (PersonalRunning()) { KillNewcomer(pid, name); return; }
                 CheckInitialState();
                 return;
             }
@@ -836,6 +839,43 @@ public static class ProcessGuard
         catch (Exception ex) { Log("ERROR in initial check: " + ex.Message); }
     }
 
+    // Личная группа уже работает? (learned-ignore не считается — это не наш клиент.)
+    private static bool PersonalRunning()
+    {
+        foreach (var name in _personalNames)
+        {
+            Process[] procs;
+            try { procs = Process.GetProcessesByName(name); } catch { continue; }
+            foreach (var proc in procs)
+            {
+                int p = proc.Id;
+                proc.Dispose();
+                if (Attribute(p, name) == "ignore") continue;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Программа рабочей группы стартует при работающем личном VPN: новичок — жертва.
+    private static void KillNewcomer(int pid, string name)
+    {
+        lock (_reportInProgress)
+        {
+            if (_reportInProgress.Contains(pid)) return;
+            _reportInProgress.Add(pid);
+        }
+        try
+        {
+            bool killed = KillTree(pid);
+            if (!killed) { Log("ERROR: could not kill newcomer '" + name + "' pid=" + pid); return; }
+            Log("conflict: victim='" + name + "' (pid=" + pid + ") [newcomer]");
+            LogStat(name);
+            ShowWarningAsync(name);
+        }
+        finally { lock (_reportInProgress) { _reportInProgress.Remove(pid); } }
+    }
+
     private static void KillAndWarn(int pid, string name)
     {
         lock (_reportInProgress)
@@ -880,7 +920,8 @@ public static class ProcessGuard
             {
                 string msg = "Обнаружен конфликт рабочей и личной сети." + Environment.NewLine + Environment.NewLine
                     + "Закрыто: " + victimName + Environment.NewLine + Environment.NewLine
-                    + "Если конфликт повторится — перезапустите рабочий клиент.";
+                    + "Одновременно могут работать программы только одной группы. "
+                    + "Приоритет у уже запущенной группы — новая программа закрывается.";
                 MessageBox.Show(msg, "AppArbiter", MessageBoxButtons.OK, MessageBoxIcon.Warning,
                     MessageBoxDefaultButton.Button1, (MessageBoxOptions)0x40000);
             }
@@ -909,6 +950,7 @@ public static class ServiceManager
 
     private static List<Rule> _rules = new List<Rule>();
     private static int _graceSec;
+    private static DateTime _startedAt;
     private static int _stopDelaySec;
     private static int _appStartSettleSec;
     private static volatile bool _running;
@@ -935,6 +977,7 @@ public static class ServiceManager
             ProcessGuard.Log("service rule: " + appNames[i] + " -> " + serviceNames[i]
                 + " (initially " + (running ? "running" : "stopped") + ")");
         }
+        _startedAt = DateTime.UtcNow;
         _running = true;
         var t = new Thread(PollLoop);
         t.IsBackground = true;
@@ -1030,6 +1073,9 @@ public static class ServiceManager
             {
                 lock (_lock)
                 {
+                    // Startup grace: первые _graceSec секунд после старта монитора только
+                    // наблюдаем за службами и не запускаем/не останавливаем их (спека service-sync).
+                    bool inStartupGrace = _graceSec > 0 && (DateTime.UtcNow - _startedAt).TotalSeconds < _graceSec;
                     foreach (var rule in _rules)
                     {
                         bool isRunning = IsProcessRunning(rule.AppName);
@@ -1050,27 +1096,14 @@ public static class ServiceManager
                                 ProcessGuard.Log("service: " + rule.AppName + " exited, will stop " + rule.ServiceName + " in " + _stopDelaySec + "s");
                             }
                         }
-                        if (rule.PendingStart && (DateTime.Now - rule.LastChangeTime).TotalSeconds >= _appStartSettleSec)
+                        if (!inStartupGrace && rule.PendingStart && (DateTime.Now - rule.LastChangeTime).TotalSeconds >= _appStartSettleSec)
                         {
                             rule.PendingStart = false;
                             ControlService(rule.ServiceName, true);
                         }
-                        if (rule.PendingStop && (DateTime.Now - rule.LastChangeTime).TotalSeconds >= _stopDelaySec)
+                        if (!inStartupGrace && rule.PendingStop && (DateTime.Now - rule.LastChangeTime).TotalSeconds >= _stopDelaySec)
                         {
                             rule.PendingStop = false;
-                            if (_graceSec > 0)
-                            {
-                                ProcessGuard.Log("service: grace period " + _graceSec + "s before stopping " + rule.ServiceName);
-                                Thread.Sleep(_graceSec * 1000);
-                                if (IsProcessRunning(rule.AppName))
-                                {
-                                    ProcessGuard.Log("service: " + rule.AppName + " restarted during grace, cancelling stop of " + rule.ServiceName);
-                                    rule.WasRunning = true;
-                                    rule.PendingStart = true;
-                                    rule.LastChangeTime = DateTime.Now;
-                                    continue;
-                                }
-                            }
                             if (AnyOwnerRunning(rule.ServiceName, rule.AppName))
                             {
                                 ProcessGuard.Log("service: " + rule.ServiceName + " kept by another owner, not stopping");
