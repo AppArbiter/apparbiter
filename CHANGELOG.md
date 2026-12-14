@@ -3,6 +3,31 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.19] — 2026-12-14
+
+### Исправлено
+- **HTTP-проверка хоста на macOS не шла по редиректам** (находка 15): `curl` без `-L`,
+  успех только при коде 200 — health-URL с `302 → 200` давал «недоступен», тогда как
+  Windows (`AllowAutoRedirect`) шёл по редиректу. Теперь `curl -s -L --max-redirs 5 -4`.
+- **Сторож личного VPN fail-open на ответах 4xx/5xx:** портал за SSO отвечает 302→403/401
+  при включённом рабочем VPN, а обе платформы считали это «хост недоступен» → ярлык личного
+  VPN запускался при работающем рабочем. Теперь при ожидании `down` доступным считается
+  любой полученный HTTP-ответ (4xx/5xx тоже), для ожидания `up` успех — 2xx/3xx,
+  недоступен — только при отсутствии ответа/таймауте. Windows: `Test-HttpHost -ExpectDown`,
+  `MaximumAutomaticRedirections = 5`, `Test-HostCheck` передаёт `expect`; macOS: probe
+  получает 6-й аргумент `expect`.
+
+### Документация
+- OpenSpec: дельта `host-http-redirect-and-guard-answers` заархивирована; `geo-launcher`
+  ADDED «Host check over HTTP»; `USER_INSTRUCTIONS.md`, `ARCHITECTURE.md`.
+
+### Проверки
+- `tools/gate-test.ps1` 115 → 126: мини-HTTP-сервер на loopback (302→200, 403, 500, нет
+  соединения) — expect up/down, лимит редиректов 5, паритет с macOS.
+- `macos/tests/gate-test.sh` 143 → 157: заглушка curl (аргументы `-L`, `--max-redirs 5`,
+  `-4`), коды 200/204/302/401/403/500/000 для up и down, сквозной сторож по HTTP (403 →
+  `cancel`).
+
 ## [1.20.18] — 2026-12-14
 
 ### Изменено

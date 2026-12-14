@@ -487,20 +487,33 @@ function Test-IcmpHost([string]$HostName, [int]$TimeoutSec) {
     } catch { return $false }
 }
 
-function Test-HttpHost([string]$Url, [int]$TimeoutSec) {
+# HTTP-проба хоста (находка 15). Редиректы следуются (до 5 переходов; на macOS — curl -L).
+# Доступен: код 2xx/3xx — URL отвечает. Для сторожа (ожидание «недоступен») доступным
+# считается любой полученный HTTP-ответ, включая 4xx/5xx: корпоративный портал за SSO
+# отвечает 302→403 или 401, и это признак включённого рабочего VPN, а не «хост недоступен»
+# (раньше 403/500 давали down → сторож пропускал личный VPN при включённом рабочем).
+function Test-HttpHost([string]$Url, [int]$TimeoutSec, [bool]$ExpectDown = $false) {
     $resp = $null
     try {
         $req = [System.Net.HttpWebRequest]::Create($Url)
         $req.Timeout = $TimeoutSec * 1000
         $req.Method = 'GET'
         $req.AllowAutoRedirect = $true
+        $req.MaximumAutomaticRedirections = 5
         $req.UserAgent = 'AppArbiterGate'
         $resp = $req.GetResponse()
         $code = [int]$resp.StatusCode
-        return ($code -eq 200)
+        return ($code -ge 200 -and $code -lt 400)
     } catch [System.Net.WebException] {
         $r = $_.Exception.Response
-        if ($r) { try { return ([int]$r.StatusCode -eq 200) } catch { return $false } }
+        if ($r) {
+            try {
+                $c = [int]$r.StatusCode
+                if ($c -ge 200 -and $c -lt 400) { return $true }
+                if ($ExpectDown -and $c -ge 400 -and $c -lt 600) { return $true }
+                return $false
+            } catch { return $false }
+        }
         return $false
     } catch { return $false }
     finally { if ($resp) { try { $resp.Close() } catch { Write-Verbose 'ответ не закрыт' } } }
@@ -546,7 +559,10 @@ function Test-HostCheck($h) {
         }
         'http' {
             if (-not $url) { $url = 'http://' + $hostName + ':' + $port + '/' }
-            $up = Test-HttpHost $url $timeout
+            $expectDown = $false
+            $ev = Get-EntryValue $h 'expect'
+            if ([string]$ev -eq 'down') { $expectDown = $true }
+            $up = Test-HttpHost $url $timeout $expectDown
             return @{ Up = $up; Detail = ('HTTP ' + $url) }
         }
         default {

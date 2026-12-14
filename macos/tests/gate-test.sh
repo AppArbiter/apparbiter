@@ -422,6 +422,49 @@ assert_true 'в отчёте строка о пройденной стране' 
 assert_true 'в отчёте строка о провале хоста' "$(grep -q 'Проверка хоста ping corp.local:443: недоступен, ожидалось — доступен.' "$STUB_LOG" && echo 1 || echo 0)"
 assert_true 'в отчёте обе строки в одном окне' "$(grep -q 'Проверка страны пройдена' "$STUB_LOG" && grep -q 'Проверка хоста' "$STUB_LOG" && echo 1 || echo 0)"
 
+printf '\nHTTP-проверка хоста (находка 15):\n'
+cat > "$STUB/curl_http" <<'EOF'
+#!/bin/sh
+[ -n "${FAKE_HTTP_LOG-}" ] && printf '%s\n' "$*" >> "$FAKE_HTTP_LOG"
+printf '%s' "${FAKE_HTTP_CODE-000}"
+exit 0
+EOF
+chmod +x "$STUB/curl_http"
+G_CURL="$STUB/curl_http"
+FAKE_HTTP_LOG="$WORK/http-args.log"
+export FAKE_HTTP_LOG
+export FAKE_HTTP_CODE
+FAKE_HTTP_CODE='200'
+assert_eq 'http 200, ожидание up → up' "$(gate_host_probe http corp.local 443 https://corp.local/ 2 up)" 'up'
+assert_true 'curl с -L (редирект)' "$(grep -q -- ' -L ' "$FAKE_HTTP_LOG" && echo 1 || echo 0)"
+assert_true 'curl с --max-redirs 5' "$(grep -q -- '--max-redirs 5' "$FAKE_HTTP_LOG" && echo 1 || echo 0)"
+assert_true 'curl с -4' "$(grep -q -- ' -4 ' "$FAKE_HTTP_LOG" && echo 1 || echo 0)"
+FAKE_HTTP_CODE='302'
+assert_eq 'http 302 (после -L), ожидание up → up' "$(gate_host_probe http corp.local 443 https://corp.local/ 2 up)" 'up'
+FAKE_HTTP_CODE='204'
+assert_eq 'http 204, ожидание up → up' "$(gate_host_probe http corp.local 443 https://corp.local/ 2 up)" 'up'
+FAKE_HTTP_CODE='000'
+assert_eq 'http 000, ожидание up → down' "$(gate_host_probe http corp.local 443 https://corp.local/ 2 up)" 'down'
+assert_eq 'http 000, ожидание down → down' "$(gate_host_probe http corp.local 443 https://corp.local/ 2 down)" 'down'
+FAKE_HTTP_CODE='403'
+assert_eq 'http 403, ожидание up → down' "$(gate_host_probe http corp.local 443 https://corp.local/ 2 up)" 'down'
+assert_eq 'сторож: http 403, ожидание down → up' "$(gate_host_probe http corp.local 443 https://corp.local/ 2 down)" 'up'
+FAKE_HTTP_CODE='401'
+assert_eq 'http 401, ожидание up → down' "$(gate_host_probe http corp.local 443 https://corp.local/ 2 up)" 'down'
+FAKE_HTTP_CODE='500'
+assert_eq 'сторож: http 500, ожидание down → up' "$(gate_host_probe http corp.local 443 https://corp.local/ 2 down)" 'up'
+
+# сквозной: сторож по HTTP — портал отвечает 403 → хост жив → блок (рабочий VPN включён)
+FAKE_HTTP_CODE='403'
+FAKE_BUTTON='OK'
+export FAKE_BUTTON
+G_CONF="$WORK/data/http-guard.conf"
+printf 'happ2|Happ2||%s|0|allow|RU|1|http|corp.local|443|https://corp.local/health|down|3|block\n' "$WORK/Applications/NGate.app" > "$G_CONF"
+rm -f "$APPARBITER_LOG_DIR/launcher.log" "$STUB_LOG"
+gate_main 'happ2'
+assert_eq 'сторож HTTP: 403 → cancel' "$(sed -n 's/.*action=\([a-z]*\).*/\1/p' "$APPARBITER_LOG_DIR/launcher.log")" 'cancel'
+assert_true 'сторож HTTP: окно блокировки' "$(grep -q 'заблокирован' "$STUB_LOG" && echo 1 || echo 0)"
+
 printf '\nИТОГ: %s PASS, %s FAIL\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1
 exit 0

@@ -1,6 +1,6 @@
 # AppArbiter — техническое описание для передачи в разработку
 
-**Версия:** 1.20.18
+**Версия:** 1.20.19
 **Платформа:** Windows 10/11
 **Стек:** PowerShell 5.1 + C# (inline через `Add-Type`)
 
@@ -940,7 +940,9 @@ id|label|bundleid|path|country_enabled|country_mode|country_code|host_enabled|ho
 
 Проверки: `gate_verdict_code` (код страны / `mixed` / `noanswer`),
 `gate_country_decision` (`allow`/`deny` → `ok`/`fail`/`unknown`),
-`gate_host_probe` (`tcp` через `nc -z -G`, `ping -c 1 -t`, `http` через `curl` → 200),
+`gate_host_probe` (`tcp` через `nc -z -G`, `ping -c 1 -t`, `http` через `curl -L --max-redirs 5 -4`:
+2xx/3xx — доступен; для ожидания `down` доступен любой HTTP-ответ, включая 4xx/5xx),
+на Windows та же семантика (`Test-HttpHost -ExpectDown`, `AllowAutoRedirect`, лимит 5),
 `gate_host_decision` (сравнение с ожиданием). Настройка — `macos/set-AppArbiterGateCheck.sh`.
 
 ### macOS: обёртка произвольной программы

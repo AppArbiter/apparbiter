@@ -191,6 +191,68 @@ $hH = Test-HostCheck ([pscustomobject]@{})
 Check 'пустой PSCustomObject — умолчание TCP :443' ($hH.Detail -eq 'TCP :443')
 $listener.Stop()
 
+Add-Type -TypeDefinition @'
+using System; using System.Net; using System.Net.Sockets; using System.Text; using System.Threading;
+public static class ArbTinyHttp {
+    public static int Port;
+    public static string Mode = "redir";
+    static TcpListener _l; static Thread _t;
+    public static void Start(string mode) {
+        Mode = mode;
+        _l = new TcpListener(IPAddress.Loopback, 0);
+        _l.Start();
+        Port = ((IPEndPoint)_l.LocalEndpoint).Port;
+        _t = new Thread(Loop); _t.IsBackground = true; _t.Start();
+    }
+    static void Loop() {
+        while (true) {
+            try {
+                TcpClient c = _l.AcceptTcpClient();
+                NetworkStream st = c.GetStream();
+                byte[] buf = new byte[8192];
+                int n = st.Read(buf, 0, buf.Length);
+                string req = Encoding.ASCII.GetString(buf, 0, n < 0 ? 0 : n);
+                string resp;
+                if (Mode == "redir" && req.StartsWith("GET /ok")) resp = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok";
+                else if (Mode == "redir") resp = "HTTP/1.1 302 Found\r\nLocation: /ok\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                else if (Mode == "200") resp = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok";
+                else if (Mode == "403") resp = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                else if (Mode == "500") resp = "HTTP/1.1 500 Oops\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                else resp = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                byte[] b = Encoding.ASCII.GetBytes(resp);
+                st.Write(b, 0, b.Length); st.Flush();
+                c.Close();
+            } catch { break; }
+        }
+    }
+    public static void Stop() { try { _l.Stop(); } catch { } }
+}
+'@
+Write-Host '--- HTTP-проверка хоста: редирект и ответы 4xx/5xx (находка 15) ---'
+[ArbTinyHttp]::Start('redir')
+$uRedir = "http://127.0.0.1:$([ArbTinyHttp]::Port)/"
+Check 'http: 302 → 200 считается доступен' ((Test-HttpHost $uRedir 3) -eq $true)
+Check 'http: редирект — предел 5 переходов' ([regex]::IsMatch($swM, 'MaximumAutomaticRedirections\s*=\s*5'))
+$hR1 = Test-HostCheck @{ method = 'http'; url = $uRedir; timeoutSec = 3; expect = 'up' }
+Check 'http: Test-HostCheck 302→200, expect up — Up' ($hR1.Up -eq $true)
+[ArbTinyHttp]::Stop()
+[ArbTinyHttp]::Start('403')
+$u403 = "http://127.0.0.1:$([ArbTinyHttp]::Port)/"
+Check 'http: 403 при expect up — не доступен' ((Test-HttpHost $u403 3) -eq $false)
+Check 'http: 403 при expect down (сторож) — доступен' ((Test-HttpHost $u403 3 $true) -eq $true)
+$hR2 = Test-HostCheck @{ method = 'http'; url = $u403; timeoutSec = 3; expect = 'down' }
+Check 'http: Test-HostCheck 403, expect down — Up' ($hR2.Up -eq $true)
+$hR3 = Test-HostCheck @{ method = 'http'; url = $u403; timeoutSec = 3; expect = 'up' }
+Check 'http: Test-HostCheck 403, expect up — Down' ($hR3.Up -eq $false)
+[ArbTinyHttp]::Stop()
+[ArbTinyHttp]::Start('500')
+$u500 = "http://127.0.0.1:$([ArbTinyHttp]::Port)/"
+Check 'http: 500 при expect down — доступен' ((Test-HttpHost $u500 3 $true) -eq $true)
+Check 'http: 500 при expect up — не доступен' ((Test-HttpHost $u500 3) -eq $false)
+[ArbTinyHttp]::Stop()
+Check 'http: нет соединения — Down для обоих ожиданий' (((Test-HttpHost 'http://127.0.0.1:9/' 1) -eq $false) -and ((Test-HttpHost 'http://127.0.0.1:9/' 1 $true) -eq $false))
+Check 'паритет: curl на macOS с -L и --max-redirs 5' ([System.IO.File]::ReadAllText((Join-Path $repo 'macos/AppArbiterGate.sh')).Contains('--max-redirs 5'))
+
 Write-Host '--- отчёт об успехе показывается всегда ---'
 $repC = Format-SuccessReport 'NGate' $true 'RU' "  cf: RU (IP 1.2.3.4)`r`n  ipapi: RU" $false '' $false 'up'
 Check 'страна: строка о проверке страны' ($repC.Contains('Проверка страны пройдена: регион RU.'))

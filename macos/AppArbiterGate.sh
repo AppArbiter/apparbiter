@@ -17,7 +17,7 @@
 #   APPARBITER_DATA_DIR, APPARBITER_LOG_DIR, APPARBITER_CONF
 #   APPARBITER_CURL, APPARBITER_OSASCRIPT, APPARBITER_OPEN
 
-G_VERSION='macos-1.27'
+G_VERSION='macos-1.28'
 G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}"
 G_LOG_DIR="${APPARBITER_LOG_DIR:-$HOME/Library/Logs/AppArbiter}"
 G_CONF="${APPARBITER_CONF:-$G_DATA_DIR/launchers.conf}"
@@ -541,7 +541,7 @@ gate_decide() {
 
 # up | down. Способы: tcp (nc -z), ping, http (curl -> код 200).
 gate_host_probe() {
-    _q_method=$1; _q_host=$2; _q_port=$3; _q_url=$4; _q_timeout=$5
+    _q_method=$1; _q_host=$2; _q_port=$3; _q_url=$4; _q_timeout=$5; _q_expect=$6
     case "$_q_method" in
         ping)
             if [ -n "$G_PING" ] && "$G_PING" -c 1 -t "$_q_timeout" "$_q_host" >/dev/null 2>&1; then
@@ -554,9 +554,19 @@ gate_host_probe() {
             if [ -z "$_q_url" ]; then _q_url="http://$_q_host:$_q_port/"; fi
             _q_code=''
             if [ -n "$G_CURL" ]; then
-                _q_code=$("$G_CURL" -s -o /dev/null -w '%{http_code}' --max-time "$_q_timeout" "$_q_url" 2>/dev/null)
+                # -L: идти по редиректам (302 → 200), --max-redirs 5: без циклов, -4: IPv4.
+                # 2xx/3xx — URL отвечает. Сторожу (ожидание down) любой HTTP-ответ (4xx/5xx
+                # тоже) означает «хост жив»: портал за SSO отвечает 302→403/401 при
+                # включённом рабочем VPN — иначе сторож пропускал бы личный VPN (fail-open).
+                _q_code=$("$G_CURL" -s -L --max-redirs 5 -4 -o /dev/null -w '%{http_code}' --max-time "$_q_timeout" "$_q_url" 2>/dev/null)
             fi
-            if [ "$_q_code" = '200' ]; then printf 'up'; else printf 'down'; fi
+            case "$_q_code" in
+                2[0-9][0-9]|3[0-9][0-9]) printf 'up' ;;
+                4[0-9][0-9]|5[0-9][0-9])
+                    if [ "$_q_expect" = 'down' ]; then printf 'up'; else printf 'down'; fi
+                    ;;
+                *) printf 'down' ;;
+            esac
             ;;
         *)
             if [ -n "$G_NC" ] && "$G_NC" -z -G "$_q_timeout" "$_q_host" "$_q_port" >/dev/null 2>&1; then
@@ -860,7 +870,7 @@ $_m_details"
     fi
 
     if [ "$G_H_EN" = '1' ]; then
-        _m_up=$(gate_host_probe "$G_H_METHOD" "$G_H_HOST" "$G_H_PORT" "$G_H_URL" "$G_H_TIMEOUT")
+        _m_up=$(gate_host_probe "$G_H_METHOD" "$G_H_HOST" "$G_H_PORT" "$G_H_URL" "$G_H_TIMEOUT" "$G_H_EXPECT")
         _m_hdetail="$G_H_METHOD $G_H_HOST:$G_H_PORT"
         _m_hup=$_m_up
         _m_svc="$_m_svc|host=$G_H_METHOD:$G_H_HOST:$G_H_PORT:$_m_up"
