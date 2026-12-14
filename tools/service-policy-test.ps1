@@ -290,6 +290,52 @@ Check 'находка 31: Invoke-Status — службы через Get-ClientSe
 Check 'находка 31: Status сохраняет формат «служба X: статус, запуск: тип»' ($statusFn -match 'служба \{0\}: \{1\}, запуск: \{2\}')
 Check 'находка 31: Status не фильтрует службы только по каталогу' (-not ($statusFn -match "Where-Object \{ \\\$active -contains \\\$_.id -and \\\$_.service \}"))
 
+Write-Host '--- находка 32: уже «Вручную» — без Set/Stop-Service и без original ---'
+foreach ($t in (Get-FunctionText 'AppArbiterSetup.ps1' @('Apply-ServiceStartup'))) { . ([ScriptBlock]::Create($t)) }
+$script:SetSvcCalls = @(); $script:StopSvcCalls = @(); $script:GuiProcs = @()
+function Set-Service { param([string]$Name, [string]$StartupType, $ErrorAction) $script:SetSvcCalls += "$Name=$StartupType" }
+function Stop-Service { param([string]$Name, [switch]$Force, $ErrorAction) $script:StopSvcCalls += $Name }
+function Get-Process { param([string]$Name, $ErrorAction) if ($script:GuiProcs -contains $Name) { return [pscustomobject]@{ Name = $Name } } }
+
+$svcSet = @(
+    [pscustomobject]@{ id = 'happ'; label = 'Happ'; service = 'HappService'; gui = 'happ'; start = 'Automatic' },
+    [pscustomobject]@{ id = 'ngate'; label = 'NGate'; service = 'ngatetunservice'; gui = 'ngateclient'; start = 'Manual' }
+)
+$script:SetSvcCalls = @(); $script:StopSvcCalls = @(); $script:GuiProcs = @()
+$r = Apply-ServiceStartup $svcSet
+Check 'Manual: Set-Service не вызывается' (-not (@($script:SetSvcCalls) -match '^ngatetunservice'))
+Check 'Manual: Stop-Service не вызывается' (-not (@($script:StopSvcCalls) -contains 'ngatetunservice'))
+Check 'Manual: в serviceStartupOriginal не пишется' (-not ($r.original.ContainsKey('ngatetunservice')))
+Check 'Manual: id попадает в manual (политика запишется)' (@($r.manual) -contains 'ngate')
+Check 'Automatic: Set-Service -> Manual' (@($script:SetSvcCalls) -contains 'HappService=Manual')
+Check 'Automatic: original = Automatic' ($r.original['HappService'] -eq 'Automatic')
+Check 'Automatic без GUI: служба остановлена' (@($script:StopSvcCalls) -contains 'HappService')
+Check 'Automatic: id в manual' (@($r.manual) -contains 'happ')
+
+$script:SetSvcCalls = @(); $script:StopSvcCalls = @(); $script:GuiProcs = @('happ')
+$r2 = Apply-ServiceStartup @($svcSet[0])
+Check 'Automatic с запущенным GUI: Stop-Service не вызывается' (@($script:StopSvcCalls).Count -eq 0)
+Check 'Automatic с GUI: original всё равно записан' ($r2.original['HappService'] -eq 'Automatic')
+
+# Install (передаёт весь список) и Update (фильтр start -ne Manual) — original одинаковый
+$need = @($svcSet | Where-Object { $_.start -ne 'Manual' })
+$script:GuiProcs = @()
+$ri = Apply-ServiceStartup $svcSet
+$ru = Apply-ServiceStartup $need
+Check 'Install и Update: original одинаков (только переведённые)' (((@($ri.original.Keys) | Sort-Object) -join ',') -eq ((@($ru.original.Keys) | Sort-Object) -join ','))
+Check 'Install: manual включает уже-Manual (политика)' (@($ri.manual) -contains 'ngate')
+Check 'Update: фильтр need оставляет только переводимые' (-not (@($ru.manual) -contains 'ngate'))
+
+$updFn32 = [regex]::Match($setupSrc2, '(?s)function Invoke-Update \{.*?\r?\n\}').Value
+Check 'Update: уже-Manual без политики не пишет original=Manual' (-not ($updFn32 -match "recOrig\[\\`$s\.service\] = 'Manual'"))
+Check 'Update: уже-Manual без политики получает политику без original' (($updFn32 -match '\$recIds \+= \$s\.id') -and ($updFn32 -match 'Merge-ServicePolicy @\{ manual = \$recIds; original = \$recOrig \}'))
+$applyFn32 = (Get-FunctionText 'AppArbiterSetup.ps1' @('Apply-ServiceStartup'))[0]
+Check 'Apply-ServiceStartup: Manual пропускается до Set-Service' ($applyFn32.IndexOf("if (`$s.start -eq 'Manual')") -ge 0 -and $applyFn32.IndexOf("if (`$s.start -eq 'Manual')") -lt $applyFn32.IndexOf('Set-Service -Name'))
+Check 'Apply-ServiceStartup: Manual — continue (без Stop-Service)' ($applyFn32 -match "уже «Вручную»: тип не меняется[\s\S]{0,200}continue")
+$consentFn32 = (Get-FunctionText 'AppArbiterSetup.ps1' @('Show-ServiceStartupConsent'))[0]
+Check 'окно согласия: легенда про серые (уже Вручную) с пояснением' ($consentFn32.Contains('Серые — уже «Вручную»: тип не меняется'))
+Check 'консоль согласия: строка про уже «Вручную»' ($consentFn32.Contains('Службы, уже стоящие «Вручную», тип не меняют'))
+
 Remove-Item $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host ''
 Write-Host ("Итого: {0} ok, {1} FAIL" -f $script:pass, $script:fail)

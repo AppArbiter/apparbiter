@@ -216,6 +216,8 @@ Check 'находка 21: USER_INSTRUCTIONS — установка «тольк�
 Check 'находка 21: QUICKSTART — установка только ярлыков требует админа' ((Read-Text 'docs/QUICKSTART.md').Contains('установка требует прав администратора') -and -not (Read-Text 'docs/QUICKSTART.md').Contains('без сторожа, без прав администратора'))
 Check 'находка 21: ARCHITECTURE — чек-лист раннего отказа без админа' ((Read-Text 'docs/ARCHITECTURE.md').Contains("ранний отказ «Действие 'Install' требует запуска от администратора…»"))
 Check 'находка 31: ARCHITECTURE — службы установщика/Status по правилам монитора' ((Read-Text 'docs/ARCHITECTURE.md').Contains('(`Get-ClientServices`) вычисляются по той же логике, что `Resolve-AppConfig` монитора'))
+Check 'находка 32: ARCHITECTURE — уже «Вручную» пропускаются до Set-Service' ((Read-Text 'docs/ARCHITECTURE.md').Contains('`Apply-ServiceStartup` пропускает до `Set-Service`: тип не меняется, служба не останавливается'))
+Check 'находка 32: USER_INSTRUCTIONS — службы уже «Вручную» не трогаются' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('Службы, которые уже стоят «Вручную», установщик не трогает: тип не меняется и служба'))
 Check 'харнесс индекса программ' (Test-Path (Join-Path $repo 'tools/exe-index-test.ps1'))
 Check 'CI: харнесс индекса программ' ((Read-Text '.github/workflows/docs.yml').Contains('exe-index-test.ps1'))
 Check 'харнесс хода установки' (Test-Path (Join-Path $repo 'tools/install-flow-test.ps1'))

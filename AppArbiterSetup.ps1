@@ -36,7 +36,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.29'
+$AppVersion   = '1.20.30'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -712,6 +712,7 @@ function Show-ServiceStartupConsent($services, [bool]$useGui) {
         foreach ($l in $lines) { Show-Info $l }
         Show-Info 'Служба с типом «Автоматически» поднимается при загрузке Windows и работает без клиента.'
         Show-Info '«Вручную» — служба запускается только вместе с клиентом. Исходный тип вернётся при удалении AppArbiter.'
+        Show-Info 'Службы, уже стоящие «Вручную», тип не меняют: они просто будут управляться без GUI (без остановки).'
         $ans = Read-Host 'Перевести эти службы в «Вручную»? (Y/n)'
         return ($ans -notmatch '^(n|no|н|нет)$')
     }
@@ -755,7 +756,7 @@ function Show-ServiceStartupConsent($services, [bool]$useGui) {
         [void]$list.Items.Add($it)
     }
     $legend = New-Object System.Windows.Forms.Label
-    $legend.Text = 'Выделено то, что будет переведено в «Вручную».'
+    $legend.Text = 'Выделено то, что будет переведено в «Вручную». Серые — уже «Вручную»: тип не меняется, будут управляться без GUI.'
     $legend.ForeColor = [System.Drawing.Color]::FromArgb(192, 64, 0)
     $legend.Location = New-Object System.Drawing.Point(12, 206)
     $legend.Size = New-Object System.Drawing.Size(496, 18)
@@ -789,6 +790,14 @@ function Show-ServiceStartupConsent($services, [bool]$useGui) {
 function Apply-ServiceStartup($services) {
     $manual = @(); $original = @{}
     foreach ($s in @($services)) {
+        if ($s.start -eq 'Manual') {
+            # Уже «Вручную» (находка 32): тип не меняем, в serviceStartupOriginal не пишем
+            # (возвращать нечего) и службу НЕ останавливаем — только записываем политику
+            # manual. Раньше Install гасил её без согласия и писал original='Manual'.
+            $manual += $s.id
+            Show-Info "$($s.label): $($s.service) — уже «Вручную»: тип не меняется, будет управляться без GUI"
+            continue
+        }
         try {
             Set-Service -Name $s.service -StartupType Manual -ErrorAction Stop
         } catch { Show-Warn "$($s.service): не удалось изменить тип запуска ($($_.Exception.Message))"; continue }
@@ -2252,7 +2261,9 @@ function Invoke-Update {
             $recIds = @(); $recOrig = @{}
             foreach ($s in @($svcs0)) {
                 if ($s.start -eq 'Manual' -and -not $havePolicy.ContainsKey($s.id)) {
-                    $recIds += $s.id; $recOrig[$s.service] = 'Manual'
+                    # Возвращать типу Manual нечего — в serviceStartupOriginal не пишем
+                    # (находка 32); политика manual записывается без изменения типа.
+                    $recIds += $s.id
                 }
             }
             if (@($recIds).Count -gt 0) {

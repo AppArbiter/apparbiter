@@ -3,6 +3,33 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.30] — 2026-12-14
+
+### Исправлено (находка 32)
+- **Уже «Вручную» службы больше не гасятся установкой и не пишутся в `serviceStartupOriginal`.**
+  `Apply-ServiceStartup` пропускает службу с типом `Manual` до `Set-Service`: тип не меняется,
+  `Stop-Service` не вызывается, в `serviceStartupOriginal` она не попадает (возвращать
+  нечего), id только попадает в список политики `manual`. Раньше Install останавливал
+  работающую Manual-службу без запущенного GUI без согласия (легенда окна обещала «не
+  затрагивается») и писал `original = 'Manual'`; Update такие службы фильтровал.
+- `Update`: ветка «уже Manual без политики» больше не пишет `serviceStartupOriginal =
+  'Manual'` — только политику.
+- Тексты согласия: легенда окна — «Серые — уже „Вручную": тип не меняется, будут
+  управляться без GUI»; в консольном режиме — дополнительная строка.
+
+### Документация
+- `docs/ARCHITECTURE.md` §6.1, `USER_INSTRUCTIONS.md` §«Тип запуска службы клиента».
+
+### OpenSpec
+- `install-and-startup`: ADDED «Already-manual services keep type and are not stopped»
+  (4 сценария); дельта `already-manual-services-untouched` заархивирована.
+
+### Проверки
+- `tools/service-policy-test.ps1` 97 → 116: Manual — без Set/Stop-Service и original;
+  Automatic — перевод, original, остановка только без GUI; с GUI — без остановки;
+  Install vs Update — одинаковый original; статика Apply/Update/текстов. `docs-test`
+  175 → 177.
+
 ## [1.20.29] — 2026-12-14
 
 ### Исправлено (находка 31)
