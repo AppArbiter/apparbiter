@@ -77,6 +77,49 @@ Ok 'дубликат клиента снимается' ($src.Contains('$entries
 Ok 'создание по местам записи' ($src.Contains('$locsForEntry = @($locations)'))
 Ok 'лишний ярлык удаляется' ($src.Contains('Удалён лишний ярлык'))
 Ok 'слияние учитывает места записи' ($src.Contains("if (`$e.ContainsKey('locations') -and `$e.locations) { `$locs = @(`$e.locations) }"))
+Ok 'слияние сохраняет признак личного VPN' ($src.Contains("`$rec['guard'] = `$true"))
+
+Write-Host '--- Install-Launchers целиком: запись сторожа ---'
+# Заглушки файловой системы и COM: проверяем только то, что попадает в launchers.json.
+foreach ($n in @('Get-PersonalLauncherApp', 'Install-Launchers')) { . ([scriptblock]::Create((Get-FunctionText $n))) }
+function Show-Info([string]$t) { }
+function Show-Ok([string]$t) { }
+function Show-Warn([string]$t) { }
+function Show-Err([string]$t) { Write-Host "  err: $t" }
+function Show-Title([string]$t) { }
+function Find-AnyExe($p) { foreach ($x in @($p)) { if ($x -like 'happ*') { return 'C:\Happ.exe' } }; return $null }
+function Find-LauncherExe($a) { return $null }
+function Get-LauncherApp($id) { return $null }
+function Get-LauncherShortcutDir($loc) { return $null }
+function New-LauncherShortcut($e, $loc, $sp) { return $true }
+function Install-ShortcutBuilder($l) { }
+$LauncherOldWarn = ''
+$script:PersonalLauncherApps = @(@{ id = 'happ'; label = 'Happ'; patterns = @('happ.exe') })
+$script:LauncherApps = @()
+$script:DataDir = Join-Path ([System.IO.Path]::GetTempPath()) ('arb-guard-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force $script:DataDir | Out-Null
+$oldCountry = [ordered]@{ country = [ordered]@{ enabled = $true; mode = 'allow'; code = 'RU' }
+                          host = [ordered]@{ enabled = $false; method = 'tcp'; host = ''; port = 443; url = ''; expect = 'up'; timeoutSec = 3 }
+                          onFail = 'block' }
+@{ version = 3; apps = @(
+    [ordered]@{ id = 'ngate'; label = 'NGate'; exePath = 'C:\ngate.exe'; args = ''; check = $oldCountry; locations = @('desktop') },
+    [ordered]@{ id = 'happ'; label = 'Happ'; exePath = 'C:\Happ.exe'; args = ''; check = $oldCountry; locations = @('desktop') }
+) } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $script:DataDir 'launchers.json') -Encoding UTF8
+Install-Launchers @{ apps = @(); locations = @('desktop'); ctor = $false
+                     guard = @{ enabled = $true; appId = 'happ'; method = 'tcp'; host = 'corp.local'; port = 443; url = '' } }
+$j = Get-Content -LiteralPath (Join-Path $script:DataDir 'launchers.json') -Raw | ConvertFrom-Json
+$h = $j.apps | Where-Object { $_.id -eq 'happ' }
+Ok 'запись сторожа создана' ($null -ne $h)
+Ok 'сторож: проверка хоста включена' ($h.check.host.enabled)
+Ok 'сторож: хост записан' ($h.check.host.host -eq 'corp.local')
+Ok 'сторож: ожидание недоступен' ($h.check.host.expect -eq 'down')
+Ok 'сторож: проверка страны выключена' (-not $h.check.country.enabled)
+Ok 'сторож: запись помечена guard' ($h.guard -eq $true)
+Ok 'сторож: рабочие записи сохранены' (@($j.apps | Where-Object { $_.id -eq 'ngate' }).Count -eq 1)
+Remove-Item -LiteralPath $script:DataDir -Recurse -Force -ErrorAction SilentlyContinue
+
+Write-Host '--- удаление ярлыков (замечание 1) ---'
+Ok 'удаление снимает ярлык конструктора' ((Get-FunctionText 'Remove-LauncherShortcuts').Contains('Конструктор ярлыков.lnk'))
 
 Write-Host "итог: $script:pass ok, $script:fail FAIL"
 if ($script:fail -gt 0) { exit 1 }

@@ -215,6 +215,8 @@ Check 'инструмент openspec-check' (Test-Path (Join-Path $repo 'tools/o
 Check 'CI: строгая валидация OpenSpec' ((Read-Text '.github/workflows/docs.yml').Contains('openspec@2.4.1 validate'))
 Check 'CI: локальные проверки OpenSpec' ((Read-Text '.github/workflows/docs.yml').Contains('openspec-check.py'))
 Check 'release-check: незаархивированные витки' ((Read-Text 'tools/release-check.py').Contains('pendingChanges'))
+Check 'конструктор: личный VPN помечается guard' ((Read-Text 'AppArbiterShortcuts.ps1').Contains('$Entry.guard'))
+Check 'удаление снимает ярлык конструктора' ((Read-Text 'AppArbiterSetup.ps1').Contains('Конструктор ярлыков.lnk'))
 Check 'трей: пункт конструктора привязан к Gate' ((Read-Text 'TrayIcon.ps1').Contains('ScriptDir ''launchers'''))
 Check 'лог установщика пишется' ((Read-Text 'AppArbiterSetup.ps1').Contains('Write-InstallLog'))
 Check 'лог установщика описан' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('install.log'))

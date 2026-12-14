@@ -27,3 +27,11 @@
 - [x] 4.2 `install-test.sh` — 57 проверок
 - [x] 4.3 USER_INSTRUCTIONS, QUICKSTART, ARCHITECTURE, VPN_CLIENT_CATALOG, CHANGELOG
 - [ ] 4.4 Живая проверка: Happ/INCY с реальным рабочим хостом на Windows и macOS
+
+## 5. Признак записи и отказ (1.20.9)
+
+- [x] 5.1 Слияние `launchers.json` пишет `guard: true` для записи сторожа
+- [x] 5.2 Конструктор читает и сохраняет `guard`, карточка требует `expect = down`
+- [x] 5.3 Список и CLI-режим помечают такую запись «личный VPN»
+- [x] 5.4 Неудача создания ярлыка сторожа — ошибка с подсказкой, а не молчание
+- [x] 5.5 `launcher-guard-test.ps1`: сквозной прогон `Install-Launchers` (38 проверок)

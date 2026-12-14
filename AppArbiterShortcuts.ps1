@@ -14,7 +14,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppName    = 'AppArbiter'
-$AppVersion = '1.20.8'
+$AppVersion = '1.20.9'
 $AppTitle   = "$AppName $AppVersion — конструктор ярлыков"
 $DataDir    = Join-Path $env:ProgramData 'AppArbiter'
 if (-not $ConfigPath) { $ConfigPath = Join-Path $DataDir 'launchers.json' }
@@ -110,6 +110,7 @@ function Read-Launchers([string]$Path) {
             country   = $country
             host      = $hostc
             onFail    = $onFail
+            guard     = [bool](Get-Prop $a 'guard')
             locations = @($locs)
         }
     }
@@ -141,6 +142,7 @@ function Save-Launchers([string]$Path, $Apps) {
                 }
                 onFail  = $a.onFail
             }
+            guard     = [bool]$a.guard
             locations = @($a.locations)
         }
     }
@@ -187,6 +189,7 @@ if ($Validate) {
             if ($a.country.mode -eq 'deny') { $cText = 'страна != ' + $a.country.code }
         }
         if ($a.host.enabled) { $cText += '; хост ' + $a.host.method + ' ' + $a.host.host }
+        if ($a.guard) { $cText += ' (личный VPN)' }
         Write-Host ("  {0} | {1} | {2} | {3} | {4}" -f $a.id, $a.label, $a.exePath, $cText, $a.onFail)
     }
     exit 0
@@ -208,6 +211,7 @@ function Show-EntryCard($Entry) {
     $dlg = New-Object System.Windows.Forms.Form
     $dlg.Text = 'Ярлык'
     if ($Entry) { $dlg.Text = 'Ярлык — ' + $Entry.label }
+    if ($Entry -and $Entry.guard) { $dlg.Text = 'Ярлык — ' + $Entry.label + ' (личный VPN)' }
     $dlg.StartPosition = 'CenterParent'
     $dlg.FormBorderStyle = 'FixedDialog'
     $dlg.MaximizeBox = $false
@@ -416,6 +420,8 @@ function Show-EntryCard($Entry) {
         if ($Entry.host.port) { $numPort.Value = [int]$Entry.host.port }
         $tUrl.Text = [string]$Entry.host.url
         if ($Entry.host.expect -eq 'down') { $rbDown.Checked = $true } else { $rbUp.Checked = $true }
+        # личный VPN: смысл проверки обратный — хост должен быть НЕдоступен
+        if ($Entry.guard) { $rbDown.Checked = $true; $rbUp.Enabled = $false; $rbDown.Text = 'должен быть недоступен (личный VPN)' }
         switch ($Entry.onFail) {
             'warn'  { $cboFail.SelectedIndex = 1 }
             'allow' { $cboFail.SelectedIndex = 2 }
@@ -505,6 +511,7 @@ function Show-EntryCard($Entry) {
         }
         $expect = 'up'
         if ($rbDown.Checked) { $expect = 'down' }
+        if ($Entry -and $Entry.guard -and $cbHost.Checked) { $expect = 'down' }
 
         $onFail = 'block'
         if ($cboFail.SelectedIndex -eq 1) { $onFail = 'warn' }
@@ -519,6 +526,7 @@ function Show-EntryCard($Entry) {
                            port = $portNum; url = if ($method -eq 'http') { ([string]$tUrl.Text).Trim() } else { '' }
                            expect = $expect; timeoutSec = 3 }
             onFail    = $onFail
+            guard     = [bool]($Entry -and $Entry.guard)
             locations = @($locs)
         }
         $dlg.DialogResult = [System.Windows.Forms.DialogResult]::OK
@@ -563,6 +571,7 @@ function Refresh-List {
         $it = New-Object System.Windows.Forms.ListViewItem $a.label
         [void]$it.SubItems.Add($a.exePath)
         $checkText = 'нет'
+        if ($a.guard) { $checkText = 'личный VPN' }
         if ($a.country.enabled) { $checkText = 'страна = ' + $a.country.code }
         if ($a.country.enabled -and $a.country.mode -eq 'deny') { $checkText = 'страна ≠ ' + $a.country.code }
         if ($a.host.enabled) {
@@ -677,7 +686,8 @@ $btnCreate.add_Click({
         }
     }
     Add-LauncherLog ("создано ярлыков: {0}" -f $n)
-    $msg = "Создано ярлыков: $n"
+    $stamp = (Get-Date).ToString('HH:mm:ss')
+    $msg = "Создано ярлыков: $n — перезаписаны в $stamp." + [Environment]::NewLine + 'Windows сохраняет дату создания файла; свежесть видна по «Дате изменения».'
     if (@($skipped).Count -gt 0) { $msg += "`r`nНе удалось: " + (@($skipped) -join ', ') }
     [System.Windows.Forms.MessageBox]::Show($msg, $AppTitle, 'OK', 'Information') | Out-Null
     $lblStatus.Text = $msg

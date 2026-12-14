@@ -1,6 +1,6 @@
 # AppArbiter — техническое описание для передачи в разработку
 
-**Версия:** 1.20.8
+**Версия:** 1.20.9
 **Платформа:** Windows 10/11
 **Стек:** PowerShell 5.1 + C# (inline через `Add-Type`)
 
@@ -50,7 +50,7 @@ C:\ProgramData\AppArbiter\
 ├── learned-rules.txt ← кэш обученных правил для монитора (action/clientId/group/name/path/parent)
 ├── pending-decision.json ← вопрос по неоднозначному ядру (монитор пишет, трей отвечает)
 ├── launcher.log      ← результат запусков через ярлыки-лаунчеры (UTF-8 BOM, §7.4)
-├── launchers.json    ← программы для ярлыков-лаунчеров (id/label/exePath)
+├── launchers.json    ← программы для ярлыков-лаунчеров (id/label/exePath/check/guard)
 └── launchers\Start-WorkApp.ps1 ← лаунчер (копия из папки установщика)
 ```
 
@@ -804,7 +804,7 @@ VPN на роутере невидим для монитора: на ПК нет
 
 ### 12.5. Файлы и ярлыки
 
-- `launchers.json` в папке данных: `{ version, apps: [{ id, label, exePath }] }`; `config.json` монитора не затрагивается.
+- `launchers.json` в папке данных: `{ version: 3, apps: [{ id, label, exePath, args, guard?, check { country, host, onFail }, locations[] }] }`; `guard: true` — ярлык личного VPN (конструктор требует `host.expect = down`); `config.json` монитора не затрагивается.
 - `launchers\Start-WorkApp.ps1` — копия из папки установщика (`Copy-LauncherRuntime`, также при Update).
 - Ярлык: `TargetPath = powershell.exe`, `Arguments = -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "<...>\launchers\Start-WorkApp.ps1" -App <id>`, `IconLocation = <exePath>,0`, `WindowStyle = 7`.
 - Места: рабочий стол (по умолчанию) и `%AppData%\...\Programs\AppArbiter` (меню Пуск). Панель задач не предлагается: verb `taskbarpin` удалён KB3093266, закрепление возможно только из `explorer.exe`.

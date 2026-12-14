@@ -402,8 +402,11 @@ $listH = [int][regex]::Match($cfgSrc, 'Size 852, (\d+)').Groups[1].Value
 $pageH = 470 - 25
 Check 'вкладки: кнопки не выходят за нижнюю кромку' (($btnY + 30) -le $pageH)
 Check 'вкладки: список не наезжает на кнопки' ((8 + $listH + 8) -le $btnY)
-$svcY = [regex]::Matches($cfgSrc, 'Drawing.Point (\d+), (41[0-9])')
-Check 'вкладка Службы: поля не ниже кромки' (@($svcY | Where-Object { [int]$_.Groups[2].Value + 30 -gt $pageH }).Count -eq 0)
+$svcBtnY = [int][regex]::Match($cfgSrc, '\$btnSvcManual\.Location = New-Object System\.Drawing\.Point 8, (\d+)').Groups[1].Value
+$graceY = [int][regex]::Match($cfgSrc, '\$numGrace\.Location = New-Object System\.Drawing\.Point 250, (\d+)').Groups[1].Value
+$svcFieldY = [int][regex]::Match($cfgSrc, '\$numSvcCheck\.Location = New-Object System\.Drawing\.Point 640, (\d+)').Groups[1].Value
+Check 'вкладка Службы: кнопки не наезжают на поля' (($svcBtnY + 30) -le $graceY)
+Check 'вкладка Службы: поля не ниже кромки' (([Math]::Max($graceY, $svcFieldY) + 24) -le $pageH)
 
 Write-Host ("итог: {0}/{1}" -f $script:pass, ($script:pass + $script:fail))
 if ($script:fail) { exit 1 }

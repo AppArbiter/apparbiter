@@ -28,7 +28,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppTitle = 'AppArbiter — редактор конфигурации'
-$AppVersion = '1.20.8'
+$AppVersion = '1.20.9'
 $MonitorTaskName = 'AppArbiterMonitor'
 
 # %ProgramData% есть только на Windows; вне Windows (проверки в ВМ) — папка скрипта.
@@ -1041,24 +1041,24 @@ $tabServices.Controls.Add($btnSvcNone)
 
 $lblGrace = New-Object System.Windows.Forms.Label
 $lblGrace.Text = 'Задержка перед остановкой службы, с:'
-$lblGrace.Location = New-Object System.Drawing.Point 8, 402
+$lblGrace.Location = New-Object System.Drawing.Point 8, 410
 $lblGrace.Size = New-Object System.Drawing.Size 240, 20
 $tabServices.Controls.Add($lblGrace)
 
 $numGrace = New-Object System.Windows.Forms.NumericUpDown
-$numGrace.Location = New-Object System.Drawing.Point 250, 400
+$numGrace.Location = New-Object System.Drawing.Point 250, 408
 $numGrace.Size = New-Object System.Drawing.Size 70, 24
 $numGrace.Minimum = 0; $numGrace.Maximum = 600
 $tabServices.Controls.Add($numGrace)
 
 $lblSvcCheck = New-Object System.Windows.Forms.Label
 $lblSvcCheck.Text = 'Проверка режима служб, с (0 — только при старте):'
-$lblSvcCheck.Location = New-Object System.Drawing.Point 340, 402
+$lblSvcCheck.Location = New-Object System.Drawing.Point 340, 410
 $lblSvcCheck.Size = New-Object System.Drawing.Size 300, 20
 $tabServices.Controls.Add($lblSvcCheck)
 
 $numSvcCheck = New-Object System.Windows.Forms.NumericUpDown
-$numSvcCheck.Location = New-Object System.Drawing.Point 640, 400
+$numSvcCheck.Location = New-Object System.Drawing.Point 640, 408
 $numSvcCheck.Size = New-Object System.Drawing.Size 70, 24
 $numSvcCheck.Minimum = 0; $numSvcCheck.Maximum = 600
 $tabServices.Controls.Add($numSvcCheck)

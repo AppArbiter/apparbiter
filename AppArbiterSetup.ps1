@@ -36,7 +36,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.8'
+$AppVersion   = '1.20.9'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -1673,7 +1673,8 @@ function Select-LaunchersGui([string]$StepTitle) {
             [void][System.Windows.Forms.MessageBox]::Show('Укажите рабочий хост или снимите галочку личного VPN.', 'AppArbiter')
         } else {
             $gapp = $PersonalLauncherApps[$cboPers.SelectedIndex]
-            $gmethod = @('tcp', 'ping', 'http')[$cboM.SelectedIndex]
+            $gmethod = 'tcp'
+            if ($cboM.SelectedIndex -ge 0) { $gmethod = @('tcp', 'ping', 'http')[$cboM.SelectedIndex] }
             $guard = @{ enabled = $true; appId = $gapp.id; method = $gmethod; host = $ghost; port = [int]$numP.Value; url = '' }
         }
     }
@@ -1882,11 +1883,11 @@ function Install-Launchers($sel) {
     if ($guardOn) {
         $ga = Get-PersonalLauncherApp $guardSel.appId
         if ($null -eq $ga) {
-            Show-Warn ("Ярлык личного VPN: неизвестная программа '{0}'." -f $sel.guard.appId)
+            Show-Err ("Ярлык личного VPN НЕ создан: неизвестная программа '{0}'. Создайте его в Конструкторе ярлыков." -f $guardSel.appId)
         } else {
             $gexe = Find-AnyExe $ga.patterns
             if ($null -eq $gexe) {
-                Show-Warn ("Ярлык личного VPN: не найден {0} — пропускаю." -f ($ga.patterns -join ', '))
+                Show-Err ("Ярлык личного VPN НЕ создан: не найден {0}. Создайте его в Конструкторе ярлыков." -f ($ga.patterns -join ', '))
             } else {
                 # одна программа — один ярлык: обычная запись того же клиента уступает сторожу
                 $entries = @($entries | Where-Object { $_.id -ne $ga.id })
@@ -1936,10 +1937,13 @@ function Install-Launchers($sel) {
                     onFail  = 'block'
                 }
             }
-            $merged += [ordered]@{
+            $rec = [ordered]@{
                 id = $e.id; label = $e.label; exePath = $e.exePath; args = $argsText
                 check = $check; locations = @($locs)
             }
+            # признак «ярлык личного VPN»: конструктор по нему требует «хост НЕдоступен»
+            if ($e.ContainsKey('guard') -and $e.guard) { $rec['guard'] = $true }
+            $merged += $rec
         }
         # записи, созданные конструктором и не входящие в список установщика, не теряем
         $knownIds = @($entries | ForEach-Object { $_.id })
@@ -2001,6 +2005,9 @@ function Remove-LauncherShortcuts {
             $lnk = Join-Path $dir ($label + ' (проверка VPN).lnk')
             if (Test-Path $lnk) { Remove-Item $lnk -Force; Show-Ok "Удалён ярлык: $lnk" }
         }
+        # ярлык Конструктора ярлыков создаётся установщиком вне launchers.json
+        $ctorLnk = Join-Path $dir 'Конструктор ярлыков.lnk'
+        if (Test-Path -LiteralPath $ctorLnk) { Remove-Item -LiteralPath $ctorLnk -Force; Show-Ok "Удалён ярлык: $ctorLnk" }
     }
     $menuDir = Get-LauncherShortcutDir 'startmenu'
     if ($menuDir -and (Test-Path $menuDir)) {
