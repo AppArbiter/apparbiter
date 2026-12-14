@@ -28,7 +28,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppTitle = 'AppArbiter — редактор конфигурации'
-$AppVersion = '1.20.24'
+$AppVersion = '1.20.25'
 $MonitorTaskName = 'AppArbiterMonitor'
 
 # %ProgramData% есть только на Windows; вне Windows (проверки в ВМ) — папка скрипта.
@@ -855,12 +855,98 @@ function Sync-ActiveClients {
 }
 
 # Запись программы: каталожной — в clientOverrides, своей — в customClients.
+# ---------- находка 05: уточнения матчеров при правке карточки ----------
+# Уточнённый матчер — кроме имени есть parentName / pathContains / cmdlineContains.
+function Test-MatcherRefined($m) {
+    if (-not $m) { return $false }
+    foreach ($k in @('parentName', 'pathContains', 'cmdlineContains')) {
+        $v = Get-Prop $m $k
+        if ($v -and ([string]$v).Trim()) { return $true }
+    }
+    return $false
+}
+
+# Канонический ключ матчера для сравнения наборов (порядок матчеров не важен).
+function Get-MatcherKey($m) {
+    $h = [ordered]@{}
+    foreach ($k in @('name', 'parentName', 'pathContains', 'cmdlineContains')) {
+        $v = Get-Prop $m $k
+        if ($v -and ([string]$v).Trim()) { $h[$k] = ([string]$v).Trim() }
+    }
+    return ([pscustomobject]$h | ConvertTo-Json -Compress)
+}
+function Test-MatchersSame($a, $b) {
+    $ka = @(@($a) | Where-Object { $_ } | ForEach-Object { Get-MatcherKey $_ } | Sort-Object) -join ';'
+    $kb = @(@($b) | Where-Object { $_ } | ForEach-Object { Get-MatcherKey $_ } | Sort-Object) -join ';'
+    return ($ka -eq $kb)
+}
+
+# Матчеры по введённым именам: прежние имена сохраняют уточнения (копия объекта),
+# новые — только name. Так карточка не превращает «xray (parentName Happ)» в «любой
+# xray» (тогда монитор гасил бы чужие ядра v2rayN/Xray при работе рабочей программы).
+function Merge-ProgramMatchers($current, $names) {
+    $out = @()
+    $seen = @{}
+    foreach ($nm in @($names)) {
+        $n = ([string]$nm).Trim()
+        if (-not $n) { continue }
+        $lk = $n.ToLowerInvariant()
+        if ($seen.ContainsKey($lk)) { continue }
+        $seen[$lk] = $true
+        $found = $null
+        foreach ($m in @($current)) {
+            if ($m -and ([string](Get-Prop $m 'name')).ToLowerInvariant() -eq $lk) { $found = $m; break }
+        }
+        if ($found) { $out += (($found | ConvertTo-Json -Depth 5) | ConvertFrom-Json) }
+        else { $out += [pscustomobject]@{ name = $n } }
+    }
+    return $out
+}
+
+# Уточнённые правила, которые удаляются выбранным списком имён (карточка предупреждает).
+function Get-DroppedRefinedMatchers($current, $names) {
+    $have = @{}
+    foreach ($nm in @($names)) { $n = ([string]$nm).Trim(); if ($n) { $have[$n.ToLowerInvariant()] = $true } }
+    $out = @()
+    foreach ($m in @($current)) {
+        if (-not $m) { continue }
+        $n = [string](Get-Prop $m 'name')
+        if (-not $n) { continue }
+        if ($have.ContainsKey($n.ToLowerInvariant())) { continue }
+        if (Test-MatcherRefined $m) { $out += $n }
+    }
+    return $out
+}
+
+# Текущие эффективные матчеры программы: override.match, иначе каталог / customClients.
+function Get-EffectiveMatchers([string]$Id) {
+    $ov = Get-Prop $script:Raw 'clientOverrides'
+    if ($ov) {
+        $o = Get-Prop $ov $Id
+        if ($o) {
+            $om = Get-Prop $o 'match'
+            if ($om) { return @($om) }
+        }
+    }
+    if ($script:Catalog.ContainsKey($Id)) {
+        $cm = Get-Prop $script:Catalog[$Id] 'match'
+        if ($cm) { return @($cm) }
+        return @()
+    }
+    foreach ($cc in Get-List $script:Raw 'customClients') {
+        if ($cc -and [string](Get-Prop $cc 'id') -eq $Id) {
+            return @(Get-List $cc 'match' | Where-Object { $_ -and (Get-Prop $_ 'name') })
+        }
+    }
+    return @()
+}
+
 function Set-Program([string]$Id, [string]$Label, [string[]]$Processes, [string[]]$Services, [string]$Group) {
     if (-not $Id) { $Id = 'custom-' + ([guid]::NewGuid().ToString('N').Substring(0, 8)) }
-    $match = @()
-    foreach ($p in @($Processes | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ } | Select-Object -Unique)) {
-        $match += [pscustomobject]@{ name = [string]$p }
-    }
+    $wanted = @($Processes | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ } | Select-Object -Unique)
+    # Уточнения (parentName/pathContains/cmdlineContains) прежних матчеров сохраняются,
+    # новые имена получают простой матчер по имени (находка 05).
+    $match = @(Merge-ProgramMatchers @(Get-EffectiveMatchers $Id) $wanted)
     $svcs = @($Services | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ } | Select-Object -Unique)
     if ($script:Catalog.ContainsKey($Id)) {
         $ov = Get-Prop $script:Raw 'clientOverrides'
@@ -868,8 +954,15 @@ function Set-Program([string]$Id, [string]$Label, [string[]]$Processes, [string[
         $cur = Get-Prop $ov $Id
         if (-not $cur) { $cur = [pscustomobject]@{}; $ov | Add-Member -NotePropertyName $Id -NotePropertyValue $cur -Force }
         $cur | Add-Member -NotePropertyName label -NotePropertyValue $Label -Force
-        $cur | Add-Member -NotePropertyName match -NotePropertyValue $match -Force
         $cur | Add-Member -NotePropertyName services -NotePropertyValue $svcs -Force
+        # match в override — только если он отличается от каталожного: иначе мусор в
+        # clientOverrides и лишняя копия правила (находка 05).
+        $baseMatch = @(Get-Prop $script:Catalog[$Id] 'match')
+        if (Test-MatchersSame $match $baseMatch) {
+            if ($cur.PSObject.Properties.Name -contains 'match') { $cur.PSObject.Properties.Remove('match') }
+        } else {
+            $cur | Add-Member -NotePropertyName match -NotePropertyValue $match -Force
+        }
         # Политику типа запуска служб карточка НЕ задаёт (находка 04): serviceStartup
         # пишут только вкладка «Службы» (Set-ClientServicePolicy) и установщик (шаг
         # согласия, с записью serviceStartupOriginal). Иначе смена названия программы
@@ -1157,7 +1250,7 @@ function Show-ProgramCard($Client, [bool]$IsNew, [string]$Group) {
     $dlg.Controls.Add($tName)
 
     $l2 = New-Object System.Windows.Forms.Label
-    $l2.Text = 'Процессы — по одному в строке, без .exe'
+    $l2.Text = 'Процессы — по одному в строке, без .exe (уточнения прежних правил сохраняются)'
     $l2.Location = New-Object System.Drawing.Point 12, 62
     $l2.Size = New-Object System.Drawing.Size 600, 18
     $dlg.Controls.Add($l2)
@@ -1249,6 +1342,14 @@ function Show-ProgramCard($Client, [bool]$IsNew, [string]$Group) {
             $lblMsg.Text = ($errs -join "`r`n")
             $script:CardWarned = $false
             return
+        }
+        if ($Client) {
+            # Удаление уточнённого правила (parentName/pathContains) — предупреждаем: без
+            # уточнений правило по имени может задеть чужие процессы (находка 05).
+            $dropped = @(Get-DroppedRefinedMatchers @($Client.Matchers) $procs)
+            if ($dropped.Count -gt 0) {
+                $warns = @($warns) + ('Удаляются уточнённые правила: ' + (@($dropped) -join ', ') + ' — без уточнений правило по имени может задеть чужие процессы.')
+            }
         }
         if ($warns.Count -gt 0 -and -not $script:CardWarned) {
             $lblMsg.ForeColor = [System.Drawing.Color]::DarkOrange

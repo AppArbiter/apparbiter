@@ -10,7 +10,8 @@ if ($perr.Count) { throw "синтаксис: $($perr[0].Message)" }
 $want = @('Read-ConfigRaw','Get-CatalogMap','Get-Prop','Get-List','Get-EffectiveClients','Test-ConfigIssues',
           'Format-IssueReport','Test-HasErrors','Save-ConfigAtomic','Set-RawProp','Set-ClientActive',
           'Remove-FromGroups','Set-ClientGroup','Remove-CustomClient','Reset-Override','Remove-EmptyIds',
-          'Test-ProgramConflict','Sync-ActiveClients','Set-Program','Remove-Program','Get-ClientPolicy','Get-ServicePolicyRu','Set-ClientServicePolicy')
+          'Test-ProgramConflict','Sync-ActiveClients','Set-Program','Remove-Program','Get-ClientPolicy','Get-ServicePolicyRu','Set-ClientServicePolicy',
+          'Test-MatcherRefined','Get-MatcherKey','Test-MatchersSame','Merge-ProgramMatchers','Get-DroppedRefinedMatchers','Get-EffectiveMatchers')
 $defs = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)
 foreach ($name in $want) {
     $f = $defs | Where-Object { $_.Name -eq $name }
@@ -268,6 +269,46 @@ Set-ClientServicePolicy 'iva' 'none'
 Check 'none: пустой override удалён из clientOverrides' (((Get-Prop $script:Raw 'clientOverrides').PSObject.Properties.Match('iva')).Count -eq 0)
 Set-ClientServicePolicy 'iva' 'none'
 Check 'none без override не создаёт пустой объект' (((Get-Prop $script:Raw 'clientOverrides').PSObject.Properties.Match('iva')).Count -eq 0)
+
+Write-Host '--- находка 05: карточка сохраняет уточнения матчеров ---'
+$script:Catalog = $catalog
+$happM = @(Get-Prop $script:Catalog['happ'] 'match')
+$happNames = @($happM | ForEach-Object { [string](Get-Prop $_ 'name') })
+Check 'каталог Happ: xray с parentName' ((@($happM | Where-Object { [string](Get-Prop $_ 'name') -eq 'xray' -and [string](Get-Prop $_ 'parentName') -eq 'Happ' })).Count -eq 1)
+$script:Raw = [pscustomobject]@{
+    activeClients = @('happ')
+    groups = @([pscustomobject]@{ id='personal'; members=@('happ') }, [pscustomobject]@{ id='work'; members=@() })
+    customClients = @()
+    clientOverrides = [pscustomobject]@{}
+}
+[void](Set-Program 'happ' 'Happ (рабочий)' $happNames @('HappService') 'personal')
+$ovH = Get-Prop (Get-Prop $script:Raw 'clientOverrides') 'happ'
+Check '05: смена названия не пишет match в override' (-not ($ovH.PSObject.Properties.Name -contains 'match'))
+Check '05: label сохранён' ([string](Get-Prop $ovH 'label') -eq 'Happ (рабочий)')
+Check '05: эффективные матчеры сохранили parentName' ((@(Get-EffectiveMatchers 'happ' | Where-Object { [string](Get-Prop $_ 'name') -eq 'xray' -and [string](Get-Prop $_ 'parentName') -eq 'Happ' })).Count -eq 1)
+[void](Set-Program 'happ' 'Happ' @($happNames + 'happ-extra') @('HappService') 'personal')
+$ovH2 = Get-Prop (Get-Prop $script:Raw 'clientOverrides') 'happ'
+$m05 = @(Get-Prop $ovH2 'match')
+$mx = @($m05 | Where-Object { [string](Get-Prop $_ 'name') -eq 'xray' })[0]
+Check '05: добавлено имя — xray сохранил parentName' ($null -ne $mx -and [string](Get-Prop $mx 'parentName') -eq 'Happ')
+$me = @($m05 | Where-Object { [string](Get-Prop $_ 'name') -eq 'happ-extra' })[0]
+Check '05: добавлено имя — новое без уточнений' ($null -ne $me -and -not (Test-MatcherRefined $me))
+$dropped = @(Get-DroppedRefinedMatchers $happM @($happNames | Where-Object { $_ -ne 'xray' }))
+Check '05: удаление уточнённого xray — предупреждение' ($dropped -contains 'xray')
+Check '05: без изменений предупреждений нет' (@(Get-DroppedRefinedMatchers $happM $happNames).Count -eq 0)
+Check '05: merge тех же имён равен каталогу' (Test-MatchersSame (Merge-ProgramMatchers $happM $happNames) $happM)
+$script:Raw = [pscustomobject]@{
+    activeClients = @('myapp')
+    groups = @([pscustomobject]@{ id='personal'; members=@('myapp') }, [pscustomobject]@{ id='work'; members=@() })
+    customClients = @([pscustomobject]@{ id='myapp'; label='Моя'; group='personal'; match=@([pscustomobject]@{ name='myapp'; pathContains='\myapp\' }); services=@() })
+    clientOverrides = [pscustomobject]@{}
+}
+[void](Set-Program 'myapp' 'Моя' @('myapp', 'myapp-helper') @() 'personal')
+$cm = @(Get-Prop (@(Get-Prop $script:Raw 'customClients') | Where-Object { (Get-Prop $_ 'id') -eq 'myapp' })[0] 'match')
+$c1 = @($cm | Where-Object { [string](Get-Prop $_ 'name') -eq 'myapp' })[0]
+$c2 = @($cm | Where-Object { [string](Get-Prop $_ 'name') -eq 'myapp-helper' })[0]
+Check '05: своя программа — pathContains сохранён' ($null -ne $c1 -and [string](Get-Prop $c1 'pathContains') -eq '\myapp\')
+Check '05: своя программа — новое имя без уточнений' ($null -ne $c2 -and -not (Test-MatcherRefined $c2))
 
 Write-Host '--- регресс 1.12.1: видимость запуска редактора, колонка статистики, тексты экранов ---'
 $traySrc = Get-Content (Join-Path $repo 'TrayIcon.ps1') -Raw

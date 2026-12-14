@@ -3,6 +3,33 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.25] — 2026-12-14
+
+### Исправлено (находка 05, критично)
+- **Карточка программы теряла уточнения матчеров.** `Set-Program` пересобирал `match` из
+  имён процессов и писал его в `clientOverrides.<id>.match`: `xray {parentName: Happ}`
+  становился «голым» `xray`, и после перезапуска монитора любой процесс xray (ядро
+  v2rayN, Xray CLI) атрибутировался как Happ и гасился при работающей рабочей программе.
+  Достаточно было изменить название.
+- Теперь `Set-Program` сохраняет уточнения прежних эффективных матчеров
+  (`Merge-ProgramMatchers`: override.match, иначе каталог/`customClients`); новые имена
+  получают матчер только по `name`. `clientOverrides.<id>.match` записывается лишь если
+  итоговый набор отличается от каталожного (`Test-MatchersSame`), иначе ключ `match`
+  удаляется (меньше мусора в override). Для своих программ — тот же merge.
+- Карточка: удаление уточнённого правила (parentName/pathContains/cmdlineContains) даёт
+  предупреждение с подтверждением («OK» ещё раз); подсказка в поле процессов.
+
+### Документация
+- `USER_INSTRUCTIONS.md` (карточка: уточнения сохраняются, удаление — с предупреждением),
+  `docs/ARCHITECTURE.md` (редактор, merge матчеров); OpenSpec `client-configuration`
+  ADDED «Card edits keep matcher refinements».
+
+### Проверки
+- `tools/config-editor-test.ps1` 166 → 177: смена названия Happ → `match` не пишется,
+  эффективные матчеры с `parentName`; добавление имени — старое с уточнением, новое без;
+  удаление уточнённого xray — в списке предупреждения; merge тех же имён == каталог;
+  своя программа с `pathContains` сохраняет уточнение.
+
 ## [1.20.24] — 2026-12-14
 
 ### Исправлено (находка 04, критично)
