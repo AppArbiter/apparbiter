@@ -17,7 +17,7 @@ function Get-FunctionText([string]$File, [string[]]$Names) {
 }
 
 # dot-source на уровне скрипта: внутри функции . $sb создаёт функции в её области
-foreach ($t in (Get-FunctionText 'Start-WorkApp.ps1' @('Normalize-Country','Get-Verdict','Get-CountryDecision','Test-HostCheck'))) {
+foreach ($t in (Get-FunctionText 'Start-WorkApp.ps1' @('Normalize-Country','Get-Verdict','Get-CountryDecision','Get-EntryValue','Test-TcpPort','Test-IcmpHost','Test-HttpHost','Test-HostCheck'))) {
     . ([ScriptBlock]::Create($t))
 }
 foreach ($t in (Get-FunctionText 'AppArbiterShortcuts.ps1' @('Get-Prop','Get-List','Get-CountryItems','Read-Launchers','Save-Launchers','Add-LauncherLog'))) {
@@ -50,6 +50,42 @@ $r2 = @(@{ country = 'RU' }, @{ country = 'NL' })
 Check 'разные страны — mixed' ((Get-Verdict $r2) -eq 'mixed')
 $r3 = @(@{ country = '' }, @{ country = '' })
 Check 'нет ответов — noanswer' ((Get-Verdict $r3) -eq 'noanswer')
+
+Write-Host '--- проверка хоста (Test-HostCheck) ---'
+# Живой TCP-порт на loopback и заведомо закрытый. Основной поток Start-WorkApp.ps1
+# собирает проверку хоста в ХЕШ-ТАБЛИЦУ, поэтому здесь вызовы с Hashtable должны
+# работать так же, как с PSCustomObject из launchers.json.
+$listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+$listener.Start()
+$openPort = ($listener.LocalEndpoint).Port
+$closed = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+$closed.Start()
+$closedPort = ($closed.LocalEndpoint).Port
+$closed.Stop()
+
+$hA = Test-HostCheck @{ method = 'tcp'; host = '127.0.0.1'; port = $openPort; timeoutSec = 2 }
+Check 'tcp: открытый порт — Up' ($hA.Up -eq $true)
+Check 'tcp: Detail содержит хост и порт' ($hA.Detail -eq ("TCP 127.0.0.1:" + $openPort))
+Check 'tcp: Detail не «TCP :443» при заданном хосте' ($hA.Detail -ne 'TCP :443')
+
+$hB = Test-HostCheck @{ method = 'tcp'; host = '127.0.0.1'; port = $closedPort; timeoutSec = 2 }
+Check 'tcp: закрытый порт — Down' ($hB.Up -eq $false)
+Check 'tcp: Detail закрытого порта содержит хост' ($hB.Detail -eq ("TCP 127.0.0.1:" + $closedPort))
+
+$hC = Test-HostCheck @{ method = 'ping'; host = '127.0.0.1'; timeoutSec = 1 }
+Check 'ping: Detail содержит хост' ($hC.Detail -eq 'ping 127.0.0.1')
+
+$hF = Test-HostCheck @{ method = 'http'; url = 'http://127.0.0.1:9/'; timeoutSec = 1 }
+Check 'http: Detail содержит url' ($hF.Detail -eq 'HTTP http://127.0.0.1:9/')
+
+$hE = Test-HostCheck ([pscustomobject]@{ method = 'tcp'; host = '127.0.0.1'; port = $openPort; timeoutSec = 2 })
+Check 'Hashtable и PSCustomObject дают одинаковый вердикт' (($hE.Up -eq $hA.Up) -and ($hE.Detail -eq $hA.Detail))
+
+$hG = Test-HostCheck @{}
+Check 'пустая запись — умолчание TCP :443' ($hG.Detail -eq 'TCP :443')
+$hH = Test-HostCheck ([pscustomobject]@{})
+Check 'пустой PSCustomObject — умолчание TCP :443' ($hH.Detail -eq 'TCP :443')
+$listener.Stop()
 
 Write-Host '--- список стран ---'
 $items = Get-CountryItems

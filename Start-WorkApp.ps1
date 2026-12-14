@@ -155,18 +155,39 @@ function Test-HttpHost([string]$Url, [int]$TimeoutSec) {
     finally { if ($resp) { try { $resp.Close() } catch { Write-Verbose 'ответ не закрыт' } } }
 }
 
+# Поле из Hashtable или PSCustomObject: записи launchers.json дают PSCustomObject,
+# а основной поток собирает проверку хоста в хеш-таблицу. До 1.20.7 Test-HostCheck
+# читал поля только через PSObject.Properties — у Hashtable там видны служебные имена
+# (Count, Keys, Values…), поля не находились, и любая проверка хоста всегда давала
+# «TCP :443:down»: сторож личного VPN считал рабочий VPN выключенным (fail-open),
+# а ярлык с ожиданием «доступен» при onFail=block не запускался никогда.
+function Get-EntryValue($obj, [string]$name) {
+    if ($null -eq $obj) { return $null }
+    if ($obj -is [System.Collections.IDictionary]) {
+        if ($obj.Contains($name)) { return $obj[$name] }
+        return $null
+    }
+    if ($obj.PSObject.Properties.Name -contains $name) { return $obj.$name }
+    return $null
+}
+
 # Возвращает @{ Up = bool; Detail = 'метод хост:порт' }
 function Test-HostCheck($h) {
     $method = 'tcp'
-    if ($h.PSObject.Properties.Name -contains 'method' -and $h.method) { $method = ([string]$h.method).ToLowerInvariant() }
+    $mv = Get-EntryValue $h 'method'
+    if ($mv) { $method = ([string]$mv).ToLowerInvariant() }
     $timeout = 3
-    if ($h.PSObject.Properties.Name -contains 'timeoutSec' -and $h.timeoutSec) { $timeout = [int]$h.timeoutSec }
+    $tv = Get-EntryValue $h 'timeoutSec'
+    if ($tv) { $timeout = [int]$tv }
     $hostName = ''
-    if ($h.PSObject.Properties.Name -contains 'host' -and $h.host) { $hostName = [string]$h.host }
+    $hv = Get-EntryValue $h 'host'
+    if ($hv) { $hostName = [string]$hv }
     $port = 443
-    if ($h.PSObject.Properties.Name -contains 'port' -and $h.port) { $port = [int]$h.port }
+    $pv = Get-EntryValue $h 'port'
+    if ($pv) { $port = [int]$pv }
     $url = ''
-    if ($h.PSObject.Properties.Name -contains 'url' -and $h.url) { $url = [string]$h.url }
+    $uv = Get-EntryValue $h 'url'
+    if ($uv) { $url = [string]$uv }
     switch ($method) {
         'ping' {
             $up = Test-IcmpHost $hostName $timeout
