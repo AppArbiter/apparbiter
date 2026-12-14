@@ -14,7 +14,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppName    = 'AppArbiter'
-$AppVersion = '1.20.17'
+$AppVersion = '1.20.18'
 $AppTitle   = "$AppName $AppVersion — конструктор ярлыков"
 $DataDir    = Join-Path $env:ProgramData 'AppArbiter'
 if (-not $ConfigPath) { $ConfigPath = Join-Path $DataDir 'launchers.json' }
@@ -216,7 +216,7 @@ function Show-EntryCard($Entry) {
     $dlg.FormBorderStyle = 'FixedDialog'
     $dlg.MaximizeBox = $false
     $dlg.MinimizeBox = $false
-    $dlg.ClientSize = New-Object System.Drawing.Size(640, 634)
+    $dlg.ClientSize = New-Object System.Drawing.Size(640, 642)
 
     function New-Label([string]$Text, [int]$X, [int]$Y, [int]$W = 590) {
         $l = New-Object System.Windows.Forms.Label
@@ -225,6 +225,16 @@ function Show-EntryCard($Entry) {
         $l.Size = New-Object System.Drawing.Size $W, 18
         $dlg.Controls.Add($l)
         return $l
+    }
+
+    # Горизонтальная линия-разделитель между логическими блоками карточки.
+    function New-Sep([int]$Y) {
+        $p = New-Object System.Windows.Forms.Panel
+        $p.Location = New-Object System.Drawing.Point 12, $Y
+        $p.Size = New-Object System.Drawing.Size 616, 1
+        $p.BackColor = [System.Drawing.Color]::Silver
+        $dlg.Controls.Add($p)
+        return $p
     }
 
     [void](New-Label 'Название (как будет называться ярлык)' 12 10)
@@ -249,6 +259,8 @@ function Show-EntryCard($Entry) {
     $tArgs.Location = New-Object System.Drawing.Point 12, 134
     $tArgs.Size = New-Object System.Drawing.Size 590, 24
     $dlg.Controls.Add($tArgs)
+
+    [void](New-Sep 162)
 
     # ---------- проверка страны ----------
     [void](New-Label 'Проверка страны перед запуском' 12 168)
@@ -291,6 +303,8 @@ function Show-EntryCard($Entry) {
     $lblIso.Location = New-Object System.Drawing.Point 362, 218
     $lblIso.Size = New-Object System.Drawing.Size 260, 18
     $dlg.Controls.Add($lblIso)
+
+    [void](New-Sep 245)
 
     # ---------- проверка хоста ----------
     [void](New-Label 'Проверка доступности хоста' 12 252)
@@ -350,47 +364,51 @@ function Show-EntryCard($Entry) {
     $rbDown.Size = New-Object System.Drawing.Size 340, 22
     $pnlHost.Controls.Add($rbDown)
 
-    [void](New-Label 'Если проверка не прошла' 12 428)
+    [void](New-Sep 430)
+
+    [void](New-Label 'Если проверка не прошла' 12 436)
     $cboFail = New-Object System.Windows.Forms.ComboBox
     $cboFail.DropDownStyle = 'DropDownList'
-    $cboFail.Location = New-Object System.Drawing.Point 12, 448
+    $cboFail.Location = New-Object System.Drawing.Point 12, 456
     $cboFail.Size = New-Object System.Drawing.Size 330, 24
     [void]$cboFail.Items.Add('Не запускать')
     [void]$cboFail.Items.Add('Спросить и разрешить запуск')
     [void]$cboFail.Items.Add('Запускать всегда')
     $dlg.Controls.Add($cboFail)
 
-    [void](New-Label 'Где создать ярлык' 12 484)
+    [void](New-Sep 486)
+
+    [void](New-Label 'Где создать ярлык' 12 492)
     $cbDesktop = New-Object System.Windows.Forms.CheckBox
     $cbDesktop.Text = 'Рабочий стол'
-    $cbDesktop.Location = New-Object System.Drawing.Point 12, 504
+    $cbDesktop.Location = New-Object System.Drawing.Point 12, 512
     $cbDesktop.Size = New-Object System.Drawing.Size 160, 24
     $dlg.Controls.Add($cbDesktop)
     $cbMenu = New-Object System.Windows.Forms.CheckBox
     $cbMenu.Text = 'Меню Пуск'
-    $cbMenu.Location = New-Object System.Drawing.Point 180, 504
+    $cbMenu.Location = New-Object System.Drawing.Point 180, 512
     $cbMenu.Size = New-Object System.Drawing.Size 160, 24
     $dlg.Controls.Add($cbMenu)
 
     $lblMsg = New-Object System.Windows.Forms.Label
-    $lblMsg.Location = New-Object System.Drawing.Point 12, 536
+    $lblMsg.Location = New-Object System.Drawing.Point 12, 544
     $lblMsg.Size = New-Object System.Drawing.Size 616, 44
     $dlg.Controls.Add($lblMsg)
 
     $ok = New-Object System.Windows.Forms.Button
     $ok.Text = 'OK'
-    $ok.Location = New-Object System.Drawing.Point 420, 592
+    $ok.Location = New-Object System.Drawing.Point 420, 600
     $ok.Size = New-Object System.Drawing.Size 94, 30
     $dlg.Controls.Add($ok)
     $cancel = New-Object System.Windows.Forms.Button
     $cancel.Text = 'Отмена'
-    $cancel.Location = New-Object System.Drawing.Point 524, 592
+    $cancel.Location = New-Object System.Drawing.Point 524, 600
     $cancel.Size = New-Object System.Drawing.Size 98, 30
     $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
     $dlg.Controls.Add($cancel)
     $dlg.CancelButton = $cancel
     $dlg.AcceptButton = $ok
-    $dlg.ClientSize = New-Object System.Drawing.Size(640, 634)
+    $dlg.ClientSize = New-Object System.Drawing.Size(640, 642)
 
     # --- заполнение из записи ---
     $setCountry = {

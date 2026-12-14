@@ -409,6 +409,19 @@ assert_eq 'noanswer + хост провал + block → cancel' "$(sed -n 's/.*a
 assert_true 'показан блок, а не вопрос' "$(grep -q 'заблокирован' "$STUB_LOG" && echo 1 || echo 0)"
 assert_true 'нет вопроса «Всё равно запустить»' "$([ -f "$STUB_LOG" ] && grep -q 'Всё равно запустить' "$STUB_LOG" && echo 0 || echo 1)"
 
+printf '\nОтчёт при провале: обе включённые проверки:\n'
+FAKE_CF='loc=RU'; FAKE_IPAPI='{"country":"RU"}'; FAKE_IPINFO='RU'
+FAKE_BUTTON='OK'
+export FAKE_CF FAKE_IPAPI FAKE_IPINFO FAKE_BUTTON
+G_CONF="$WORK/data/both-report.conf"
+printf 'ngate|NGate||%s|1|allow|RU|1|ping|corp.local|443||up|1|block\n' "$WORK/Applications/NGate.app" > "$G_CONF"
+rm -f "$APPARBITER_LOG_DIR/launcher.log" "$STUB_LOG"
+gate_main 'ngate'
+assert_eq 'страна ok + хост провал + block → cancel' "$(sed -n 's/.*action=\([a-z]*\).*/\1/p' "$APPARBITER_LOG_DIR/launcher.log")" 'cancel'
+assert_true 'в отчёте строка о пройденной стране' "$(grep -q 'Проверка страны пройдена: регион RU.' "$STUB_LOG" && echo 1 || echo 0)"
+assert_true 'в отчёте строка о провале хоста' "$(grep -q 'Проверка хоста ping corp.local:443: недоступен, ожидалось — доступен.' "$STUB_LOG" && echo 1 || echo 0)"
+assert_true 'в отчёте обе строки в одном окне' "$(grep -q 'Проверка страны пройдена' "$STUB_LOG" && grep -q 'Проверка хоста' "$STUB_LOG" && echo 1 || echo 0)"
+
 printf '\nИТОГ: %s PASS, %s FAIL\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1
 exit 0

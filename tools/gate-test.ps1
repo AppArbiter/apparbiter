@@ -148,6 +148,13 @@ $decEnd = $swM.IndexOf('if ($launch)', $decStart)
 $decBlock = $swM.Substring($decStart, $decEnd - $decStart)
 Check 'main: ветка manual, без if ($unknown) до onFail' ($decBlock.Contains("`$gateAction -eq 'manual'") -and -not ($decBlock -match 'if \(\$unknown\)'))
 
+Write-Host '--- отчёт при провале: строки всех включённых проверок (и пройденных тоже) ---'
+Check 'отчёт: сборка из $reportLines' ($swM.Contains('$reportLines += ') -and $swM.Contains('$head = ($reportLines -join'))
+Check 'отчёт: main не собирает $head из $failLines' (-not $swM.Contains('$head = ($failLines -join'))
+Check 'отчёт: строка о пройденной стране' ([regex]::IsMatch($swM, 'Проверка страны пройдена: регион \{0\}\.'))
+Check 'отчёт: строка о пройденном хосте' ([regex]::IsMatch($swM, 'Проверка хоста \{0\}: \{1\} \(ожидалось — \{2\}\) — пройдена\.'))
+Check 'отчёт: пройденный хост добавляется в else-ветке проверки' ([regex]::IsMatch($swM, '\} else \{\r?\n\s+\$reportLines \+= \("Проверка хоста \{0\}'))
+
 Write-Host '--- проверка хоста (Test-HostCheck) ---'
 # Живой TCP-порт на loopback и заведомо закрытый. Основной поток Start-WorkApp.ps1
 # собирает проверку хоста в ХЕШ-ТАБЛИЦУ, поэтому здесь вызовы с Hashtable должны

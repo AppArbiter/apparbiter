@@ -129,6 +129,14 @@ Ok 'все четыре радио не добавляются в форму н�
 Ok 'статусная строка двухстрочная (высота 42)' ($ctorSrc.Contains('$lblStatus.Size = New-Object System.Drawing.Size 830, 42'))
 Ok 'окно конструктора вмещает статус (860x472)' ($ctorSrc.Contains('$form.ClientSize = New-Object System.Drawing.Size 860, 472'))
 
+Write-Host '--- карточка: горизонтальные разделители блоков ---'
+Ok 'есть разделитель New-Sep' ($ctorSrc.Contains('function New-Sep'))
+Ok 'четыре разделителя блоков' (([regex]::Matches($ctorSrc, '\[void\]\(New-Sep \d+\)')).Count -eq 4)
+Ok 'линии между блоками (162/245/430/486)' ($ctorSrc.Contains('[void](New-Sep 162)') -and $ctorSrc.Contains('[void](New-Sep 245)') -and $ctorSrc.Contains('[void](New-Sep 430)') -and $ctorSrc.Contains('[void](New-Sep 486)'))
+Ok 'блок «Если не прошла» сдвинут под линию (456)' ($ctorSrc.Contains('$cboFail.Location = New-Object System.Drawing.Point 12, 456'))
+Ok 'блок «Где создать ярлык» сдвинут под линию (492/512)' ($ctorSrc.Contains("New-Label 'Где создать ярлык' 12 492") -and $ctorSrc.Contains('$cbDesktop.Location = New-Object System.Drawing.Point 12, 512'))
+Ok 'карточка выросла под разметку (640x642)' ($ctorSrc.Contains('$dlg.ClientSize = New-Object System.Drawing.Size(640, 642)'))
+
 Write-Host '--- конструктор: настройки записи личного VPN можно менять ---'
 Ok 'переключатель «доступен» не заблокирован' (-not $ctorSrc.Contains('$rbUp.Enabled = $false'))
 Ok 'expect не принудительно down при сохранении' (-not $ctorSrc.Contains('and $cbHost.Checked) { $expect = ''down'' }'))

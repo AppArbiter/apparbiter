@@ -760,8 +760,7 @@ $svcLog  = '-'
 $details = ''
 $hostDetail = ''
 $hostUp = $false
-$failLines = @()
-$unknown = $false
+$reportLines = @()
 $verdict = 'skip'
 
 if ($checkCountry.enabled) {
@@ -774,14 +773,18 @@ if ($checkCountry.enabled) {
     if ($dec -eq 'fail') {
         $want = 'должна быть ' + $checkCountry.code
         if ($checkCountry.mode -eq 'deny') { $want = 'НЕ должна быть ' + $checkCountry.code }
-        $failLines += ("Страна выхода: {0}. Ожидалось: {1}.`r`n{2}" -f $verdict, $want, $details)
+        $reportLines += ("Страна выхода: {0}. Ожидалось: {1}.`r`n{2}" -f $verdict, $want, $details)
     } elseif ($dec -eq 'unknown') {
-        $unknown = $true
         if ($verdict -eq 'mixed') {
-            $failLines += ("Сервисы проверки гео-IP вернули разные страны.`r`n{0}" -f $details)
+            $reportLines += ("Сервисы проверки гео-IP вернули разные страны.`r`n{0}" -f $details)
         } else {
-            $failLines += ("Нет ответа от сервисов проверки гео-IP.`r`n{0}" -f $details)
+            $reportLines += ("Нет ответа от сервисов проверки гео-IP.`r`n{0}" -f $details)
         }
+    } else {
+        # отчёт содержит результат каждой включённой проверки — и пройденной тоже
+        $passLine = ("Проверка страны пройдена: регион {0}." -f $verdict)
+        if ($details) { $passLine += "`r`n" + $details }
+        $reportLines += $passLine
     }
 }
 
@@ -793,16 +796,18 @@ if ($checkHost.enabled) {
     if ($h.Up) { $hostState = 'up' }
     $svcLog = $svcLog + '|host=' + $h.Detail + ':' + $hostState
     $wantUp = ($checkHost.expect -ne 'down')
+    $expectRu = 'доступен'
+    if (-not $wantUp) { $expectRu = 'недоступен' }
+    $gotRu = 'недоступен'
+    if ($h.Up) { $gotRu = 'доступен' }
     if ($wantUp -ne [bool]$h.Up) {
-        $expectRu = 'доступен'
-        if (-not $wantUp) { $expectRu = 'недоступен' }
-        $gotRu = 'недоступен'
-        if ($h.Up) { $gotRu = 'доступен' }
-        $failLines += ("Проверка хоста {0}: {1}, ожидалось — {2}." -f $h.Detail, $gotRu, $expectRu)
+        $reportLines += ("Проверка хоста {0}: {1}, ожидалось — {2}." -f $h.Detail, $gotRu, $expectRu)
         if (-not $wantUp) {
             # ожидание «недоступен» — это сторож рабочего VPN перед запуском личного
-            $failLines += 'Похоже, рабочий VPN включён: хост, доступный только из-под него, отвечает. Закройте рабочий VPN перед запуском личного.'
+            $reportLines += 'Похоже, рабочий VPN включён: хост, доступный только из-под него, отвечает. Закройте рабочий VPN перед запуском личного.'
         }
+    } else {
+        $reportLines += ("Проверка хоста {0}: {1} (ожидалось — {2}) — пройдена." -f $h.Detail, $gotRu, $expectRu)
     }
 }
 
@@ -816,7 +821,7 @@ if ($gateAction -eq 'launch') {
     $launch = $true
     $action = 'launch'
 } else {
-    $head = ($failLines -join "`r`n`r`n")
+    $head = ($reportLines -join "`r`n`r`n")
     if ($gateAction -eq 'manual') {
         # неопределённый вердикт страны и нет определённого провала — решает пользователь
         $text = $head + "`r`n`r`nПроверьте вручную и решите: запустить $label?"
