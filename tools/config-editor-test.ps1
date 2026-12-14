@@ -274,7 +274,7 @@ $buildSrc2 = Get-Content (Join-Path $repo 'tools/build-dist.py') -Raw
 Check 'поставка: конструктор включён' ($buildSrc2 -match 'AppArbiterShortcuts.ps1')
 Check 'трей: пункт «Конструктор ярлыков…»' ($traySrc -match 'Конструктор ярлыков…')
 $gateSrc = Get-Content (Join-Path $repo 'Start-WorkApp.ps1') -Raw
-Check 'gate: учитывает check.onFail' ($gateSrc -match "onFail -eq 'warn'")
+Check 'gate: учитывает check.onFail (block/warn/allow в Get-GateAction)' ($gateSrc -match 'switch \(\$onFail\)' -and $gateSrc -match "'allow' \{ return 'override' \}" -and $gateSrc -match "'warn'  \{ return 'warn' \}")
 Check 'gate: проверка страны включается флагом' ($gateSrc -match '\$checkCountry\.enabled')
 Check 'gate: старый type=none поддержан' ($gateSrc -match "type -ne 'none'")
 Check 'gate: выбор способа проверки хоста' (($gateSrc -match 'Test-TcpPort') -and ($gateSrc -match 'Test-IcmpHost') -and ($gateSrc -match 'Test-HttpHost'))
