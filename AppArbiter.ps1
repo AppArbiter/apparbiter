@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.0
 $ErrorActionPreference = 'SilentlyContinue'
 
-$AppVersion = '1.20.22'
+$AppVersion = '1.20.23'
 
 # Один экземпляр монитора (имя совпадает с проверкой в TrayIcon.ps1)
 $mutex = New-Object System.Threading.Mutex($false, 'Global\AppArbiterMonitor_v1')
@@ -306,10 +306,13 @@ function Update-DataFileAcl {
                 [System.Security.AccessControl.InheritanceFlags]::ObjectInherit,
                 [System.Security.AccessControl.PropagationFlags]::InheritOnly,
                 [System.Security.AccessControl.AccessControlType]::Allow)),
+            # Подпапки (launchers) И файлы в них: ObjectInherit обязателен, иначе файлы в
+            # launchers\ не получают RX, и ярлыки Gate молча не запускаются после первого
+            # тика (находка 03). Без InheritOnly — папка launchers тоже доступна Users.
             (New-Object System.Security.AccessControl.FileSystemAccessRule($users,
                 [System.Security.AccessControl.FileSystemRights]::ReadAndExecute,
-                [System.Security.AccessControl.InheritanceFlags]::ContainerInherit,
-                [System.Security.AccessControl.PropagationFlags]::InheritOnly,
+                ([System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit),
+                [System.Security.AccessControl.PropagationFlags]::None,
                 [System.Security.AccessControl.AccessControlType]::Allow))
         )
         $current = @()
@@ -356,6 +359,45 @@ function Update-DataFileAcl {
                 $changes += "$n : запрет записи для Users"
             }
         } catch { [ProcessGuard]::Log("ERROR: acl $p : $($_.Exception.Message)") }
+    }
+
+    # Лаунчер лежит в подпапке launchers\ — на него ссылаются все ярлыки «(проверка VPN)».
+    # До 1.20.23 правило подпапок не включало ObjectInherit: после первого тика файл
+    # оставался без единого ACE для Users, и запуск ярлыка от обычного пользователя падал
+    # с Access denied при скрытом окне — «клик и ничего» (находка 03). Здесь каждый тик
+    # проверяем: Users — чтение/выполнение (RX) и запрет записи/удаления (Deny).
+    $lps = Join-Path (Join-Path $LogDir 'launchers') 'Start-WorkApp.ps1'
+    if (Test-Path -LiteralPath $lps) {
+        try {
+            $lacl = Get-Acl -Path $lps
+            $ldirty = $false
+            $hasRx = $false
+            $hasDeny = $false
+            foreach ($r in @($lacl.Access)) {
+                if (-not (Test-UsersRule $r)) { continue }
+                if ($r.AccessControlType -eq 'Allow' -and
+                    (($r.FileSystemRights -band [System.Security.AccessControl.FileSystemRights]::ReadAndExecute) -eq [System.Security.AccessControl.FileSystemRights]::ReadAndExecute)) { $hasRx = $true }
+                if ($r.AccessControlType -eq 'Deny' -and -not $r.IsInherited) { $hasDeny = $true }
+            }
+            if (-not $hasRx) {
+                $lacl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($users,
+                    [System.Security.AccessControl.FileSystemRights]::ReadAndExecute,
+                    [System.Security.AccessControl.InheritanceFlags]::None,
+                    [System.Security.AccessControl.PropagationFlags]::None,
+                    [System.Security.AccessControl.AccessControlType]::Allow)))
+                $ldirty = $true
+                $changes += 'launchers\Start-WorkApp.ps1: Users чтение/выполнение'
+            }
+            if (-not $hasDeny) {
+                $lacl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($users, (Get-ScriptWriteDenyRights),
+                    [System.Security.AccessControl.InheritanceFlags]::None,
+                    [System.Security.AccessControl.PropagationFlags]::None,
+                    [System.Security.AccessControl.AccessControlType]::Deny)))
+                $ldirty = $true
+                $changes += 'launchers\Start-WorkApp.ps1: запрет записи для Users'
+            }
+            if ($ldirty) { Set-Acl -Path $lps -AclObject $lacl }
+        } catch { [ProcessGuard]::Log("ERROR: acl $lps : $($_.Exception.Message)") }
     }
 
     $files = @()

@@ -207,6 +207,8 @@ Check 'харнесс хода установки' (Test-Path (Join-Path $repo '
 Check 'CI: харнесс хода установки' ((Read-Text '.github/workflows/docs.yml').Contains('install-flow-test.ps1'))
 Check 'харнесс сторожа ярлыков' (Test-Path (Join-Path $repo 'tools/launcher-guard-test.ps1'))
 Check 'CI: харнесс сторожа ярлыков' ((Read-Text '.github/workflows/docs.yml').Contains('launcher-guard-test.ps1'))
+Check 'харнесс ACL' (Test-Path (Join-Path $repo 'tools/acl-test.ps1'))
+Check 'CI: харнесс ACL' ((Read-Text '.github/workflows/docs.yml').Contains('acl-test.ps1'))
 
 Check 'инструмент repo-meta' (Test-Path (Join-Path $repo 'tools/repo-meta.py'))
 Check 'CI: шаг метаданных' ((Read-Text '.github/workflows/docs.yml').Contains('repo-meta.py'))

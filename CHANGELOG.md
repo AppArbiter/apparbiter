@@ -3,6 +3,38 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.23] — 2026-12-14
+
+### Исправлено (находка 03, критично)
+- **Ярлыки «(проверка VPN)» могли перестать запускаться после первого тика монитора.**
+  Правило `Users` для подпапок папки данных — `ReadAndExecute` с `ContainerInherit` +
+  `InheritOnly` — не включало `ObjectInherit`, поэтому файлы в `launchers\` не
+  наследовали `Users: RX`. После того как монитор на первом тике отключал наследование
+  (`SetAccessRuleProtection($true,$true)`) и снимал все `Users`-Allow,
+  `launchers\Start-WorkApp.ps1` оставался без прав для `Users`, и запуск ярлыка от
+  обычного пользователя падал с `Access denied` при скрытом окне — «клик и ничего».
+  Сразу после установки работало за счёт наследуемого `C:\ProgramData → Users (RX)`.
+- Теперь оба зеркала (установщик `Set-DataAcl` и монитор `Update-DataFileAcl`) задают
+  подпапкам `ReadAndExecute`, `ContainerInherit, ObjectInherit`, `None` (без `InheritOnly`):
+  `launchers\` и файлы в ней наследуют `Users: RX`; `Modify` на файлы данных остаётся
+  только в корне.
+- `Update-DataFileAcl` каждый тик проверяет `launchers\Start-WorkApp.ps1`: `Users RX` и
+  `Deny` записи/удаления, чинит оба ACE (существующие установки самолечатся на первом
+  же тике без переустановки).
+- Установщик: `Protect-RuntimeFiles` защищает лаунчер в `launchers\`; `Copy-LauncherRuntime`
+  снимает запрет перед перезаписью (`Unprotect-RuntimeFile`) и защищает после.
+
+### Документация и CI
+- `docs/ARCHITECTURE.md` (§права на папку данных), OpenSpec `geo-launcher` ADDED
+  «Launchers folder grants Users read access to the launcher script».
+- Новый харнесс `tools/acl-test.ps1`: 10 статических проверок обоих зеркал (идут везде) +
+  живая проверка `Update-DataFileAcl` через `Get-Acl` только на Windows. Подключён в
+  `docs.yml` и `docs-test.ps1`.
+
+### Проверки
+- `tools/acl-test.ps1`: 10 ok, 0 FAIL (на Linux живая часть пропущена). `docs-test.ps1`
+  158 → 160 (харнесс ACL и CI-шаг).
+
 ## [1.20.22] — 2026-12-14
 
 ### Исправлено (находка 65, macOS)

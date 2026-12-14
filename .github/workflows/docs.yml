@@ -45,6 +45,10 @@ jobs:
         shell: pwsh
         run: ./tools/install-flow-test.ps1
 
+      - name: ACL папки данных (находка 03)
+        shell: pwsh
+        run: ./tools/acl-test.ps1
+
       - name: Смена версии (самотест)
         run: python3 tools/bump-version.py --self-test
 

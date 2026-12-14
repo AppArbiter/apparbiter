@@ -36,7 +36,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.22'
+$AppVersion   = '1.20.23'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -519,9 +519,13 @@ function Set-DataAcl {
         $fileRule = New-Object System.Security.AccessControl.FileSystemAccessRule(
             $usersSid, 'Modify', 'ObjectInherit', 'InheritOnly', 'Allow')
         $acl.AddAccessRule($fileRule)
-        # подпапки (launchers) — чтение/выполнение
+        # подпапки (launchers) и файлы в них — чтение/выполнение. ObjectInherit обязателен:
+        # без него файлы в launchers\ (Start-WorkApp.ps1, на который ссылаются все ярлыки
+        # «(проверка VPN)») не получали RX, и после первого тика монитора ярлыки молча не
+        # запускались от обычного пользователя (находка 03). Без InheritOnly —
+        # папка launchers тоже доступна Users.
         $dirRule = New-Object System.Security.AccessControl.FileSystemAccessRule(
-            $usersSid, 'ReadAndExecute', 'ContainerInherit', 'InheritOnly', 'Allow')
+            $usersSid, 'ReadAndExecute', 'ContainerInherit, ObjectInherit', 'None', 'Allow')
         $acl.AddAccessRule($dirRule)
         Set-Acl -Path $DataDir -AclObject $acl
         Show-Ok "ACL: Users чтение/выполнение папки, Modify на файлы данных"
@@ -567,6 +571,28 @@ function Protect-RuntimeFiles {
                 $done++
             }
         } catch { Show-Warn "Защита $name : $($_.Exception.Message)" }
+    }
+    # Лаунчер в launchers\ — тоже скрипт (его запускают ярлыки от имени пользователя):
+    # запрещаем Users запись/удаление, как у скриптов корня (находка 03).
+    $lps = Join-Path (Join-Path $DataDir 'launchers') $LauncherScript
+    if (Test-Path -LiteralPath $lps) {
+        try {
+            $acl = Get-Acl -Path $lps
+            $has = $false
+            foreach ($r in @($acl.Access)) {
+                if ($r.AccessControlType -ne 'Deny' -or $r.IsInherited) { continue }
+                $isUsers = $false
+                try { $isUsers = ($r.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq $usersSid.Value) } catch { $isUsers = $false }
+                if ($isUsers) { $has = $true }
+            }
+            if (-not $has) {
+                $rule = New-Object System.Security.AccessControl.FileSystemAccessRule(
+                    $usersSid, (Get-ScriptWriteDenyRights), 'None', 'None', 'Deny')
+                $acl.AddAccessRule($rule)
+                Set-Acl -Path $lps -AclObject $acl
+                $done++
+            }
+        } catch { Show-Warn "Защита $LauncherScript : $($_.Exception.Message)" }
     }
     if ($done -gt 0) { Show-Ok "Скрипты защищены от записи Users ($done шт.)" }
 }
@@ -1760,8 +1786,13 @@ function Copy-LauncherRuntime {
     }
     $dst = Join-Path $DataDir 'launchers'
     New-Item -Path $dst -ItemType Directory -Force | Out-Null
-    Copy-Item $src (Join-Path $dst $LauncherScript) -Force
-    Show-Ok "Лаунчер: $(Join-Path $dst $LauncherScript)"
+    $target = Join-Path $dst $LauncherScript
+    # старая копия защищена Deny записи для Users (а через Users — и для админа):
+    # снимаем запрет перед перезаписью, затем защищаем заново (находка 03).
+    Unprotect-RuntimeFile $target
+    Copy-Item $src $target -Force
+    Protect-RuntimeFiles
+    Show-Ok "Лаунчер: $target"
 }
 
 function New-LauncherShortcut($entry, [string]$location, [string]$scriptPath) {
