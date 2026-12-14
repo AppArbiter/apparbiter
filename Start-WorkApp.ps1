@@ -567,6 +567,30 @@ function Get-CountryDecision([string]$verdict, [string]$mode, [string]$code) {
     return 'fail'
 }
 
+# Отчёт об успешных проверках: показывается ВСЕГДА перед запуском (3 с, автозакрытие),
+# в том числе когда включена только проверка хоста (сторож личного VPN) или когда
+# проверок нет вовсе — тихого запуска без отчёта быть не должно.
+function Format-SuccessReport([string]$label, [bool]$countryOn, [string]$verdict, [string]$details, [bool]$hostOn, [string]$hostDetail, [bool]$hostUp, [string]$hostExpect) {
+    $parts = @()
+    if ($countryOn) {
+        $block = "Проверка страны пройдена: регион $verdict."
+        if ($details) { $block = $block + "`r`n" + $details }
+        $parts += $block
+    }
+    if ($hostOn) {
+        $got = 'недоступен'
+        if ($hostUp) { $got = 'доступен' }
+        $exp = 'доступен'
+        if ($hostExpect -eq 'down') { $exp = 'недоступен' }
+        $parts += ("Проверка хоста {0}: {1} (ожидалось — {2}) — пройдена." -f $hostDetail, $got, $exp)
+    }
+    if (-not $countryOn -and -not $hostOn) {
+        $parts += 'Проверки не настроены: ни страна, ни хост не проверяются.'
+    }
+    $parts += "Запускаю $label. Окно закроется через 3 секунды."
+    return ($parts -join "`r`n`r`n")
+}
+
 function Format-Services($results) {
     $parts = @()
     foreach ($r in $results) {
@@ -708,6 +732,8 @@ if ($checkCountry.enabled -and $null -eq $curlExe) { $extra = 'ipv4=unavailable'
 
 $svcLog  = '-'
 $details = ''
+$hostDetail = ''
+$hostUp = $false
 $failLines = @()
 $unknown = $false
 $verdict = 'skip'
@@ -735,6 +761,8 @@ if ($checkCountry.enabled) {
 
 if ($checkHost.enabled) {
     $h = Test-HostCheck $checkHost
+    $hostDetail = [string]$h.Detail
+    $hostUp = [bool]$h.Up
     $hostState = 'down'
     if ($h.Up) { $hostState = 'up' }
     $svcLog = $svcLog + '|host=' + $h.Detail + ':' + $hostState
@@ -756,9 +784,8 @@ $launch = $false
 $action = 'cancel'
 
 if (@($failLines).Count -eq 0) {
-    if ($checkCountry.enabled) {
-        [void](Show-Popup ("Регион {0} — запускаю {1}.`r`n`r`n{2}`r`n`r`nОкно закроется через 3 секунды." -f $verdict, $label, $details) 3 'AppArbiter — проверка VPN' 64)
-    }
+    $report = Format-SuccessReport $label $checkCountry.enabled $verdict $details $checkHost.enabled $hostDetail $hostUp $checkHost.expect
+    [void](Show-Popup $report 3 'AppArbiter — проверка VPN' 64)
     $launch = $true
     $action = 'launch'
 } else {
@@ -767,6 +794,7 @@ if (@($failLines).Count -eq 0) {
         $text = $head + "`r`n`r`nПроверьте вручную и решите: запустить $label?"
         if ((Show-Popup $text 0 'AppArbiter — проверка VPN' (4 + 32)) -eq 6) { $launch = $true; $action = 'manual' }
     } elseif ($onFail -eq 'allow') {
+        [void](Show-Popup ($head + "`r`n`r`nПроверка не пройдена, но для ярлыка разрешён запуск. Запускаю $label через 3 секунды.") 3 'AppArbiter — проверка VPN' 48)
         $launch = $true
         $action = 'override'
     } elseif ($onFail -eq 'warn') {

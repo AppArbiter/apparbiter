@@ -17,7 +17,7 @@ function Get-FunctionText([string]$File, [string[]]$Names) {
 }
 
 # dot-source на уровне скрипта: внутри функции . $sb создаёт функции в её области
-foreach ($t in (Get-FunctionText 'Start-WorkApp.ps1' @('Normalize-Country','Get-Verdict','Get-CountryDecision','Get-EntryValue','Invoke-GeoProbe','Test-TcpPort','Test-IcmpHost','Test-HttpHost','Test-HostCheck'))) {
+foreach ($t in (Get-FunctionText 'Start-WorkApp.ps1' @('Normalize-Country','Get-Verdict','Get-CountryDecision','Get-EntryValue','Invoke-GeoProbe','Format-SuccessReport','Test-TcpPort','Test-IcmpHost','Test-HttpHost','Test-HostCheck'))) {
     . ([ScriptBlock]::Create($t))
 }
 foreach ($t in (Get-FunctionText 'AppArbiterShortcuts.ps1' @('Get-Prop','Get-List','Get-CountryItems','Read-Launchers','Save-Launchers','Add-LauncherLog'))) {
@@ -159,6 +159,29 @@ Check 'пустая запись — умолчание TCP :443' ($hG.Detail -e
 $hH = Test-HostCheck ([pscustomobject]@{})
 Check 'пустой PSCustomObject — умолчание TCP :443' ($hH.Detail -eq 'TCP :443')
 $listener.Stop()
+
+Write-Host '--- отчёт об успехе показывается всегда ---'
+$repC = Format-SuccessReport 'NGate' $true 'RU' "  cf: RU (IP 1.2.3.4)`r`n  ipapi: RU" $false '' $false 'up'
+Check 'страна: строка о проверке страны' ($repC.Contains('Проверка страны пройдена: регион RU.'))
+Check 'страна: значения сервисов' ($repC.Contains('cf: RU (IP 1.2.3.4)'))
+Check 'страна: «Запускаю NGate» + 3 секунды' ($repC.Contains('Запускаю NGate. Окно закроется через 3 секунды.'))
+$repH = Format-SuccessReport 'Happ' $false '' '' $true 'ping vpn.example.com' $false 'down'
+Check 'только хост: строка о проверке хоста' ($repH.Contains('Проверка хоста ping vpn.example.com: недоступен (ожидалось — недоступен) — пройдена.'))
+Check 'только хост: «Запускаю Happ»' ($repH.Contains('Запускаю Happ. Окно закроется через 3 секунды.'))
+$repHU = Format-SuccessReport 'NGate' $false '' '' $true 'TCP corp.local:443' $true 'up'
+Check 'хост (ожидание доступен): доступен' ($repHU.Contains('доступен (ожидалось — доступен)'))
+Check 'хост (ожидание доступен): ожидание не «недоступен»' (-not $repHU.Contains('(ожидалось — недоступен)'))
+$repB = Format-SuccessReport 'X' $true 'RU' '  cf: RU' $true 'TCP corp:443' $true 'up'
+Check 'обе проверки: обе строки' ($repB.Contains('Проверка страны пройдена') -and $repB.Contains('Проверка хоста TCP corp:443'))
+$repN = Format-SuccessReport 'X' $false '' '' $false '' $false 'up'
+Check 'без проверок: явно сказано' ($repN.Contains('Проверки не настроены: ни страна, ни хост не проверяются.'))
+Check 'без проверок: всё равно «Запускаю X»' ($repN.Contains('Запускаю X. Окно закроется через 3 секунды.'))
+
+$swAll = [System.IO.File]::ReadAllText((Join-Path $repo 'Start-WorkApp.ps1'))
+$succ = [regex]::Match($swAll, 'if \(@\(\$failLines\)\.Count -eq 0\) \{[\s\S]*?\r?\n\} else \{').Value
+Check 'успех: Show-Popup без условия country' ($succ.Contains('Show-Popup') -and -not $succ.Contains('if ($checkCountry.enabled)'))
+Check 'успех: отчёт через Format-SuccessReport' ($succ.Contains('Format-SuccessReport'))
+Check 'onFail=allow: окно 3 с перед запуском' ([regex]::IsMatch($swAll, "onFail -eq 'allow'\) \{[\s\S]{0,500}Show-Popup[^\r\n]* 3 "))
 
 Write-Host '--- Show-Popup: аргументы не склеиваются в массив ---'
 # «Show-Popup (текст), 0, ''…'', 16» — в аргументном режиме запятые создают ОДИН

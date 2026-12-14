@@ -6,8 +6,8 @@
 
 Спасибо, что согласился. Ниже короткая инструкция и список проверок: 25–35 минут.
 Права администратора не нужны, в систему ничего не ставится — создаются только
-ярлыки-обёртки, которые удаляются одной командой. Версия линии: **macos-1.22**
-(архив `AppArbiter-1.20.13-macos.tar.gz`).
+ярлыки-обёртки, которые удаляются одной командой. Версия линии: **macos-1.23**
+(архив `AppArbiter-1.20.14-macos.tar.gz`).
 
 ## Что это
 
@@ -32,7 +32,7 @@
 
 ```sh
 mkdir -p ~/AppArbiterGate
-tar -xzf ~/Downloads/AppArbiter-1.20.13-macos.tar.gz -C ~/AppArbiterGate
+tar -xzf ~/Downloads/AppArbiter-1.20.14-macos.tar.gz -C ~/AppArbiterGate
 cd ~/AppArbiterGate
 sh install-AppArbiterGate.sh --app /Applications/Notes.app
 ```
@@ -97,7 +97,7 @@ sh install-AppArbiterGate.sh --app "/Applications/Happ.app" \
 Настройки по умолчанию (`allow RU`), VPN выключен, ты в России.
 
 - Запусти «AppArbiter Gate — Notes».
-- **Ожидается:** окно «Регион RU — запускаю Notes», закрывается само через 3 секунды,
+- **Ожидается:** окно-отчёт «Проверка страны пройдена: регион RU.» + значения сервисов, закрывается само через 3 секунды,
   «Заметки» открываются. В логе `action=launch`.
 
 ### 2. Запрет по стране

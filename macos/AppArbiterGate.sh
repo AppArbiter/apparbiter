@@ -17,7 +17,7 @@
 #   APPARBITER_DATA_DIR, APPARBITER_LOG_DIR, APPARBITER_CONF
 #   APPARBITER_CURL, APPARBITER_OSASCRIPT, APPARBITER_OPEN
 
-G_VERSION='macos-1.22'
+G_VERSION='macos-1.23'
 G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}"
 G_LOG_DIR="${APPARBITER_LOG_DIR:-$HOME/Library/Logs/AppArbiter}"
 G_CONF="${APPARBITER_CONF:-$G_DATA_DIR/launchers.conf}"
@@ -542,6 +542,47 @@ gate_host_decision() {
     fi
 }
 
+# Текст отчёта об успешных проверках: показывается ВСЕГДА перед запуском (3 с,
+# автозакрытие), в том числе когда включена только проверка хоста (сторож личного VPN)
+# или когда проверок нет вовсе — тихого запуска без отчёта быть не должно.
+# gate_success_text <label> <c_en 0|1> <verdict> <details> <h_en 0|1> <h_detail> <h_state up|down> <h_expect up|down>
+gate_success_text() {
+    _s_label=$1; _s_cen=$2; _s_verdict=$3; _s_details=$4
+    _s_hen=$5; _s_hdetail=$6; _s_hgot=$7; _s_hexp=$8
+    _s_out=''
+    if [ "$_s_cen" = '1' ]; then
+        _s_block="Проверка страны пройдена: регион $_s_verdict."
+        if [ -n "$_s_details" ]; then
+            _s_block="$_s_block
+$_s_details"
+        fi
+        _s_out="$_s_block"
+    fi
+    if [ "$_s_hen" = '1' ]; then
+        _s_got='недоступен'
+        if [ "$_s_hgot" = 'up' ]; then _s_got='доступен'; fi
+        _s_exp='доступен'
+        if [ "$_s_hexp" = 'down' ]; then _s_exp='недоступен'; fi
+        _s_h="Проверка хоста $_s_hdetail: $_s_got (ожидалось — $_s_exp) — пройдена."
+        if [ -n "$_s_out" ]; then
+            _s_out="$_s_out
+
+$_s_h"
+        else
+            _s_out="$_s_h"
+        fi
+    fi
+    if [ "$_s_cen" != '1' ] && [ "$_s_hen" != '1' ]; then
+        _s_out='Проверки не настроены: ни страна, ни хост не проверяются.'
+    fi
+    _s_tail="Запускаю $_s_label. Окно закроется через 3 секунды."
+    if [ -n "$_s_out" ]; then
+        printf '%s\n\n%s' "$_s_out" "$_s_tail"
+    else
+        printf '%s' "$_s_tail"
+    fi
+}
+
 gate_format_services() {
     _f_out=''
     for _f_pair in "cf:$1" "ipapi:$2" "ipinfo:$3"; do
@@ -747,6 +788,8 @@ gate_main() {
     _m_fail=''
     _m_fail_lines=''
     _m_unknown=0
+    _m_hdetail=''
+    _m_hup=''
 
     if [ "$G_C_EN" = '1' ]; then
         gate_probe 'cf';     _m_cf=$G_COUNTRY;     _m_cf_ip=$G_IP
@@ -775,6 +818,8 @@ $_m_details"
 
     if [ "$G_H_EN" = '1' ]; then
         _m_up=$(gate_host_probe "$G_H_METHOD" "$G_H_HOST" "$G_H_PORT" "$G_H_URL" "$G_H_TIMEOUT")
+        _m_hdetail="$G_H_METHOD $G_H_HOST:$G_H_PORT"
+        _m_hup=$_m_up
         _m_svc="$_m_svc|host=$G_H_METHOD:$G_H_HOST:$G_H_PORT:$_m_up"
         _m_hd=$(gate_host_decision "$_m_up" "$G_H_EXPECT")
         if [ "$_m_hd" = 'fail' ]; then
@@ -797,13 +842,7 @@ $_m_details"
     fi
 
     if [ -z "$_m_fail_lines" ]; then
-        if [ "$G_C_EN" = '1' ]; then
-            gate_dialog "Регион $_m_verdict — запускаю $G_LABEL.
-
-$_m_details
-
-Окно закроется через 3 секунды." 'Запустить' 'Запустить' 3 note >/dev/null
-        fi
+        gate_dialog "$(gate_success_text "$G_LABEL" "$G_C_EN" "$_m_verdict" "$_m_details" "$G_H_EN" "$_m_hdetail" "$_m_hup" "$G_H_EXPECT")" 'OK' 'OK' 3 note >/dev/null
         _m_launch=1
         _m_action='launch'
     elif [ "$_m_unknown" -eq 1 ]; then
@@ -819,6 +858,9 @@ $_m_details
     else
         case "$G_ONFAIL" in
             allow)
+                gate_dialog "$_m_fail_lines
+
+Проверка не пройдена, но для ярлыка разрешён запуск. Запускаю $G_LABEL через 3 секунды." 'OK' 'OK' 3 caution >/dev/null
                 _m_launch=1
                 _m_action='override'
                 ;;
