@@ -215,6 +215,10 @@ Check 'инструмент openspec-check' (Test-Path (Join-Path $repo 'tools/o
 Check 'CI: строгая валидация OpenSpec' ((Read-Text '.github/workflows/docs.yml').Contains('openspec@2.4.1 validate'))
 Check 'CI: локальные проверки OpenSpec' ((Read-Text '.github/workflows/docs.yml').Contains('openspec-check.py'))
 Check 'release-check: незаархивированные витки' ((Read-Text 'tools/release-check.py').Contains('pendingChanges'))
+Check 'трей: пункт конструктора привязан к Gate' ((Read-Text 'TrayIcon.ps1').Contains('ScriptDir ''launchers'''))
+Check 'лог установщика пишется' ((Read-Text 'AppArbiterSetup.ps1').Contains('Write-InstallLog'))
+Check 'лог установщика описан' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('install.log'))
+Check 'каталог: CLI-ядра помечены noLauncher' ((Read-Text 'clients.catalog.json').Contains('noLauncher'))
 
 Write-Host '--- машинный манифест ---'
 $manPath = Join-Path $repo 'docs/agent-manifest.json'

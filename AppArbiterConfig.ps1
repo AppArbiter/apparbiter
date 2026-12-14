@@ -28,7 +28,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppTitle = 'AppArbiter — редактор конфигурации'
-$AppVersion = '1.20.7'
+$AppVersion = '1.20.8'
 $MonitorTaskName = 'AppArbiterMonitor'
 
 # %ProgramData% есть только на Windows; вне Windows (проверки в ВМ) — папка скрипта.
@@ -971,7 +971,7 @@ $tabServices = New-Object System.Windows.Forms.TabPage 'Службы'
 function New-ProgramList {
     $lv = New-Object System.Windows.Forms.ListView
     $lv.Location = New-Object System.Drawing.Point 8, 8
-    $lv.Size = New-Object System.Drawing.Size 852, 400
+    $lv.Size = New-Object System.Drawing.Size 852, 384
     $lv.View = 'Details'
     $lv.FullRowSelect = $true
     $lv.MultiSelect = $false
@@ -990,7 +990,7 @@ $tabWork.Controls.Add($lvWork)
 function New-ProgramButton([string]$Text, [int]$X, $Page, [int]$W = 158) {
     $b = New-Object System.Windows.Forms.Button
     $b.Text = $Text
-    $b.Location = New-Object System.Drawing.Point $X, 416
+    $b.Location = New-Object System.Drawing.Point $X, 400
     $b.Size = New-Object System.Drawing.Size $W, 30
     $Page.Controls.Add($b)
     return $b
@@ -1041,24 +1041,24 @@ $tabServices.Controls.Add($btnSvcNone)
 
 $lblGrace = New-Object System.Windows.Forms.Label
 $lblGrace.Text = 'Задержка перед остановкой службы, с:'
-$lblGrace.Location = New-Object System.Drawing.Point 8, 418
+$lblGrace.Location = New-Object System.Drawing.Point 8, 402
 $lblGrace.Size = New-Object System.Drawing.Size 240, 20
 $tabServices.Controls.Add($lblGrace)
 
 $numGrace = New-Object System.Windows.Forms.NumericUpDown
-$numGrace.Location = New-Object System.Drawing.Point 250, 416
+$numGrace.Location = New-Object System.Drawing.Point 250, 400
 $numGrace.Size = New-Object System.Drawing.Size 70, 24
 $numGrace.Minimum = 0; $numGrace.Maximum = 600
 $tabServices.Controls.Add($numGrace)
 
 $lblSvcCheck = New-Object System.Windows.Forms.Label
 $lblSvcCheck.Text = 'Проверка режима служб, с (0 — только при старте):'
-$lblSvcCheck.Location = New-Object System.Drawing.Point 340, 418
+$lblSvcCheck.Location = New-Object System.Drawing.Point 340, 402
 $lblSvcCheck.Size = New-Object System.Drawing.Size 300, 20
 $tabServices.Controls.Add($lblSvcCheck)
 
 $numSvcCheck = New-Object System.Windows.Forms.NumericUpDown
-$numSvcCheck.Location = New-Object System.Drawing.Point 640, 416
+$numSvcCheck.Location = New-Object System.Drawing.Point 640, 400
 $numSvcCheck.Size = New-Object System.Drawing.Size 70, 24
 $numSvcCheck.Minimum = 0; $numSvcCheck.Maximum = 600
 $tabServices.Controls.Add($numSvcCheck)
@@ -1292,7 +1292,8 @@ function Show-CatalogPicker([string]$Group) {
     $dlg.Controls.Add($chkAll)
 
     $lb = New-Object System.Windows.Forms.ListBox
-    $lb.DisplayMember = 'Text'
+    $lb.DisplayMember = 'Text'
+
     $lb.Location = New-Object System.Drawing.Point 12, 70
     $lb.Size = New-Object System.Drawing.Size 496, 300
     $dlg.Controls.Add($lb)

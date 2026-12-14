@@ -4,7 +4,7 @@ $ErrorActionPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
-$AppVersion      = '1.20.7'
+$AppVersion      = '1.20.8'
 $AppName         = 'AppArbiter'
 $AppTitle        = "$AppName $AppVersion"
 # Контакты и ссылки: показываются в «О программе» и совпадают с документацией.
@@ -543,9 +543,10 @@ $menuSettings.add_DropDownOpening({
     })
     $menuSettings.DropDownItems.Add($itemEditor) | Out-Null
 
-    # Конструктор ярлыков — отдельная утилита; пункт есть только если она установлена.
+    # Конструктор ярлыков — утилита компонента Gate. Файл скрипта копируется и при
+    # составе «только Watch», поэтому пункт показываем только когда стоят ярлыки.
     $shortcutsTool = Join-Path $ScriptDir 'AppArbiterShortcuts.ps1'
-    if (Test-Path -LiteralPath $shortcutsTool) {
+    if ((Test-Path -LiteralPath $shortcutsTool) -and (Test-Path -LiteralPath (Join-Path $ScriptDir 'launchers'))) {
         $itemShortcuts = New-Object System.Windows.Forms.ToolStripMenuItem 'Конструктор ярлыков…'
         $itemShortcuts.add_Click({
             $tool = Join-Path $ScriptDir 'AppArbiterShortcuts.ps1'

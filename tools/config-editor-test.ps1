@@ -393,6 +393,18 @@ Sync-ActiveClients
 Check 'модель: activeClients = объединение групп' ((@($script:Raw.activeClients) -join ',') -eq 'happ,custom-1')
 
 Write-Host ''
+
+# --- раскладка вкладок (по исходнику): кнопки не должны выходить за страницу ---
+# Страница вкладки = tabs.Height (470) − шапка (~23) − рамки (2) ≈ 445.
+$cfgSrc = [System.IO.File]::ReadAllText((Join-Path $repo 'AppArbiterConfig.ps1'))
+$btnY = [int][regex]::Match($cfgSrc, 'Point \$X, (\d+)').Groups[1].Value
+$listH = [int][regex]::Match($cfgSrc, 'Size 852, (\d+)').Groups[1].Value
+$pageH = 470 - 25
+Check 'вкладки: кнопки не выходят за нижнюю кромку' (($btnY + 30) -le $pageH)
+Check 'вкладки: список не наезжает на кнопки' ((8 + $listH + 8) -le $btnY)
+$svcY = [regex]::Matches($cfgSrc, 'Drawing.Point (\d+), (41[0-9])')
+Check 'вкладка Службы: поля не ниже кромки' (@($svcY | Where-Object { [int]$_.Groups[2].Value + 30 -gt $pageH }).Count -eq 0)
+
 Write-Host ("итог: {0}/{1}" -f $script:pass, ($script:pass + $script:fail))
 if ($script:fail) { exit 1 }
 exit 0

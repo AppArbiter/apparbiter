@@ -339,13 +339,13 @@ try {
 } catch {
     $reason = Get-CleanReason $_.Exception.Message
     Write-Result $App 'error' '-' 'error' $reason
-    [void](Show-Popup ("AppArbiter: не удалось прочитать настройки запуска.`r`n`r`n$($_.Exception.Message)"), 0, 'AppArbiter', 48)
+    [void](Show-Popup ("AppArbiter: не удалось прочитать настройки запуска.`r`n`r`n$($_.Exception.Message)") 0 'AppArbiter' 48)
     exit 1
 }
 
 if (-not $exePath -or -not (Test-Path $exePath)) {
     Write-Result $App 'noexe' '-' 'noexe'
-    [void](Show-Popup ("AppArbiter: не найден исполняемый файл для '$label'.`r`n`r`nОжидался: $exePath`r`n`r`nПересоздайте ярлыки: AppArbiterSetup.ps1, шаг 3."), 0, 'AppArbiter', 48)
+    [void](Show-Popup ("AppArbiter: не найден исполняемый файл для '$label'.`r`n`r`nОжидался: $exePath`r`n`r`nПересоздайте ярлыки: AppArbiterSetup.ps1, шаг 3.") 0 'AppArbiter' 48)
     exit 1
 }
 
@@ -406,7 +406,7 @@ $action = 'cancel'
 
 if (@($failLines).Count -eq 0) {
     if ($checkCountry.enabled) {
-        [void](Show-Popup ("Регион {0} — запускаю {1}.`r`n`r`n{2}`r`n`r`nОкно закроется через 3 секунды." -f $verdict, $label, $details), 3, 'AppArbiter — проверка VPN', 64)
+        [void](Show-Popup ("Регион {0} — запускаю {1}.`r`n`r`n{2}`r`n`r`nОкно закроется через 3 секунды." -f $verdict, $label, $details) 3 'AppArbiter — проверка VPN' 64)
     }
     $launch = $true
     $action = 'launch'
@@ -422,7 +422,7 @@ if (@($failLines).Count -eq 0) {
         $text = $head + "`r`n`r`nВсё равно запустить $label?"
         if ((Show-Popup $text 0 'AppArbiter — проверка VPN' (4 + 48)) -eq 6) { $launch = $true; $action = 'override' }
     } else {
-        [void](Show-Popup ($head + "`r`n`r`nЗапуск $label заблокирован."), 0, 'AppArbiter — проверка VPN', 16)
+        [void](Show-Popup ($head + "`r`n`r`nЗапуск $label заблокирован.") 0 'AppArbiter — проверка VPN' 16)
     }
 }
 
@@ -439,7 +439,7 @@ if ($launch) {
 Write-Result $App $verdict $svcLog $action $extra
 
 if ($failMsg) {
-    [void](Show-Popup ("AppArbiter: не удалось запустить '$label'.`r`n`r`n$failMsg"), 0, 'AppArbiter', 48)
+    [void](Show-Popup ("AppArbiter: не удалось запустить '$label'.`r`n`r`n$failMsg") 0 'AppArbiter' 48)
     exit 1
 }
 exit 0

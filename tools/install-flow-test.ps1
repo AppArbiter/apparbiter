@@ -16,7 +16,8 @@ function Get-FunctionText([string]$name) {
 # реальные функции: ход установки, поиск программ и сообщения о долгих операциях
 foreach ($name in @('Invoke-Install', 'Resolve-ComponentsParam', 'Get-ComponentsLabel', 'Get-ClientGroup', 'Resolve-InteractiveSelection',
                     'Ensure-LauncherLists', 'Start-StepNotice', 'Stop-StepNotice', 'Get-ExeIndex', 'Reset-ExeIndex',
-                    'Find-AnyExe', 'Get-InstalledLauncherApps', 'Build-LauncherAppList', 'Build-PersonalLauncherList')) {
+                    'Find-AnyExe', 'Get-InstalledLauncherApps', 'Build-LauncherAppList', 'Build-PersonalLauncherList',
+                    'Write-InstallLog')) {
     . ([scriptblock]::Create((Get-FunctionText $name)))
 }
 
@@ -145,6 +146,35 @@ try {
     Remove-Item -LiteralPath $emptyRoot -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $script:DataDir -Recurse -Force -ErrorAction SilentlyContinue
 }
+
+Write-Host "итог: $script:pass ok, $script:fail FAIL"
+
+Write-Host '--- списки ярлыков: CLI-ядра не предлагаются ---'
+# xray / sing-box — ядра Happ, найденные поиском exe внутри его папки:
+# в списке ярлыков и в выпадающем списке сторожа их быть не должно (находка 72).
+Reset-ExeIndex
+$script:ExeIndexCache = @{ happ = 'C:\Program Files\FlyFrogLLC\Happ\Happ.exe'; xray = 'C:\Program Files\FlyFrogLLC\Happ\core\xray.exe'; 'sing-box' = 'C:\Program Files\FlyFrogLLC\Happ\tun\sing-box.exe' }
+$script:ExeIndexReady = $true
+$catCli = @(
+    [pscustomobject]@{ id = 'happ'; label = 'Happ'; defaultGroup = 'personal'; match = @([pscustomobject]@{ name = 'Happ' }) },
+    [pscustomobject]@{ id = 'xray'; label = 'Xray-core CLI'; defaultGroup = 'personal'; noLauncher = $true; match = @([pscustomobject]@{ name = 'xray' }) },
+    [pscustomobject]@{ id = 'singbox'; label = 'sing-box CLI'; defaultGroup = 'personal'; noLauncher = $true; match = @([pscustomobject]@{ name = 'sing-box' }) }
+)
+$launcherList = @(Get-InstalledLauncherApps $catCli)
+Ok 'список ярлыков: CLI-ядра исключены' ((@($launcherList | Where-Object { $_.id -in @('xray','singbox') }).Count -eq 0))
+Ok 'список ярлыков: GUI-клиент остался' ((@($launcherList | Where-Object { $_.id -eq 'happ' }).Count -eq 1))
+$guardList = @(Build-PersonalLauncherList $catCli)
+Ok 'сторож: выпадающий список без CLI-ядер' ((@($guardList | Where-Object { $_.id -in @('xray','singbox') }).Count -eq 0))
+Ok 'сторож: Happ доступен' ((@($guardList | Where-Object { $_.id -eq 'happ' }).Count -eq 1))
+Reset-ExeIndex
+
+Write-Host '--- лог установщика ---'
+$script:InstallLogFile = Join-Path ([System.IO.Path]::GetTempPath()) ('apparbiter-install-log-' + [guid]::NewGuid().ToString('N') + '.log')
+Write-InstallLog 'тестовая строка лога'
+$ilog = ''
+if (Test-Path -LiteralPath $script:InstallLogFile) { $ilog = (Get-Content -LiteralPath $script:InstallLogFile -Raw) }
+Ok 'install.log: файл создан и строка записана' ($ilog -match 'тестовая строка лога')
+Remove-Item -LiteralPath $script:InstallLogFile -Force -ErrorAction SilentlyContinue
 
 Write-Host "итог: $script:pass ok, $script:fail FAIL"
 if ($script:fail -gt 0) { exit 1 }

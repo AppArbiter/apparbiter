@@ -87,6 +87,14 @@ $hH = Test-HostCheck ([pscustomobject]@{})
 Check 'пустой PSCustomObject — умолчание TCP :443' ($hH.Detail -eq 'TCP :443')
 $listener.Stop()
 
+Write-Host '--- Show-Popup: аргументы не склеиваются в массив ---'
+# «Show-Popup (текст), 0, ''…'', 16» — в аргументном режиме запятые создают ОДИН
+# массив из четырёх аргументов: текст склеивается («… 0 AppArbiter — проверка VPN 16»),
+# а заголовок остаётся пустым. Правильно: пробелы между аргументами.
+$swSrc = [System.IO.File]::ReadAllText((Join-Path $repo 'Start-WorkApp.ps1'))
+$badPopup = [regex]::Matches($swSrc, 'Show-Popup\s*\([^\r\n]*\)\s*,')
+Check 'Show-Popup: нет вызовов с запятой после скобки' ($badPopup.Count -eq 0)
+
 Write-Host '--- список стран ---'
 $items = Get-CountryItems
 Check 'стран в списке не меньше 60' (@($items).Count -ge 60)

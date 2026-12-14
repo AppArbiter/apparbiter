@@ -36,11 +36,15 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.7'
+$AppVersion   = '1.20.8'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
 $DataDir    = Join-Path $env:ProgramData 'AppArbiter'
+# Лог установщика (74): ход шагов и все сообщения видны и после закрытия консоли.
+# В системах без ProgramData (харнессы на Linux) лог отключён.
+$InstallLogFile = ''
+if ($env:ProgramData) { $InstallLogFile = Join-Path $DataDir 'install.log' }
 $CatalogSrc = Join-Path $InstallDir 'clients.catalog.json'
 # Дефолтный набор отслеживаемых клиентов задан ДВУМЯ списками по группам.
 # Это список «кого мониторить» (activeClients), а не принадлежность к группе:
@@ -105,14 +109,29 @@ $ComponentChoices = @(
 )
 
 # ---------- вывод ----------
+function Write-InstallLog([string]$line) {
+    if (-not $InstallLogFile) { return }
+    try {
+        if (Test-Path -LiteralPath $InstallLogFile) {
+            if ((Get-Item -LiteralPath $InstallLogFile).Length -gt 1MB) {
+                Move-Item -LiteralPath $InstallLogFile -Destination ($InstallLogFile + '.old') -Force
+            }
+        } else {
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $InstallLogFile) | Out-Null
+        }
+        Add-Content -LiteralPath $InstallLogFile -Value ("{0}  {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $line) -Encoding UTF8
+    } catch { Write-Verbose ("install.log не записан: {0}" -f $_.Exception.Message) }
+}
+
 function Show-Title([string]$t) {
+    Write-InstallLog ("=== $t ===")
     Write-Host ''
     Write-Host ("=== {0} ===" -f $t) -ForegroundColor Cyan
 }
-function Show-Ok([string]$t)   { Write-Host ("  [ok] {0}" -f $t) -ForegroundColor Green }
-function Show-Warn([string]$t) { Write-Host ("  [!] {0}" -f $t) -ForegroundColor Yellow }
-function Show-Err([string]$t)  { Write-Host ("  [x] {0}" -f $t) -ForegroundColor Red }
-function Show-Info([string]$t) { Write-Host ("  {0}" -f $t) }
+function Show-Ok([string]$t)   { Write-InstallLog ("[ok] $t"); Write-Host ("  [ok] {0}" -f $t) -ForegroundColor Green }
+function Show-Warn([string]$t) { Write-InstallLog ("[!] $t"); Write-Host ("  [!] {0}" -f $t) -ForegroundColor Yellow }
+function Show-Err([string]$t)  { Write-InstallLog ("[x] $t"); Write-Host ("  [x] {0}" -f $t) -ForegroundColor Red }
+function Show-Info([string]$t) { Write-InstallLog $t; Write-Host ("  {0}" -f $t) }
 
 # ---------- долгие операции ----------
 # Пауза без пояснений выглядит как зависание. Каждая долгая операция начинается
@@ -1241,6 +1260,9 @@ function Get-InstalledLauncherApps($catalog) {
     if ($null -eq $catalog) { return $out }
     $map = Get-ExeIndex
     foreach ($c in @($catalog)) {
+        # CLI-ядра (xray, sing-box: файлы внутри папок GUI-клиентов) не предлагают
+        # как программы для ярлыков — их ярлык запускал бы ядро без GUI.
+        if ($c.PSObject.Properties.Name -contains 'noLauncher' -and $c.noLauncher) { continue }
         $names = @()
         foreach ($m in @($c.match)) {
             if ($null -eq $m) { continue }
@@ -1298,6 +1320,8 @@ function Build-PersonalLauncherList($catalog) {
         $map = Get-ExeIndex
         foreach ($c in @($catalog)) {
             if ($c.defaultGroup -eq 'work') { continue }
+            # CLI-ядра не показываем и в стороже: ярлык запускал бы ядро без GUI
+            if ($c.PSObject.Properties.Name -contains 'noLauncher' -and $c.noLauncher) { continue }
             $names = @()
             foreach ($m in @($c.match)) {
                 if ($null -eq $m) { continue }
@@ -2601,6 +2625,7 @@ function Show-Menu {
 
 # ---------- вход ----------
 try {
+    Write-InstallLog ("=== AppArbiterSetup {0} — {1} ===" -f $AppVersion, $(if ($Action) { $Action } else { 'меню' }))
     if ($Action -eq '') {
         if ($Silent) { throw 'Для -Silent укажите -Action.' }
         Show-Menu
