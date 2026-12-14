@@ -8,6 +8,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   docs:
     name: Ссылки, версии, синтаксис
@@ -44,6 +47,17 @@ jobs:
 
       - name: Смена версии (самотест)
         run: python3 tools/bump-version.py --self-test
+
+      - name: Node для OpenSpec
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Структура OpenSpec (строгая валидация)
+        run: npx --yes @fission-ai/openspec@2.4.1 validate --all --strict
+
+      - name: Структура OpenSpec (локальные проверки)
+        run: python3 tools/openspec-check.py
 
       - name: Сверка с опубликованным релизом
         run: python3 tools/release-check.py

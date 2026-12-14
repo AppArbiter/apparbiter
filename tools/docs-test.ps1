@@ -211,6 +211,10 @@ Check 'README: «опубликованный релиз»' ($readmeSrc.Contains
 Check 'README: пояснение про отставание' ($readmeSrc.Contains('ещё не публиковались'))
 Check 'инструмент release-check' (Test-Path (Join-Path $repo 'tools/release-check.py'))
 Check 'CI: шаг сверки релиза' ((Read-Text '.github/workflows/docs.yml').Contains('release-check.py'))
+Check 'инструмент openspec-check' (Test-Path (Join-Path $repo 'tools/openspec-check.py'))
+Check 'CI: строгая валидация OpenSpec' ((Read-Text '.github/workflows/docs.yml').Contains('openspec@2.4.1 validate'))
+Check 'CI: локальные проверки OpenSpec' ((Read-Text '.github/workflows/docs.yml').Contains('openspec-check.py'))
+Check 'release-check: незаархивированные витки' ((Read-Text 'tools/release-check.py').Contains('pendingChanges'))
 
 Write-Host '--- машинный манифест ---'
 $manPath = Join-Path $repo 'docs/agent-manifest.json'

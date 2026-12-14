@@ -9,6 +9,7 @@
     python3 tools/release-check.py
     python3 tools/release-check.py --strict     # код 1 при расхождении
     python3 tools/release-check.py --json       # машиночитаемо
+    python3 tools/release-check.py --fail-on-pending   # код 1 при незаархивированных витках OpenSpec
 """
 
 from __future__ import annotations
@@ -37,6 +38,25 @@ def read_code_version(root: Path) -> tuple[str, str]:
     return win, mac
 
 
+def pending_changes(root: Path) -> list[str]:
+    """Витки OpenSpec, которые ещё не заархивированы (каталог openspec/changes/<id>)."""
+    d = root / "openspec" / "changes"
+    if not d.is_dir():
+        return []
+    return sorted(p.name for p in d.iterdir()
+                  if p.is_dir() and p.name != "archive" and not p.name.startswith("."))
+
+
+def print_pending(pending: list[str]) -> None:
+    if not pending:
+        print("Незаархивированных витков OpenSpec: нет.")
+        return
+    shown = ", ".join(pending[:5]) + (" …" if len(pending) > 5 else "")
+    print(f"Незаархивированных витков OpenSpec: {len(pending)} — {shown}")
+    print(f"::warning::Незаархивированные витки OpenSpec: {len(pending)}. "
+          f"Архив — в том же коммите, что bump и CHANGELOG (AGENTS.md); перед тегом `openspec list` пуст.")
+
+
 def fetch(url: str) -> tuple[int, object]:
     req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json",
                                                "User-Agent": "apparbiter-release-check"})
@@ -54,10 +74,13 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--strict", action="store_true")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--root")
+    ap.add_argument("--fail-on-pending", action="store_true",
+                    help="код 1, если есть незаархивированные витки OpenSpec (гейт перед тегом)")
     args = ap.parse_args(argv)
 
     root = Path(args.root).resolve() if args.root else Path(__file__).resolve().parent.parent
     win, mac = read_code_version(root)
+    pending = pending_changes(root)
 
     status, data = fetch(API_LATEST)
     if status != 200 or not isinstance(data, dict) or "tag_name" not in data:
@@ -65,11 +88,15 @@ def main(argv: list[str]) -> int:
         if status == 404:
             msg = "опубликованных релизов нет"
         if args.json:
-            print(json.dumps({"ok": False, "warning": msg, "version": win, "macos": mac},
+            print(json.dumps({"ok": False, "warning": msg, "version": win, "macos": mac,
+                              "pendingChanges": pending, "pendingCount": len(pending)},
                              ensure_ascii=False))
         else:
             print(f"Предупреждение: {msg}. Версия в коде: {win} ({mac}).")
+            print_pending(pending)
         # нет сети/релизов — это не ошибка сборки, но и не «всё хорошо»
+        if args.fail_on_pending and pending:
+            return 1
         return 0 if not args.strict else 1
 
     tag = str(data.get("tag_name", ""))
@@ -89,12 +116,15 @@ def main(argv: list[str]) -> int:
             "latestRelease": published,
             "latestTag": tag,
             "releases": tags,
+            "pendingChanges": pending,
+            "pendingCount": len(pending),
         }, ensure_ascii=False))
     else:
         print(f"Версия в коде:      {win} ({mac})")
         print(f"Последний релиз:    {tag}" + (f" (опубликован {data.get('published_at', '')[:10]})" if data.get("published_at") else ""))
         if tags:
             print(f"Всего релизов:      {len(tags)} — {', '.join('v' + t for t in tags[:5])}")
+        print_pending(pending)
         if ok:
             print("Версии совпадают: ссылка «последняя версия» ведёт на актуальный релиз.")
         else:
@@ -104,6 +134,8 @@ def main(argv: list[str]) -> int:
             print(f"::warning::Последний опубликованный релиз {tag}, в коде {win}. "
                   f"Ссылка «последняя версия» ведёт на старую сборку.")
 
+    if args.fail_on_pending and pending:
+        return 1
     if not ok and args.strict:
         return 1
     return 0
