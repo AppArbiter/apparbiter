@@ -3,6 +3,28 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.22] — 2026-12-14
+
+### Исправлено (находка 65, macOS)
+- **Мёртвая `gate_verdict` удалена.** `gate_main` вызывает `gate_verdict_code` (коды стран
+  или `mixed`/`noanswer`), а `gate-test.sh` проверял старую функцию ru/nonru — зелёные
+  тесты закрепляли не ту семантику. Матрица вердиктов теперь тестирует `gate_verdict_code`
+  (`DE DE DE → DE`, `DE PL → mixed`, …) и проверяет, что `gate_main` использует именно её.
+- **Личный VPN без сторожа получал проверку `страна RU` + `onFail = block`.** Если на
+  вопрос установщика macOS ответить «нет» (или не указать хост), обёртка Happ/INCY
+  блокировалась за границей и переопределить запрет было нельзя. Теперь личный VPN без
+  сторожа создаётся вообще без проверок (`country.enabled = false`, `host.enabled = false`).
+  Тест переименован в «личный VPN без сторожа: проверок нет» и проверяет запись
+  `0|allow|RU|0|…|block`.
+
+### Документация
+- `macos/USER_INSTRUCTIONS.md` (поведение без сторожа), OpenSpec `geo-launcher` ADDED
+  «Personal VPN without guard has no checks».
+
+### Проверки
+- `macos/tests/gate-test.sh` 159 → 161; `macos/tests/install-test.sh` 57 PASS.
+- `openspec/specs/geo-launcher` +1 требование; `validate --all --strict` 14/14.
+
 ## [1.20.21] — 2026-12-14
 
 ### Исправлено (находка 12)

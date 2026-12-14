@@ -9,7 +9,7 @@
 #
 # Рабочее ПО: NGate и IVA Connect. Citrix исключён. VPN-клиенты не предлагаются.
 
-G_VERSION='macos-1.30'
+G_VERSION='macos-1.31'
 G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}"
 G_LOG_DIR="${APPARBITER_LOG_DIR:-$HOME/Library/Logs/AppArbiter}"
 G_CONF="$G_DATA_DIR/launchers.conf"
@@ -477,6 +477,12 @@ do
             say "  проверка: $G_GUARD_METHOD $G_GUARD_HOST:$G_GUARD_PORT — хост должен быть недоступен"
         else
             ask_guard "$LABEL"
+        fi
+        # Личный VPN без сторожа — без проверок вовсе: страна RU заблокировала бы его за
+        # границей, а onFail=block нельзя переопределить (находка 65). Сторож (W_H_EN=1)
+        # сам выставляет country off в gate_check_guard.
+        if [ "$W_H_EN" != '1' ]; then
+            W_C_EN='0'
         fi
     fi
 

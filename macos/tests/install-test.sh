@@ -167,7 +167,7 @@ assert_true 'Happ найден в каталоге'     "$(printf '%s' "$OUTG" |
 assert_true 'INCY найден в каталоге'     "$(printf '%s' "$OUTG" | grep -q 'INCY — найдено' && echo 1 || echo 0)"
 assert_true 'вопрос про сторож'          "$(printf '%s' "$OUTG" | grep -q 'Не запускать Happ, если рабочий VPN включён' && echo 1 || echo 0)"
 assert_true 'сторож: country off'        "$(grep -q '^happ|Happ|[^|]*|[^|]*|0|allow|RU|1|tcp|corp.local|443||down|2|block$' "$CONF2" && echo 1 || echo 0)"
-assert_true 'сторож: INCY без проверки'  "$(grep -q '^incy|INCY|[^|]*|[^|]*|1|allow|RU|0|tcp||443||up|3|block$' "$CONF2" && echo 1 || echo 0)"
+assert_true 'личный VPN без сторожа: проверок нет (страна выкл, хост выкл)'  "$(grep -q '^incy|INCY|[^|]*|[^|]*|0|allow|RU|0|tcp||443||up|3|block$' "$CONF2" && echo 1 || echo 0)"
 assert_true 'обёртка Happ создана'       "$([ -d "$DESK2/AppArbiter Gate — Happ.app" ] && echo 1 || echo 0)"
 
 printf '\n--app со сторожем и выбором способа:\n'

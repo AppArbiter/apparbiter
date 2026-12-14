@@ -4,7 +4,7 @@ $ErrorActionPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
-$AppVersion      = '1.20.21'
+$AppVersion      = '1.20.22'
 $AppName         = 'AppArbiter'
 $AppTitle        = "$AppName $AppVersion"
 # Контакты и ссылки: показываются в «О программе» и совпадают с документацией.

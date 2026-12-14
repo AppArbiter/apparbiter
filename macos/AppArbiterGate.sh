@@ -17,7 +17,7 @@
 #   APPARBITER_DATA_DIR, APPARBITER_LOG_DIR, APPARBITER_CONF
 #   APPARBITER_CURL, APPARBITER_OSASCRIPT, APPARBITER_OPEN
 
-G_VERSION='macos-1.30'
+G_VERSION='macos-1.31'
 G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}"
 G_LOG_DIR="${APPARBITER_LOG_DIR:-$HOME/Library/Logs/AppArbiter}"
 G_CONF="${APPARBITER_CONF:-$G_DATA_DIR/launchers.conf}"
@@ -447,29 +447,6 @@ gate_probe() {
             ;;
     esac
     return 0
-}
-
-# ---------- матрица вердиктов (семантика как в geo-launcher) ----------
-gate_verdict() {
-    _v_n=0
-    _v_ru=0
-    for _v_c in "$1" "$2" "$3"; do
-        if [ -n "$_v_c" ]; then
-            _v_n=$((_v_n + 1))
-            if [ "$_v_c" = 'RU' ]; then
-                _v_ru=$((_v_ru + 1))
-            fi
-        fi
-    done
-    if [ "$_v_n" -eq 0 ]; then
-        printf 'noanswer'
-    elif [ "$_v_ru" -eq "$_v_n" ]; then
-        printf 'ru'
-    elif [ "$_v_ru" -eq 0 ]; then
-        printf 'nonru'
-    else
-        printf 'mixed'
-    fi
 }
 
 # Код страны по трём ответам: 'RU' / 'mixed' / 'noanswer'.
