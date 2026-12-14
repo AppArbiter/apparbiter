@@ -28,7 +28,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppTitle = 'AppArbiter — редактор конфигурации'
-$AppVersion = '1.20.23'
+$AppVersion = '1.20.24'
 $MonitorTaskName = 'AppArbiterMonitor'
 
 # %ProgramData% есть только на Windows; вне Windows (проверки в ВМ) — папка скрипта.
@@ -665,6 +665,7 @@ function Show-ClientDialog($Client, [bool]$IsNew) {
 
 # Применяет правку программы к конфигу: свои — в customClients, каталожные — в clientOverrides.
 # Политика типа запуска службы хранится в clientOverrides и для каталожных, и для своих программ.
+# Это единственное место (кроме установщика), где появляется serviceStartup (находка 04).
 function Set-ClientServicePolicy([string]$Id, [string]$Policy) {
     if (-not $Id -or -not $Policy) { return }
     $ov = Get-Prop $script:Raw 'clientOverrides'
@@ -676,7 +677,13 @@ function Set-ClientServicePolicy([string]$Id, [string]$Policy) {
     } else {
         $cur | Add-Member -NotePropertyName serviceStartup -NotePropertyValue $Policy -Force
     }
-    $ov | Add-Member -NotePropertyName $Id -NotePropertyValue $cur -Force
+    # «Не трогать» без прочих правок не оставляет пустой объект override (находка 67):
+    # если свойств не осталось — ключ программы убирается из clientOverrides.
+    if (@($cur.PSObject.Properties).Count -eq 0) {
+        if ($ov.PSObject.Properties.Match($Id).Count -gt 0) { $ov.PSObject.Properties.Remove($Id) }
+    } else {
+        $ov | Add-Member -NotePropertyName $Id -NotePropertyValue $cur -Force
+    }
     Set-RawProp 'clientOverrides' $ov
 }
 
@@ -863,9 +870,10 @@ function Set-Program([string]$Id, [string]$Label, [string[]]$Processes, [string[
         $cur | Add-Member -NotePropertyName label -NotePropertyValue $Label -Force
         $cur | Add-Member -NotePropertyName match -NotePropertyValue $match -Force
         $cur | Add-Member -NotePropertyName services -NotePropertyValue $svcs -Force
-        if ($cur.PSObject.Properties.Match('serviceStartup').Count -eq 0) {
-            $cur | Add-Member -NotePropertyName serviceStartup -NotePropertyValue 'manual' -Force
-        }
+        # Политику типа запуска служб карточка НЕ задаёт (находка 04): serviceStartup
+        # пишут только вкладка «Службы» (Set-ClientServicePolicy) и установщик (шаг
+        # согласия, с записью serviceStartupOriginal). Иначе смена названия программы
+        # молча переводила её службы в «Вручную» и гасила их без GUI.
         Set-RawProp 'clientOverrides' $ov
     } else {
         $list = @()

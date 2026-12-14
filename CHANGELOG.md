@@ -3,6 +3,29 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.24] — 2026-12-14
+
+### Исправлено (находка 04, критично)
+- **Правка карточки программы в редакторе молча включала политику служб «Вручную».**
+  `Set-Program` для каталожной программы дописывал
+  `clientOverrides.<id>.serviceStartup = 'manual'`, если ключа не было — достаточно было
+  изменить название: монитор на следующем тике переводил службы программы в `Manual` и
+  гасил их без GUI, а `serviceStartupOriginal` не заполнялся (после удаления тип не
+  возвращался). Теперь карточка политику не задаёт: `serviceStartup` пишут только
+  вкладка «Службы» (`Set-ClientServicePolicy`) и установщик (шаг согласия).
+- `Set-ClientServicePolicy` с «не трогать» (`none`) удаляет ключ `serviceStartup`; если в
+  override не осталось свойств — ключ программы удаляется из `clientOverrides` (и пустой
+  объект не создаётся, если override не было).
+
+### Документация
+- `docs/ARCHITECTURE.md` (уточнение к `clientOverrides`); OpenSpec `service-sync` ADDED
+  «Service startup policy is set only explicitly» (дельта `explicit-service-policy-only`).
+
+### Проверки
+- `tools/config-editor-test.ps1` 157 → 166: живой `Set-Program` (label меняется,
+  `serviceStartup` не появляется), `Set-ClientServicePolicy` manual/none, удаление пустого
+  override. Статическая проверка: `Set-Program` не назначает `serviceStartup`.
+
 ## [1.20.23] — 2026-12-14
 
 ### Исправлено (находка 03, критично)

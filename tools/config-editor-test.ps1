@@ -10,7 +10,7 @@ if ($perr.Count) { throw "синтаксис: $($perr[0].Message)" }
 $want = @('Read-ConfigRaw','Get-CatalogMap','Get-Prop','Get-List','Get-EffectiveClients','Test-ConfigIssues',
           'Format-IssueReport','Test-HasErrors','Save-ConfigAtomic','Set-RawProp','Set-ClientActive',
           'Remove-FromGroups','Set-ClientGroup','Remove-CustomClient','Reset-Override','Remove-EmptyIds',
-          'Test-ProgramConflict','Sync-ActiveClients','Set-Program','Remove-Program','Get-ClientPolicy','Get-ServicePolicyRu')
+          'Test-ProgramConflict','Sync-ActiveClients','Set-Program','Remove-Program','Get-ClientPolicy','Get-ServicePolicyRu','Set-ClientServicePolicy')
 $defs = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)
 foreach ($name in $want) {
     $f = $defs | Where-Object { $_.Name -eq $name }
@@ -236,6 +236,38 @@ Check 'удаление своей чистит clientOverrides' ((Get-Prop $scr
 $script:Raw | Add-Member -NotePropertyName clientOverrides -NotePropertyValue ([pscustomobject]@{ ngate=[pscustomobject]@{ label='y' } }) -Force
 Reset-Override 'ngate'
 Check 'сброс правок каталожной программы' ((Get-Prop $script:Raw 'clientOverrides').PSObject.Properties.Match('ngate').Count -eq 0)
+
+Write-Host '--- находка 04: карточка не включает политику служб; «не трогать» не оставляет пустой override ---'
+$spDef = $defs | Where-Object { $_.Name -eq 'Set-Program' }
+Check 'Set-Program не назначает serviceStartup' ($spDef -and -not ($spDef.Extent.Text -match 'Add-Member -NotePropertyName serviceStartup'))
+$script:Catalog = $catalog
+$script:Raw = [pscustomobject]@{
+    activeClients = @('ngate')
+    groups = @([pscustomobject]@{ id='work'; members=@('ngate') }, [pscustomobject]@{ id='personal'; members=@() })
+    customClients = @()
+    clientOverrides = [pscustomobject]@{}
+}
+[void](Set-Program 'ngate' 'NGate переименован' @('ngateclient') @('ngatetunservice') 'work')
+$ov0 = Get-Prop $script:Raw 'clientOverrides'
+$ovN = Get-Prop $ov0 'ngate'
+Check 'Set-Program: override создан (label)' ($null -ne $ovN -and [string](Get-Prop $ovN 'label') -eq 'NGate переименован')
+Check 'Set-Program: serviceStartup НЕ добавляется' (-not ($ovN.PSObject.Properties.Name -contains 'serviceStartup'))
+Check 'Set-Program: Get-ClientPolicy пуст' ((Get-ClientPolicy 'ngate') -eq '')
+Set-ClientServicePolicy 'ngate' 'manual'
+Check 'Set-ClientServicePolicy manual' ((Get-ClientPolicy 'ngate') -eq 'manual')
+Set-ClientServicePolicy 'ngate' 'none'
+Check 'Set-ClientServicePolicy none убирает ключ' ((Get-ClientPolicy 'ngate') -eq '' -and -not ((Get-Prop $ov0 'ngate').PSObject.Properties.Name -contains 'serviceStartup'))
+Check 'none сохраняет прочие правки override (label)' ([string](Get-Prop (Get-Prop $ov0 'ngate') 'label') -eq 'NGate переименован')
+$script:Raw = [pscustomobject]@{
+    activeClients = @('iva')
+    groups = @([pscustomobject]@{ id='work'; members=@('iva') }, [pscustomobject]@{ id='personal'; members=@() })
+    customClients = @()
+    clientOverrides = [pscustomobject]@{ iva = [pscustomobject]@{ serviceStartup = 'manual' } }
+}
+Set-ClientServicePolicy 'iva' 'none'
+Check 'none: пустой override удалён из clientOverrides' (((Get-Prop $script:Raw 'clientOverrides').PSObject.Properties.Match('iva')).Count -eq 0)
+Set-ClientServicePolicy 'iva' 'none'
+Check 'none без override не создаёт пустой объект' (((Get-Prop $script:Raw 'clientOverrides').PSObject.Properties.Match('iva')).Count -eq 0)
 
 Write-Host '--- регресс 1.12.1: видимость запуска редактора, колонка статистики, тексты экранов ---'
 $traySrc = Get-Content (Join-Path $repo 'TrayIcon.ps1') -Raw
