@@ -55,16 +55,360 @@ function Get-CleanReason([string]$msg) {
 }
 
 # ---------- страна ----------
+# Значение страны из ответа сервиса: ISO-код (2 буквы) или полное английское имя.
+# Нераспознанное (JSON HTTP-ошибки, HTML, произвольный текст) — пустая строка,
+# то есть «нет ответа»; страной такое значение не считается (находка 02).
 function Normalize-Country([string]$value) {
     if ([string]::IsNullOrWhiteSpace($value)) { return '' }
-    $t = $value.Trim()
+    $t = ($value.Trim() -replace '\s+', ' ')
+    # ISO 3166-1 alpha-2: ровно две латинские буквы
     if ($t -match '^[A-Za-z]{2}$') { return $t.ToUpperInvariant() }
-    # api.ipapi.is отдаёт полное имя страны, а не ISO-код.
-    $names = @{ 'russia' = 'RU'; 'russian federation' = 'RU' }
+    # api.ipapi.is отдаёт полное английское имя страны («Poland», «Russian Federation»),
+    # а не ISO-код: переводим по встроенной таблице (ISO 3166-1 + распространённые варианты).
+    $table = @'
+afghanistan=AF
+aland islands=AX
+albania=AL
+algeria=DZ
+america=US
+american samoa=AS
+andorra=AD
+angola=AO
+anguilla=AI
+antarctica=AQ
+antigua & barbuda=AG
+antigua and barbuda=AG
+argentina=AR
+armenia=AM
+aruba=AW
+australia=AU
+austria=AT
+azerbaijan=AZ
+bahamas=BS
+bahrain=BH
+bangladesh=BD
+barbados=BB
+belarus=BY
+belgium=BE
+belize=BZ
+benin=BJ
+bermuda=BM
+bhutan=BT
+bolivia=BO
+bolivia, plurinational state of=BO
+bosnia=BA
+bosnia & herzegovina=BA
+bosnia and herzegovina=BA
+botswana=BW
+bouvet island=BV
+brazil=BR
+britain=GB
+britain (uk)=GB
+british indian ocean territory=IO
+british virgin islands=VG
+brunei=BN
+brunei darussalam=BN
+bulgaria=BG
+burkina faso=BF
+burma=MM
+burundi=BI
+cabo verde=CV
+cambodia=KH
+cameroon=CM
+canada=CA
+cape verde=CV
+caribbean netherlands=BQ
+caribbean nl=BQ
+cayman islands=KY
+central african rep.=CF
+central african republic=CF
+chad=TD
+chile=CL
+china=CN
+christmas island=CX
+cocos (keeling) islands=CC
+colombia=CO
+comoros=KM
+congo=CG
+congo (dem. rep.)=CD
+congo (rep.)=CG
+congo, republic of the=CG
+congo, the democratic republic of the=CD
+cook islands=CK
+costa rica=CR
+cote d’ivoire=CI
+croatia=HR
+cuba=CU
+curacao=CW
+curaçao=CW
+cyprus=CY
+czech republic=CZ
+czechia=CZ
+côte d’ivoire=CI
+democratic republic of the congo=CD
+denmark=DK
+djibouti=DJ
+dominica=DM
+dominican republic=DO
+dr congo=CD
+east timor=TL
+ecuador=EC
+egypt=EG
+el salvador=SV
+equatorial guinea=GQ
+eritrea=ER
+estonia=EE
+eswatini=SZ
+eswatini (swaziland)=SZ
+ethiopia=ET
+falkland islands=FK
+falkland islands (malvinas)=FK
+faroe islands=FO
+federated states of micronesia=FM
+fiji=FJ
+finland=FI
+france=FR
+french guiana=GF
+french polynesia=PF
+french s. terr.=TF
+french southern territories=TF
+gabon=GA
+gambia=GM
+georgia=GE
+germany=DE
+ghana=GH
+gibraltar=GI
+great britain=GB
+greece=GR
+greenland=GL
+grenada=GD
+guadeloupe=GP
+guam=GU
+guatemala=GT
+guernsey=GG
+guinea=GN
+guinea-bissau=GW
+guyana=GY
+haiti=HT
+heard island & mcdonald islands=HM
+heard island and mcdonald islands=HM
+herzegovina=BA
+holland=NL
+holy see=VA
+honduras=HN
+hong kong=HK
+hong kong sar=HK
+hungary=HU
+iceland=IS
+india=IN
+indonesia=ID
+iran=IR
+iran, islamic republic of=IR
+iraq=IQ
+ireland=IE
+isle of man=IM
+israel=IL
+italy=IT
+ivory coast=CI
+jamaica=JM
+japan=JP
+jersey=JE
+jordan=JO
+kazakhstan=KZ
+kenya=KE
+kiribati=KI
+korea (north)=KP
+korea (south)=KR
+korea, republic of=KR
+kosovo=XK
+kuwait=KW
+kyrgyzstan=KG
+lao=LA
+laos=LA
+latvia=LV
+lebanon=LB
+lesotho=LS
+liberia=LR
+libya=LY
+liechtenstein=LI
+lithuania=LT
+luxembourg=LU
+macao=MO
+macao sar=MO
+macau=MO
+macedonia=MK
+madagascar=MG
+malawi=MW
+malaysia=MY
+maldives=MV
+mali=ML
+malta=MT
+marshall islands=MH
+martinique=MQ
+mauritania=MR
+mauritius=MU
+mayotte=YT
+mexico=MX
+micronesia=FM
+moldova=MD
+moldova, republic of=MD
+monaco=MC
+mongolia=MN
+montenegro=ME
+montserrat=MS
+morocco=MA
+mozambique=MZ
+myanmar=MM
+myanmar (burma)=MM
+namibia=NA
+nauru=NR
+nepal=NP
+netherlands=NL
+new caledonia=NC
+new zealand=NZ
+nicaragua=NI
+niger=NE
+nigeria=NG
+niue=NU
+norfolk island=NF
+north korea=KP
+north macedonia=MK
+northern mariana islands=MP
+norway=NO
+oman=OM
+pakistan=PK
+palau=PW
+palestine=PS
+palestine, state of=PS
+panama=PA
+papua new guinea=PG
+paraguay=PY
+peru=PE
+philippines=PH
+pitcairn=PN
+pitcairn islands=PN
+poland=PL
+portugal=PT
+puerto rico=PR
+qatar=QA
+republic of korea=KR
+republic of the congo=CG
+reunion=RE
+romania=RO
+russia=RU
+russian federation=RU
+rwanda=RW
+réunion=RE
+saint barthelemy=BL
+saint helena=SH
+saint kitts and nevis=KN
+saint lucia=LC
+saint martin=MF
+saint pierre and miquelon=PM
+saint vincent and the grenadines=VC
+samoa=WS
+samoa (american)=AS
+samoa (western)=WS
+san marino=SM
+sao tome & principe=ST
+sao tome and principe=ST
+saudi arabia=SA
+senegal=SN
+serbia=RS
+seychelles=SC
+sierra leone=SL
+singapore=SG
+sint maarten=SX
+slovakia=SK
+slovenia=SI
+solomon islands=SB
+somalia=SO
+south africa=ZA
+south georgia & the south sandwich islands=GS
+south georgia and the south sandwich islands=GS
+south korea=KR
+south sudan=SS
+spain=ES
+sri lanka=LK
+st barthelemy=BL
+st helena=SH
+st kitts & nevis=KN
+st lucia=LC
+st maarten=SX
+st maarten (dutch)=SX
+st martin=MF
+st martin (french)=MF
+st pierre & miquelon=PM
+st vincent=VC
+st. kitts and nevis=KN
+sudan=SD
+suriname=SR
+svalbard & jan mayen=SJ
+svalbard and jan mayen=SJ
+swaziland=SZ
+sweden=SE
+switzerland=CH
+syria=SY
+syrian arab republic=SY
+taiwan=TW
+taiwan, province of china=TW
+tajikistan=TJ
+tanzania=TZ
+tanzania, united republic of=TZ
+thailand=TH
+the netherlands=NL
+timor-leste=TL
+togo=TG
+tokelau=TK
+tonga=TO
+trinidad & tobago=TT
+tunisia=TN
+turkey=TR
+turkiye=TR
+turkmenistan=TM
+turks & caicos is=TC
+turks and caicos islands=TC
+tuvalu=TV
+türkiye=TR
+u.s. virgin islands=VI
+uae=AE
+uganda=UG
+uk=GB
+ukraine=UA
+united arab emirates=AE
+united kingdom=GB
+united states=US
+united states minor outlying islands=UM
+united states of america=US
+uruguay=UY
+us minor outlying islands=UM
+us virgin islands=VI
+usa=US
+uzbekistan=UZ
+vanuatu=VU
+vatican=VA
+vatican city=VA
+venezuela=VE
+venezuela, bolivarian republic of=VE
+viet nam=VN
+vietnam=VN
+virgin islands (uk)=VG
+virgin islands (us)=VI
+wallis & futuna=WF
+wallis and futuna=WF
+western sahara=EH
+yemen=YE
+zambia=ZM
+zimbabwe=ZW
+åland islands=AX
+'@
     $key = $t.ToLowerInvariant()
-    if ($names.ContainsKey($key)) { return $names[$key] }
-    # Нераспознанное значение НЕ считаем Россией.
-    return $t.ToUpperInvariant()
+    foreach ($line in ($table -split "`r?`n")) {
+        $kv = $line.Split('=', 2)
+        if ($kv.Count -eq 2 -and $kv[0] -eq $key) { return $kv[1] }
+    }
+    # Нераспознанное значение НЕ считаем страной.
+    return ''
 }
 
 # ---------- опрос ----------
@@ -74,7 +418,9 @@ function Invoke-GeoProbe($svc, [string]$curlExe) {
     try {
         if ($curlExe) {
             # Форс IPv4 обязателен: без него Cloudflare ответил по IPv6, и IPv4-туннель был бы пропущен.
-            $body = & $curlExe -4 -s --max-time $ProbeTimeoutSec $svc.url
+            # -f: HTTP >= 400 — ошибка (тело ответа ошибки не считается страной);
+            # -q: не читать .curlrc; --noproxy '*': проверка без прокси.
+            $body = & $curlExe -q -4 -s -S -f --noproxy '*' --max-time $ProbeTimeoutSec $svc.url
             if ($LASTEXITCODE -ne 0) { $body = $null }
         } else {
             $body = Invoke-RestMethod -Uri $svc.url -TimeoutSec $ProbeTimeoutSec -UseBasicParsing
@@ -98,7 +444,12 @@ function Invoke-GeoProbe($svc, [string]$curlExe) {
             try { $obj = $text | ConvertFrom-Json } catch { Write-Warning ("Не разобрал JSON от {0}: {1}" -f $svc.name, $_.Exception.Message) }
         } else { $obj = $body }
         if ($null -ne $obj) {
-            if ($obj.PSObject.Properties.Name -contains 'country') { $res.country = Normalize-Country ([string]$obj.country) }
+            # country_code (ISO) точнее полного имени; ipapi.is отдаёт только country.
+            $cc = ''
+            foreach ($pn in @('country_code', 'country')) {
+                if ($obj.PSObject.Properties.Name -contains $pn -and $obj.$pn) { $cc = [string]$obj.$pn; break }
+            }
+            $res.country = Normalize-Country $cc
             if ($obj.PSObject.Properties.Name -contains 'ip') { $res.ip = [string]$obj.ip }
         }
     } else {

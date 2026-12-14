@@ -17,7 +17,7 @@ function Get-FunctionText([string]$File, [string[]]$Names) {
 }
 
 # dot-source на уровне скрипта: внутри функции . $sb создаёт функции в её области
-foreach ($t in (Get-FunctionText 'Start-WorkApp.ps1' @('Normalize-Country','Get-Verdict','Get-CountryDecision','Get-EntryValue','Test-TcpPort','Test-IcmpHost','Test-HttpHost','Test-HostCheck'))) {
+foreach ($t in (Get-FunctionText 'Start-WorkApp.ps1' @('Normalize-Country','Get-Verdict','Get-CountryDecision','Get-EntryValue','Invoke-GeoProbe','Test-TcpPort','Test-IcmpHost','Test-HttpHost','Test-HostCheck'))) {
     . ([ScriptBlock]::Create($t))
 }
 foreach ($t in (Get-FunctionText 'AppArbiterShortcuts.ps1' @('Get-Prop','Get-List','Get-CountryItems','Read-Launchers','Save-Launchers','Add-LauncherLog'))) {
@@ -50,6 +50,79 @@ $r2 = @(@{ country = 'RU' }, @{ country = 'NL' })
 Check 'разные страны — mixed' ((Get-Verdict $r2) -eq 'mixed')
 $r3 = @(@{ country = '' }, @{ country = '' })
 Check 'нет ответов — noanswer' ((Get-Verdict $r3) -eq 'noanswer')
+
+Write-Host '--- страна: полные имена и мусор (находка 02) ---'
+Check 'Poland -> PL' ((Normalize-Country 'Poland') -eq 'PL')
+Check 'Germany -> DE' ((Normalize-Country 'Germany') -eq 'DE')
+Check 'United States -> US' ((Normalize-Country 'United States') -eq 'US')
+Check 'United Kingdom -> GB' ((Normalize-Country 'United Kingdom') -eq 'GB')
+Check 'Russian Federation -> RU' ((Normalize-Country 'Russian Federation') -eq 'RU')
+Check 'Russia -> RU' ((Normalize-Country 'Russia') -eq 'RU')
+Check 'South Korea -> KR' ((Normalize-Country 'South Korea') -eq 'KR')
+Check 'строчные de -> DE' ((Normalize-Country 'de') -eq 'DE')
+Check 'пробелы вокруг имени' ((Normalize-Country '  Poland  ') -eq 'PL')
+Check 'JSON 429 -> пусто' ((Normalize-Country '{"status":429,"error":{"title":"Rate limit hit"}}') -eq '')
+Check 'Rate limit -> пусто' ((Normalize-Country 'Rate limit exceeded') -eq '')
+Check 'HTML -> пусто' ((Normalize-Country '<!DOCTYPE html><html></html>') -eq '')
+Check 'Somewhere -> пусто' ((Normalize-Country 'Somewhere') -eq '')
+
+$r4 = @(@{ country = 'DE' }, @{ country = 'DE' }, @{ country = 'DE' })
+Check 'DE,DE,DE — DE' ((Get-Verdict $r4) -eq 'DE')
+$r5 = @(@{ country = 'DE' }, @{ country = 'PL' }, @{ country = 'DE' })
+Check 'DE,PL,DE — mixed (настоящий разнобой)' ((Get-Verdict $r5) -eq 'mixed')
+$r6 = @(@{ country = '' }, @{ country = '' }, @{ country = '' })
+Check 'три пустых (мусор) — noanswer' ((Get-Verdict $r6) -eq 'noanswer')
+Check 'DE + allow RU + block -> fail' ((Get-CountryDecision 'DE' 'allow' 'RU') -eq 'fail')
+
+Write-Host '--- geo-проба: curl -f, тело ошибки — не ответ, имена стран ---'
+$ProbeTimeoutSec = 2
+if (Get-Command chmod -ErrorAction SilentlyContinue) {
+    $stubDir = Join-Path ([System.IO.Path]::GetTempPath()) ('arb-curl-' + [guid]::NewGuid().ToString('N'))
+    New-Item -Path $stubDir -ItemType Directory -Force | Out-Null
+    $stub = Join-Path $stubDir 'curl-stub'
+    $stubLog = Join-Path $stubDir 'args.log'
+    $stubSrc = @'
+#!/bin/sh
+printf '%s\n' "$*" >> "@LOG@"
+printf '%s' "$STUB_BODY"
+if [ -n "$STUB_EXIT" ]; then exit "$STUB_EXIT"; fi
+exit 0
+'@
+    [System.IO.File]::WriteAllText($stub, $stubSrc.Replace('@LOG@', $stubLog))
+    & chmod +x $stub
+    function Invoke-Stub([string]$body, [string]$exitCode, $svc) {
+        $env:STUB_BODY = $body
+        if ($exitCode) { $env:STUB_EXIT = $exitCode } else { Remove-Item Env:STUB_EXIT -ErrorAction SilentlyContinue }
+        return Invoke-GeoProbe $svc $stub
+    }
+    $svcJson  = @{ name = 'ipapi';  url = 'https://api.ipapi.is/';           kind = 'json'  }
+    $svcText  = @{ name = 'ipinfo'; url = 'https://ipinfo.io/country';       kind = 'text'  }
+    $svcTrace = @{ name = 'cf';     url = 'https://cloudflare.com/cdn-cgi/trace'; kind = 'trace' }
+
+    $p = Invoke-Stub '{"country":"Poland","ip":"5.6.7.8"}' '' $svcJson
+    Check 'ipapi: Poland -> PL' ($p.country -eq 'PL')
+    Check 'ipapi: ip прочитан' ($p.ip -eq '5.6.7.8')
+    $p = Invoke-Stub '{"country":"Germany"}' '' $svcJson
+    Check 'ipapi: Germany -> DE' ($p.country -eq 'DE')
+    $p = Invoke-Stub '{"status":429,"error":{"title":"Rate limit hit"}}' '22' $svcJson
+    Check '429 (curl -f exit 22) — нет ответа' ($p.country -eq '' -and $p.ip -eq '')
+    $p = Invoke-Stub '{"status":429,"error":{"title":"Rate limit hit"}}' '' $svcText
+    Check 'ipinfo: JSON ошибки даже с кодом 0 — не страна' ($p.country -eq '')
+    $p = Invoke-Stub 'DE' '' $svcText
+    Check 'ipinfo: DE -> DE' ($p.country -eq 'DE')
+    $p = Invoke-Stub "loc=DE`nip=5.175.248.115" '' $svcTrace
+    Check 'cf: loc=DE -> DE' (($p.country -eq 'DE') -and ($p.ip -eq '5.175.248.115'))
+
+    $argLine = (Get-Content -LiteralPath $stubLog -Raw)
+    Check 'curl: -f (HTTP-ошибка — ошибка)' ($argLine -match ' -f ')
+    Check 'curl: -q (игнор .curlrc)' ($argLine -match '(^| )-q ')
+    Check 'curl: --noproxy' ($argLine -match '--noproxy')
+    Check 'curl: -4 (форс IPv4)' ($argLine -match ' -4 ')
+    Remove-Item Env:STUB_BODY, Env:STUB_EXIT -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $stubDir -Recurse -Force -ErrorAction SilentlyContinue
+} else {
+    Write-Host '  (geo-проба с заглушкой curl пропущена: нет chmod)'
+}
 
 Write-Host '--- проверка хоста (Test-HostCheck) ---'
 # Живой TCP-порт на loopback и заведомо закрытый. Основной поток Start-WorkApp.ps1

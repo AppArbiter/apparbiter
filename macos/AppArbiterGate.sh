@@ -17,7 +17,7 @@
 #   APPARBITER_DATA_DIR, APPARBITER_LOG_DIR, APPARBITER_CONF
 #   APPARBITER_CURL, APPARBITER_OSASCRIPT, APPARBITER_OPEN
 
-G_VERSION='macos-1.21'
+G_VERSION='macos-1.22'
 G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}"
 G_LOG_DIR="${APPARBITER_LOG_DIR:-$HOME/Library/Logs/AppArbiter}"
 G_CONF="${APPARBITER_CONF:-$G_DATA_DIR/launchers.conf}"
@@ -36,21 +36,369 @@ G_TIMEOUT=2
 # ipwho.is, freeipapi, api.country.is) из RU не отвечали — см. docs/plans/2026-12-01-geo-launcher-design.md.
 
 # ---------- страна ----------
-# Нераспознанное значение НЕ считаем Россией.
+# Таблица «полное английское имя -> ISO 3166-1 alpha-2»: api.ipapi.is отдаёт полное
+# имя страны («Poland», «Russian Federation»), а не код (находка 02).
+G_COUNTRY_NAMES='afghanistan=AF
+aland islands=AX
+albania=AL
+algeria=DZ
+america=US
+american samoa=AS
+andorra=AD
+angola=AO
+anguilla=AI
+antarctica=AQ
+antigua & barbuda=AG
+antigua and barbuda=AG
+argentina=AR
+armenia=AM
+aruba=AW
+australia=AU
+austria=AT
+azerbaijan=AZ
+bahamas=BS
+bahrain=BH
+bangladesh=BD
+barbados=BB
+belarus=BY
+belgium=BE
+belize=BZ
+benin=BJ
+bermuda=BM
+bhutan=BT
+bolivia=BO
+bolivia, plurinational state of=BO
+bosnia=BA
+bosnia & herzegovina=BA
+bosnia and herzegovina=BA
+botswana=BW
+bouvet island=BV
+brazil=BR
+britain=GB
+britain (uk)=GB
+british indian ocean territory=IO
+british virgin islands=VG
+brunei=BN
+brunei darussalam=BN
+bulgaria=BG
+burkina faso=BF
+burma=MM
+burundi=BI
+cabo verde=CV
+cambodia=KH
+cameroon=CM
+canada=CA
+cape verde=CV
+caribbean netherlands=BQ
+caribbean nl=BQ
+cayman islands=KY
+central african rep.=CF
+central african republic=CF
+chad=TD
+chile=CL
+china=CN
+christmas island=CX
+cocos (keeling) islands=CC
+colombia=CO
+comoros=KM
+congo=CG
+congo (dem. rep.)=CD
+congo (rep.)=CG
+congo, republic of the=CG
+congo, the democratic republic of the=CD
+cook islands=CK
+costa rica=CR
+cote d’ivoire=CI
+croatia=HR
+cuba=CU
+curacao=CW
+curaçao=CW
+cyprus=CY
+czech republic=CZ
+czechia=CZ
+côte d’ivoire=CI
+democratic republic of the congo=CD
+denmark=DK
+djibouti=DJ
+dominica=DM
+dominican republic=DO
+dr congo=CD
+east timor=TL
+ecuador=EC
+egypt=EG
+el salvador=SV
+equatorial guinea=GQ
+eritrea=ER
+estonia=EE
+eswatini=SZ
+eswatini (swaziland)=SZ
+ethiopia=ET
+falkland islands=FK
+falkland islands (malvinas)=FK
+faroe islands=FO
+federated states of micronesia=FM
+fiji=FJ
+finland=FI
+france=FR
+french guiana=GF
+french polynesia=PF
+french s. terr.=TF
+french southern territories=TF
+gabon=GA
+gambia=GM
+georgia=GE
+germany=DE
+ghana=GH
+gibraltar=GI
+great britain=GB
+greece=GR
+greenland=GL
+grenada=GD
+guadeloupe=GP
+guam=GU
+guatemala=GT
+guernsey=GG
+guinea=GN
+guinea-bissau=GW
+guyana=GY
+haiti=HT
+heard island & mcdonald islands=HM
+heard island and mcdonald islands=HM
+herzegovina=BA
+holland=NL
+holy see=VA
+honduras=HN
+hong kong=HK
+hong kong sar=HK
+hungary=HU
+iceland=IS
+india=IN
+indonesia=ID
+iran=IR
+iran, islamic republic of=IR
+iraq=IQ
+ireland=IE
+isle of man=IM
+israel=IL
+italy=IT
+ivory coast=CI
+jamaica=JM
+japan=JP
+jersey=JE
+jordan=JO
+kazakhstan=KZ
+kenya=KE
+kiribati=KI
+korea (north)=KP
+korea (south)=KR
+korea, republic of=KR
+kosovo=XK
+kuwait=KW
+kyrgyzstan=KG
+lao=LA
+laos=LA
+latvia=LV
+lebanon=LB
+lesotho=LS
+liberia=LR
+libya=LY
+liechtenstein=LI
+lithuania=LT
+luxembourg=LU
+macao=MO
+macao sar=MO
+macau=MO
+macedonia=MK
+madagascar=MG
+malawi=MW
+malaysia=MY
+maldives=MV
+mali=ML
+malta=MT
+marshall islands=MH
+martinique=MQ
+mauritania=MR
+mauritius=MU
+mayotte=YT
+mexico=MX
+micronesia=FM
+moldova=MD
+moldova, republic of=MD
+monaco=MC
+mongolia=MN
+montenegro=ME
+montserrat=MS
+morocco=MA
+mozambique=MZ
+myanmar=MM
+myanmar (burma)=MM
+namibia=NA
+nauru=NR
+nepal=NP
+netherlands=NL
+new caledonia=NC
+new zealand=NZ
+nicaragua=NI
+niger=NE
+nigeria=NG
+niue=NU
+norfolk island=NF
+north korea=KP
+north macedonia=MK
+northern mariana islands=MP
+norway=NO
+oman=OM
+pakistan=PK
+palau=PW
+palestine=PS
+palestine, state of=PS
+panama=PA
+papua new guinea=PG
+paraguay=PY
+peru=PE
+philippines=PH
+pitcairn=PN
+pitcairn islands=PN
+poland=PL
+portugal=PT
+puerto rico=PR
+qatar=QA
+republic of korea=KR
+republic of the congo=CG
+reunion=RE
+romania=RO
+russia=RU
+russian federation=RU
+rwanda=RW
+réunion=RE
+saint barthelemy=BL
+saint helena=SH
+saint kitts and nevis=KN
+saint lucia=LC
+saint martin=MF
+saint pierre and miquelon=PM
+saint vincent and the grenadines=VC
+samoa=WS
+samoa (american)=AS
+samoa (western)=WS
+san marino=SM
+sao tome & principe=ST
+sao tome and principe=ST
+saudi arabia=SA
+senegal=SN
+serbia=RS
+seychelles=SC
+sierra leone=SL
+singapore=SG
+sint maarten=SX
+slovakia=SK
+slovenia=SI
+solomon islands=SB
+somalia=SO
+south africa=ZA
+south georgia & the south sandwich islands=GS
+south georgia and the south sandwich islands=GS
+south korea=KR
+south sudan=SS
+spain=ES
+sri lanka=LK
+st barthelemy=BL
+st helena=SH
+st kitts & nevis=KN
+st lucia=LC
+st maarten=SX
+st maarten (dutch)=SX
+st martin=MF
+st martin (french)=MF
+st pierre & miquelon=PM
+st vincent=VC
+st. kitts and nevis=KN
+sudan=SD
+suriname=SR
+svalbard & jan mayen=SJ
+svalbard and jan mayen=SJ
+swaziland=SZ
+sweden=SE
+switzerland=CH
+syria=SY
+syrian arab republic=SY
+taiwan=TW
+taiwan, province of china=TW
+tajikistan=TJ
+tanzania=TZ
+tanzania, united republic of=TZ
+thailand=TH
+the netherlands=NL
+timor-leste=TL
+togo=TG
+tokelau=TK
+tonga=TO
+trinidad & tobago=TT
+tunisia=TN
+turkey=TR
+turkiye=TR
+turkmenistan=TM
+turks & caicos is=TC
+turks and caicos islands=TC
+tuvalu=TV
+türkiye=TR
+u.s. virgin islands=VI
+uae=AE
+uganda=UG
+uk=GB
+ukraine=UA
+united arab emirates=AE
+united kingdom=GB
+united states=US
+united states minor outlying islands=UM
+united states of america=US
+uruguay=UY
+us minor outlying islands=UM
+us virgin islands=VI
+usa=US
+uzbekistan=UZ
+vanuatu=VU
+vatican=VA
+vatican city=VA
+venezuela=VE
+venezuela, bolivarian republic of=VE
+viet nam=VN
+vietnam=VN
+virgin islands (uk)=VG
+virgin islands (us)=VI
+wallis & futuna=WF
+wallis and futuna=WF
+western sahara=EH
+yemen=YE
+zambia=ZM
+zimbabwe=ZW
+åland islands=AX
+'
+# Значение страны из ответа сервиса: ISO-код (2 буквы) или полное английское имя.
+# Нераспознанное (JSON HTTP-ошибки, HTML, произвольный текст) — пустая строка,
+# то есть «нет ответа»; страной такое значение не считается.
 gate_normalize() {
     _n_v=$(printf '%s' "$1" | tr -d '\r\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
     if [ -z "$_n_v" ]; then
         printf ''
         return 0
     fi
-    _n_lower=$(printf '%s' "$_n_v" | tr '[:upper:]' '[:lower:]')
-    case "$_n_lower" in
-        russia|'russian federation')
-            printf 'RU'
+    # ISO 3166-1 alpha-2: ровно две латинские буквы
+    case "$_n_v" in
+        [A-Za-z][A-Za-z])
+            printf '%s' "$_n_v" | tr '[:lower:]' '[:upper:]'
             return 0
             ;;
     esac
-    printf '%s' "$_n_v" | tr '[:lower:]' '[:upper:]'
+    # Полное английское имя («Poland», «Russian Federation») -> ISO по таблице выше.
+    _n_lower=$(printf '%s' "$_n_v" | sed 's/[[:space:]][[:space:]]*/ /g' | tr '[:upper:]' '[:lower:]')
+    _n_code=$(printf '%s\n' "$G_COUNTRY_NAMES" | awk -F'=' -v k="$_n_lower" '$1==k {print $2; exit}')
+    if [ -n "$_n_code" ]; then
+        printf '%s' "$_n_code"
+        return 0
+    fi
+    # Нераспознанное значение НЕ считаем страной.
+    printf ''
 }
 
 # ---------- опрос ----------
@@ -66,7 +414,9 @@ gate_probe() {
         *) return 1 ;;
     esac
 
-    _p_body=$("$G_CURL" -4 -s --max-time "$G_TIMEOUT" "$_p_url" 2>/dev/null) || _p_body=''
+    # -f: HTTP >= 400 — ошибка (тело ответа ошибки не считается страной);
+    # -q: не читать .curlrc; --noproxy '*': проверка без прокси.
+    _p_body=$("$G_CURL" -q -4 -s -S -f --noproxy '*' --max-time "$G_TIMEOUT" "$_p_url" 2>/dev/null) || _p_body=''
     if [ -z "$_p_body" ]; then
         return 0
     fi
@@ -78,13 +428,17 @@ gate_probe() {
             ;;
         json)
             # JSON разбираем встроенным JXA: jq и python3 на stock macOS могут отсутствовать.
-            _p_parsed=$("$G_OSASCRIPT" -l JavaScript -e 'function run(argv){try{var o=JSON.parse(argv[0]);return String(o.country||"")+"\n"+String(o.ip||"");}catch(e){return "";}}' "$_p_body" 2>/dev/null) || _p_parsed=''
+            _p_parsed=$("$G_OSASCRIPT" -l JavaScript -e 'function run(argv){try{var o=JSON.parse(argv[0]);return String(o.country_code||o.country||"")+"\n"+String(o.ip||"");}catch(e){return "";}}' "$_p_body" 2>/dev/null) || _p_parsed=''
             if [ -n "$_p_parsed" ]; then
                 G_COUNTRY=$(gate_normalize "$(printf '%s\n' "$_p_parsed" | sed -n '1p')")
                 G_IP=$(printf '%s\n' "$_p_parsed" | sed -n '2p')
             else
                 # Текстовый fallback, если JXA недоступен или не разобрал ответ.
-                G_COUNTRY=$(gate_normalize "$(printf '%s' "$_p_body" | sed -n 's/.*"country"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | sed -n '1p')")
+                _cce=$(printf '%s' "$_p_body" | sed -n 's/.*"country_code"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | sed -n '1p')
+                if [ -z "$_cce" ]; then
+                    _cce=$(printf '%s' "$_p_body" | sed -n 's/.*"country"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | sed -n '1p')
+                fi
+                G_COUNTRY=$(gate_normalize "$_cce")
                 G_IP=$(printf '%s' "$_p_body" | sed -n 's/.*"ip"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | sed -n '1p')
             fi
             ;;

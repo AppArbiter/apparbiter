@@ -26,7 +26,7 @@ mkdir -p "$STUB" "$WORK/data" "$WORK/logs"
 
 # ---------- заглушки ----------
 cat > "$STUB/curl" <<'EOF'
-#!/bin/sh
+[ -n "${FAKE_CURL_LOG-}" ] && printf '%s\n' "$*" >> "$FAKE_CURL_LOG"
 url=''
 for a in "$@"; do url=$a; done
 case "$url" in
@@ -75,6 +75,7 @@ export APPARBITER_CURL="$STUB/curl"
 export APPARBITER_OSASCRIPT="$STUB/osascript"
 export APPARBITER_OPEN="$STUB/open"
 export STUB_LOG="$WORK/calls.log"
+export FAKE_CURL_LOG="$WORK/curl-args.log"
 
 . "$ROOT/macos/AppArbiterGate.sh"
 
@@ -86,7 +87,16 @@ assert_eq 'Russia'           "$(gate_normalize 'Russia')" 'RU'
 assert_eq 'Russian Federation' "$(gate_normalize 'Russian Federation')" 'RU'
 assert_eq 'пробелы'          "$(gate_normalize '  ru  ')" 'RU'
 assert_eq 'DE не RU'         "$(gate_normalize 'de')" 'DE'
-assert_eq 'нераспознанное'   "$(gate_normalize 'Somewhere')" 'SOMEWHERE'
+assert_eq 'Poland'           "$(gate_normalize 'Poland')" 'PL'
+assert_eq 'Germany'          "$(gate_normalize 'Germany')" 'DE'
+assert_eq 'United States'    "$(gate_normalize 'United States')" 'US'
+assert_eq 'United Kingdom'   "$(gate_normalize 'United Kingdom')" 'GB'
+assert_eq 'South Korea'      "$(gate_normalize 'South Korea')" 'KR'
+assert_eq 'пробелы в имени'  "$(gate_normalize '  Costa   Rica  ')" 'CR'
+assert_eq 'нераспознанное'   "$(gate_normalize 'Somewhere')" ''
+assert_eq 'JSON 429'         "$(gate_normalize '{"status":429,"error":{"title":"Rate limit hit"}}')" ''
+assert_eq 'Rate limit'       "$(gate_normalize 'Rate limit exceeded')" ''
+assert_eq 'HTML'             "$(gate_normalize '<!DOCTYPE html><html>')" ''
 assert_eq 'CRLF срезан'      "$(gate_normalize "$(printf 'RU\r\n')")" 'RU'
 
 printf '\nМатрица вердиктов:\n'
@@ -154,19 +164,35 @@ assert_eq 'ipinfo text'   "$G_COUNTRY" 'RU'
 FAKE_CF='loc=DE
 ip=5.175.248.115'
 FAKE_IPAPI='{"country":"Germany"}'
-FAKE_IPINFO='PL'
+FAKE_IPINFO='DE'
 export FAKE_CF FAKE_IPAPI FAKE_IPINFO
 gate_probe 'cf';     C1=$G_COUNTRY
 gate_probe 'ipapi';  C2=$G_COUNTRY
 gate_probe 'ipinfo'; C3=$G_COUNTRY
-assert_eq 'не-RU вердикт' "$(gate_verdict "$C1" "$C2" "$C3")" 'nonru'
+assert_eq 'имя страны -> ISO'   "$C2" 'DE'
+assert_eq 'не-RU вердикт (код)' "$(gate_verdict_code "$C1" "$C2" "$C3")" 'DE'
+case "$(sed -n '1p' "$FAKE_CURL_LOG")" in
+    *' -f '*) ok 'curl: -f (HTTP-ошибка — ошибка)' ;; *) bad 'curl: -f' ;;
+esac
+case "$(sed -n '1p' "$FAKE_CURL_LOG")" in
+    '-q '*|*' -q '*) ok 'curl: -q (игнор .curlrc)' ;; *) bad 'curl: -q' ;;
+esac
+case "$(sed -n '1p' "$FAKE_CURL_LOG")" in
+    *'--noproxy'*) ok 'curl: --noproxy' ;; *) bad 'curl: --noproxy' ;;
+esac
 
 FAKE_CF='FAIL'; FAKE_IPAPI='FAIL'; FAKE_IPINFO='FAIL'
 export FAKE_CF FAKE_IPAPI FAKE_IPINFO
 gate_probe 'cf';     C1=$G_COUNTRY
 gate_probe 'ipapi';  C2=$G_COUNTRY
 gate_probe 'ipinfo'; C3=$G_COUNTRY
-assert_eq 'таймаут → noanswer' "$(gate_verdict "$C1" "$C2" "$C3")" 'noanswer'
+assert_eq 'таймаут → noanswer' "$(gate_verdict_code "$C1" "$C2" "$C3")" 'noanswer'
+
+FAKE_CF='FAIL'; FAKE_IPAPI='FAIL'
+FAKE_IPINFO='{"status":429,"error":{"title":"Rate limit hit"}}'
+export FAKE_CF FAKE_IPAPI FAKE_IPINFO
+gate_probe 'ipinfo'
+assert_eq 'тело 429 (ipinfo) — не страна' "$G_COUNTRY" ''
 
 printf '\nЛог: формат и отсутствие BOM:\n'
 rm -f "$APPARBITER_LOG_DIR/launcher.log"

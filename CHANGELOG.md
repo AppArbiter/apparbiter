@@ -3,6 +3,36 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.13] — 2026-12-14
+
+### Исправлено
+- **Страна вне РФ превращалась в «mixed» и вместо блокировки показывала вопрос.**
+  `Normalize-Country` (Windows) и `gate_normalize` (macOS) знали только `russia` /
+  `russian federation`, а `api.ipapi.is` отдаёт полное имя (`Poland`, `Germany`,
+  `United States`): другая страна становилась псевдо-кодом `POLAND` → два разных кода
+  → `mixed` → вопрос «запустить?» вместо `onFail=block`. Теперь в обоих скриптах таблица
+  ~335 английских имён ISO 3166-1 (плюс распространённые варианты: Russian Federation,
+  United Kingdom, South Korea…) → ISO-код; всё нераспознанное (JSON ошибки, HTML,
+  текст) → пусто = «нет ответа», а не страна. JSON: `country_code` предпочитается `country`.
+- **Тело HTTP-ошибки считалось ответом.** curl в гео-пробе вызывался без `-f`:
+  `ipinfo.io/country` отдаёт 429 с JSON, этот JSON уходил в «страну» и давал `mixed`
+  даже в России. Теперь `curl -q -4 -s -S -f --noproxy '*' --max-time 2` (Windows и macOS):
+  HTTP ≥ 400 → ошибка запроса → сервис пишется `none`, тело в лог не попадает.
+
+### Документация
+- `docs/ARCHITECTURE.md` §12.3 (транспорт и нормализация), `USER_INSTRUCTIONS.md`
+  (таблица сервисов, HTTP-ошибка = нет ответа).
+- OpenSpec: дельта `gate-country-names-and-http-errors` заархивирована; спека
+  `geo-launcher` — требования «Country value normalization» и
+  «Geo probe treats HTTP errors as no answer»; `validate --all --strict` 14/14.
+
+### Проверки
+- `tools/gate-test.ps1` 52 → 80: имена стран, мусор, вердикты (`DE,DE,DE` → `DE`,
+  `DE,PL,DE` → `mixed`, три пустых → `noanswer`), стаб curl: флаги `-f -q --noproxy -4`,
+  429 exit 22 → нет ответа, тело 429 с кодом 0 → не страна, `Poland`→`PL`, `Germany`→`DE`,
+  `cf loc=DE`→`DE`.
+- `macos/tests/gate-test.sh` 91 → 105 PASS (те же случаи + журнал аргументов curl).
+
 ## [1.20.12] — 2026-12-14
 
 ### Исправлено
