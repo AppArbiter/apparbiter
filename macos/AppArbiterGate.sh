@@ -17,7 +17,7 @@
 #   APPARBITER_DATA_DIR, APPARBITER_LOG_DIR, APPARBITER_CONF
 #   APPARBITER_CURL, APPARBITER_OSASCRIPT, APPARBITER_OPEN
 
-G_VERSION='macos-1.28'
+G_VERSION='macos-1.29'
 G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}"
 G_LOG_DIR="${APPARBITER_LOG_DIR:-$HOME/Library/Logs/AppArbiter}"
 G_CONF="${APPARBITER_CONF:-$G_DATA_DIR/launchers.conf}"
@@ -554,11 +554,12 @@ gate_host_probe() {
             if [ -z "$_q_url" ]; then _q_url="http://$_q_host:$_q_port/"; fi
             _q_code=''
             if [ -n "$G_CURL" ]; then
-                # -L: идти по редиректам (302 → 200), --max-redirs 5: без циклов, -4: IPv4.
-                # 2xx/3xx — URL отвечает. Сторожу (ожидание down) любой HTTP-ответ (4xx/5xx
-                # тоже) означает «хост жив»: портал за SSO отвечает 302→403/401 при
-                # включённом рабочем VPN — иначе сторож пропускал бы личный VPN (fail-open).
-                _q_code=$("$G_CURL" -s -L --max-redirs 5 -4 -o /dev/null -w '%{http_code}' --max-time "$_q_timeout" "$_q_url" 2>/dev/null)
+                # -q (первым аргументом): не читать .curlrc; --noproxy '*': проверка без прокси,
+                # иначе прокси подменил бы результат. -L: идти по редиректам (302 → 200),
+                # --max-redirs 5: без циклов, -4: IPv4. 2xx/3xx — URL отвечает. Сторожу
+                # (ожидание down) любой HTTP-ответ (4xx/5xx тоже) означает «хост жив»: портал
+                # за SSO отвечает 302→403/401 при включённом рабочем VPN — иначе был бы fail-open.
+                _q_code=$("$G_CURL" -q -L --max-redirs 5 -4 --noproxy '*' -s -o /dev/null -w '%{http_code}' --max-time "$_q_timeout" "$_q_url" 2>/dev/null)
             fi
             case "$_q_code" in
                 2[0-9][0-9]|3[0-9][0-9]) printf 'up' ;;

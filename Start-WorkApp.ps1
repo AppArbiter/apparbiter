@@ -423,7 +423,15 @@ function Invoke-GeoProbe($svc, [string]$curlExe) {
             $body = & $curlExe -q -4 -s -S -f --noproxy '*' --max-time $ProbeTimeoutSec $svc.url
             if ($LASTEXITCODE -ne 0) { $body = $null }
         } else {
-            $body = Invoke-RestMethod -Uri $svc.url -TimeoutSec $ProbeTimeoutSec -UseBasicParsing
+            # Без curl: Invoke-RestMethod уважает системный прокси — на время пробы отключаем,
+            # иначе страна выхода считалась бы по прокси, а не по реальному маршруту.
+            $oldProxy = [System.Net.WebRequest]::DefaultWebProxy
+            try {
+                [System.Net.WebRequest]::DefaultWebProxy = $null
+                $body = Invoke-RestMethod -Uri $svc.url -TimeoutSec $ProbeTimeoutSec -UseBasicParsing
+            } finally {
+                [System.Net.WebRequest]::DefaultWebProxy = $oldProxy
+            }
         }
     } catch {
         Write-Warning ("Сервис {0} не ответил: {1}" -f $svc.name, $_.Exception.Message)
@@ -499,6 +507,8 @@ function Test-HttpHost([string]$Url, [int]$TimeoutSec, [bool]$ExpectDown = $fals
         $req.Timeout = $TimeoutSec * 1000
         $req.Method = 'GET'
         $req.AllowAutoRedirect = $true
+        # Системный/пользовательский прокси подменил бы результат проверки хоста.
+        $req.Proxy = $null
         $req.MaximumAutomaticRedirections = 5
         $req.UserAgent = 'AppArbiterGate'
         $resp = $req.GetResponse()

@@ -329,13 +329,24 @@ Check 'сторож: страна не проверяется'   ($g['country'][
 Check 'сторож: хост включён'            ($g['host']['enabled'] -eq $true)
 Check 'сторож: способ tcp'              ($g['host']['method'] -eq 'tcp')
 Check 'сторож: ожидание down'           ($g['host']['expect'] -eq 'down')
-Check 'сторож: таймаут 2 с'             ($g['host']['timeoutSec'] -eq 2)
+Check 'сторож: таймаут 3 с (единый дефолт)' ($g['host']['timeoutSec'] -eq 3)
 Check 'сторож: при провале блок'        ($g['onFail'] -eq 'block')
 $g2 = New-GuardCheck 'http' 'iva.corp' 8443 'https://iva.corp/health'
 Check 'сторож: способ http и url'       (($g2['host']['method'] -eq 'http') -and ($g2['host']['url'] -eq 'https://iva.corp/health') -and ($g2['host']['port'] -eq 8443))
 $g3 = New-GuardCheck 'dig' 'h' 0 ''
 Check 'сторож: мусорный способ → tcp'   ($g3['host']['method'] -eq 'tcp')
 Check 'сторож: порт вне диапазона → 443' ($g3['host']['port'] -eq 443)
+
+Write-Host '--- находка 56: прокси, .curlrc, единый таймаут ---'
+$httpFnT = @(Get-FunctionText 'Start-WorkApp.ps1' @('Test-HttpHost'))[0]
+Check 'Test-HttpHost: прокси отключён ($req.Proxy = $null)' ($httpFnT -match '\$req\.Proxy\s*=\s*\$null')
+$geoFnT = @(Get-FunctionText 'Start-WorkApp.ps1' @('Invoke-GeoProbe'))[0]
+Check 'Invoke-GeoProbe: fallback без curl тоже без прокси' ($geoFnT -match 'DefaultWebProxy')
+$setupSrc56 = [System.IO.File]::ReadAllText((Join-Path $repo 'AppArbiterSetup.ps1'))
+Check 'установщик: нет timeoutSec = 2' (-not $setupSrc56.Contains('timeoutSec = 2'))
+$ctorSrc56 = [System.IO.File]::ReadAllText((Join-Path $repo 'AppArbiterShortcuts.ps1'))
+Check 'карточка: сохраняет timeoutSec записи' ($ctorSrc56.Contains('if ($Entry -and $Entry.host -and $Entry.host.timeoutSec) { $timeoutSec = [int]$Entry.host.timeoutSec }'))
+Check 'карточка: timeoutSec попадает в результат' ($ctorSrc56.Contains('expect = $expect; timeoutSec = $timeoutSec'))
 
 Write-Host '--- каталог клиентов ---'
 $cat = Get-Content (Join-Path $repo 'clients.catalog.json') -Raw -Encoding UTF8 | ConvertFrom-Json

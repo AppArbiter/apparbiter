@@ -36,7 +36,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.19'
+$AppVersion   = '1.20.20'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -1363,7 +1363,7 @@ function New-GuardCheck([string]$method, [string]$guardHost, [int]$port, [string
     if ($port -lt 1 -or $port -gt 65535) { $port = 443 }
     return [ordered]@{
         country = [ordered]@{ enabled = $false; mode = 'allow'; code = 'RU' }
-        host    = [ordered]@{ enabled = $true; method = $method; host = $guardHost; port = $port; url = $url; expect = 'down'; timeoutSec = 2 }
+        host    = [ordered]@{ enabled = $true; method = $method; host = $guardHost; port = $port; url = $url; expect = 'down'; timeoutSec = 3 }
         onFail  = 'block'
     }
 }

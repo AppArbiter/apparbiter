@@ -3,6 +3,29 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.20] — 2026-12-14
+
+### Исправлено (находка 56)
+- **macOS HTTP-проверка хоста читала `.curlrc` и ходила через прокси:** `gate_host_probe http`
+  теперь зовёт `curl -q … --noproxy '*' -L --max-redirs 5 -4` (`-q` первым аргументом;
+  гео-пробы уже были исправлены в 1.20.13). Прокси больше не подменяет результат.
+- **Windows `Test-HttpHost` шёл через системный/пользовательский прокси:** добавлено
+  `$req.Proxy = $null`. Fallback гео-пробы без `curl.exe` (`Invoke-RestMethod`) на время
+  запроса снимает `[System.Net.WebRequest]::DefaultWebProxy` и восстанавливает после.
+- **`timeoutSec` сторожа расходился:** `New-GuardCheck` создавал 2 с при дефолте 3 с в
+  лаунчере/карточке/обычных ярлыках. Теперь единый дефолт 3 с; карточка сохраняет
+  `timeoutSec` существующей записи (новым — 3) вместо перезаписи на 3.
+
+### Документация
+- OpenSpec: дельта `probe-no-proxy-and-uniform-timeout` заархивирована; `geo-launcher`
+  ADDED «Host probes bypass .curlrc and proxy» и «Uniform host probe timeout default».
+
+### Проверки
+- `tools/gate-test.ps1` 126 → 131: `Test-HttpHost` без прокси, fallback без прокси,
+  `New-GuardCheck` timeoutSec = 3, установщик без `timeoutSec = 2`, карточка сохраняет
+  таймаут записи. `macos/tests/gate-test.sh` 157 → 159: аргументы curl `-q` (первым) и
+  `--noproxy '*'` у HTTP-пробы хоста.
+
 ## [1.20.19] — 2026-12-14
 
 ### Исправлено

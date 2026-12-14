@@ -439,6 +439,8 @@ assert_eq 'http 200, ожидание up → up' "$(gate_host_probe http corp.lo
 assert_true 'curl с -L (редирект)' "$(grep -q -- ' -L ' "$FAKE_HTTP_LOG" && echo 1 || echo 0)"
 assert_true 'curl с --max-redirs 5' "$(grep -q -- '--max-redirs 5' "$FAKE_HTTP_LOG" && echo 1 || echo 0)"
 assert_true 'curl с -4' "$(grep -q -- ' -4 ' "$FAKE_HTTP_LOG" && echo 1 || echo 0)"
+assert_true 'http-проба: -q первым аргументом (не читать .curlrc)' "$(grep -q -- '^-q ' "$FAKE_HTTP_LOG" && echo 1 || echo 0)"
+assert_true 'http-проба: --noproxy (без прокси)' "$(grep -q -- '--noproxy' "$FAKE_HTTP_LOG" && echo 1 || echo 0)"
 FAKE_HTTP_CODE='302'
 assert_eq 'http 302 (после -L), ожидание up → up' "$(gate_host_probe http corp.local 443 https://corp.local/ 2 up)" 'up'
 FAKE_HTTP_CODE='204'

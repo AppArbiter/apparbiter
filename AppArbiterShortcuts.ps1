@@ -14,7 +14,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppName    = 'AppArbiter'
-$AppVersion = '1.20.19'
+$AppVersion = '1.20.20'
 $AppTitle   = "$AppName $AppVersion — конструктор ярлыков"
 $DataDir    = Join-Path $env:ProgramData 'AppArbiter'
 if (-not $ConfigPath) { $ConfigPath = Join-Path $DataDir 'launchers.json' }
@@ -547,6 +547,9 @@ function Show-EntryCard($Entry) {
         }
         $expect = 'up'
         if ($rbDown.Checked) { $expect = 'down' }
+        # таймаут пробы хоста: сохраняем значение записи, новым — единый дефолт 3 с
+        $timeoutSec = 3
+        if ($Entry -and $Entry.host -and $Entry.host.timeoutSec) { $timeoutSec = [int]$Entry.host.timeoutSec }
 
         $onFail = 'block'
         if ($cboFail.SelectedIndex -eq 1) { $onFail = 'warn' }
@@ -559,7 +562,7 @@ function Show-EntryCard($Entry) {
             country   = @{ enabled = [bool]$cbCountry.Checked; mode = $mode; code = $code }
             host      = @{ enabled = [bool]$cbHost.Checked; method = $method; host = $hName
                            port = $portNum; url = if ($method -eq 'http') { ([string]$tUrl.Text).Trim() } else { '' }
-                           expect = $expect; timeoutSec = 3 }
+                           expect = $expect; timeoutSec = $timeoutSec }
             onFail    = $onFail
             guard     = [bool]($Entry -and $Entry.guard -and $cbHost.Checked -and ($expect -eq 'down'))
             locations = @($locs)
