@@ -17,7 +17,7 @@ function Get-FunctionText([string]$File, [string[]]$Names) {
 }
 
 # dot-source на уровне скрипта: внутри функции . $sb создаёт функции в её области
-foreach ($t in (Get-FunctionText 'Start-WorkApp.ps1' @('Normalize-Country','Get-Verdict','Get-CountryDecision','Get-GateAction','Get-EntryValue','Invoke-GeoProbe','Format-SuccessReport','Test-TcpPort','Test-IcmpHost','Test-HttpHost','Test-HostCheck'))) {
+foreach ($t in (Get-FunctionText 'Start-WorkApp.ps1' @('Normalize-Country','Get-Verdict','Get-CountryDecision','Get-GateAction','Get-EntryValue','Get-LaunchArguments','Invoke-GeoProbe','Format-SuccessReport','Test-TcpPort','Test-IcmpHost','Test-HttpHost','Test-HostCheck'))) {
     . ([ScriptBlock]::Create($t))
 }
 foreach ($t in (Get-FunctionText 'AppArbiterShortcuts.ps1' @('Get-Prop','Get-List','Get-CountryItems','Read-Launchers','Save-Launchers','Add-LauncherLog'))) {
@@ -336,6 +336,18 @@ Check 'сторож: способ http и url'       (($g2['host']['method'] -eq
 $g3 = New-GuardCheck 'dig' 'h' 0 ''
 Check 'сторож: мусорный способ → tcp'   ($g3['host']['method'] -eq 'tcp')
 Check 'сторож: порт вне диапазона → 443' ($g3['host']['port'] -eq 443)
+
+Write-Host '--- находка 12: аргументы командной строки передаются при запуске ---'
+Check 'args: без поля → пусто' ((Get-LaunchArguments ([pscustomobject]@{ id = 'a'; label = 'A' })) -eq '')
+Check 'args: строка сохраняется как есть' ((Get-LaunchArguments ([pscustomobject]@{ args = '--profile=work' })) -eq '--profile=work')
+Check 'args: кавычки не ломаются' ((Get-LaunchArguments ([pscustomobject]@{ args = '"C:\путь с пробелом" -x' })) -eq '"C:\путь с пробелом" -x')
+Check 'args: hashtable тоже читается' ((Get-LaunchArguments @{ args = '--x 1' }) -eq '--x 1')
+Check 'args: пробелы по краям обрезаются' ((Get-LaunchArguments ([pscustomobject]@{ args = '  -x  ' })) -eq '-x')
+Check 'args: null → пусто' ((Get-LaunchArguments $null) -eq '')
+$swAll12 = [System.IO.File]::ReadAllText((Join-Path $repo 'Start-WorkApp.ps1'))
+Check 'args: main читает args записи' ($swAll12.Contains('$launchArgs = Get-LaunchArguments $entry'))
+Check 'args: Start-Process c -ArgumentList' ($swAll12.Contains('Start-Process -FilePath $exePath -ArgumentList $launchArgs -WorkingDirectory'))
+Check 'args: факт передачи в лог (длина)' ($swAll12.Contains("(' args=' + `$launchArgs.Length)"))
 
 Write-Host '--- находка 56: прокси, .curlrc, единый таймаут ---'
 $httpFnT = @(Get-FunctionText 'Start-WorkApp.ps1' @('Test-HttpHost'))[0]

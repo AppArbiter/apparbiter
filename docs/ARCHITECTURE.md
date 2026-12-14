@@ -1,6 +1,6 @@
 # AppArbiter — техническое описание для передачи в разработку
 
-**Версия:** 1.20.20
+**Версия:** 1.20.21
 **Платформа:** Windows 10/11
 **Стек:** PowerShell 5.1 + C# (inline через `Add-Type`)
 
@@ -452,7 +452,7 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force
 
 ### 7.5. `launcher.log`
 
-Формат: `[launcher] YYYY-MM-DD HH:mm:ss app=<id> verdict=<...> services=<...> action=<...> [ipv4=unavailable] [reason="..."]`
+Формат: `[launcher] YYYY-MM-DD HH:mm:ss app=<id> verdict=<...> services=<...> action=<...> [ipv4=unavailable] [args=<длина>] [reason="..."]`
 
 Пишет только `Start-WorkApp.ps1` (UTF-8 BOM, append). Файл отдельный намеренно:
 `monitor.log` парсит трей регулярками, и строки лаунчера вытесняли бы `conflict:`
@@ -462,6 +462,8 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force
 - `services`: `cf:RU|ipapi:RU|ipinfo:RU`; нет ответа — `none`
 - `action`: `launch` | `override` | `cancel` | `manual` | `noexe` | `error`
 - `ipv4=unavailable`: не найден `curl.exe`, форс IPv4 не гарантирован
+- `args=<длина>`: ярлык передал программе аргументы командной строки `args` (сами значения
+  в лог не пишутся — там могут быть секреты)
 - `reason="..."`: текст ошибки, переводы строк убраны, кавычки заменены на `'`
 
 Пример:

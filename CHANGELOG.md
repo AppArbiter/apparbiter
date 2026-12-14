@@ -3,6 +3,28 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.21] — 2026-12-14
+
+### Исправлено (находка 12)
+- **Аргументы командной строки ярлыка сохранялись, но не передавались программе.**
+  `Start-WorkApp.ps1` запускал `Start-Process -FilePath $exePath` без `-ArgumentList`:
+  ярлык с `args = "--profile=work"` молча запускал программу с профилем по умолчанию.
+  Теперь `Get-LaunchArguments` читает `args` записи (строка передаётся целиком, кавычки
+  пользователя не меняются, по пробелам не режется) и запускает с `-ArgumentList`;
+  в `launcher.log` при этом добавляется `args=<длина>` (значения не пишутся).
+- `Test-LaunchersFile` (установщик): предупреждение, если `args` задан, а `exePath` пуст.
+
+### Документация
+- OpenSpec: дельта `launcher-passes-args` заархивирована; `geo-launcher` ADDED «Launcher
+  passes shortcut arguments»; `docs/ARCHITECTURE.md` §7.5 (формат `launcher.log`, поле
+  `args=<длина>`).
+
+### Проверки
+- `tools/gate-test.ps1` 131 → 140: `Get-LaunchArguments` (пусто/строка/кавычки/hashtable/
+  обрезка/null), исходник main (`$launchArgs = Get-LaunchArguments $entry`,
+  `-ArgumentList $launchArgs`, `args=<длина>` в логе). `tools/docs-test.ps1` 157 → 158:
+  валидатор предупреждает про `args` без `exePath`.
+
 ## [1.20.20] — 2026-12-14
 
 ### Исправлено (находка 56)

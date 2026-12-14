@@ -99,6 +99,12 @@ Check 'валидатор: ловит method dig'  ($texts -match 'host.method')
 Check 'валидатор: ловит код RUS'     ($texts -match 'country.code')
 Check 'валидатор: ловит onFail maybe' ($texts -match 'onFail')
 
+$argsNoExe = Join-Path $tmp 'args-noexe.json'
+@{ version = 3; apps = @(@{ id = 'c'; label = 'C'; args = '--x'; check = @{ onFail = 'block' } }) } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $argsNoExe -Encoding UTF8
+$rwe = Test-LaunchersFile $argsNoExe
+$warns = @($rwe.issues | Where-Object { $_.level -eq 'warn' -and $_.text -match 'args' })
+Check 'валидатор: args без exePath — предупреждение' ($warns.Count -ge 1)
+
 $sum = Get-LauncherStatusSummary (@{ version = 3; apps = @(
     @{ id = 'happ'; label = 'Happ'; exePath = $exe; locations = @('desktop');
        check = @{ country = @{ enabled = $false }; host = @{ enabled = $true; method = 'tcp'; host = 'corp.local'; port = 443; expect = 'down' }; onFail = 'block' } },

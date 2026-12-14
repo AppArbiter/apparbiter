@@ -36,7 +36,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.20'
+$AppVersion   = '1.20.21'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -2428,6 +2428,9 @@ function Test-LaunchersFile([string]$Path) {
         if ($a.PSObject.Properties.Name -contains 'exePath') { $exe = [string]$a.exePath }
         if (-not $exe) { $issues += [ordered]@{ level = 'error'; text = "${id}: пустой exePath" } }
         elseif (-not (Test-Path -LiteralPath $exe)) { $issues += [ordered]@{ level = 'warn'; text = "${id}: exePath не найден — $exe" } }
+        $aArgs = ''
+        if ($a.PSObject.Properties.Name -contains 'args') { $aArgs = [string]$a.args }
+        if ($aArgs.Trim() -and -not $exe) { $issues += [ordered]@{ level = 'warn'; text = "${id}: заданы args, но exePath пуст — аргументы некуда передавать" } }
         if (-not ($a.PSObject.Properties.Name -contains 'check')) { continue }
         $check = $a.check
         if ($null -eq $check) { continue }

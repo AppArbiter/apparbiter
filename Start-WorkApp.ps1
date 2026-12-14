@@ -582,6 +582,15 @@ function Test-HostCheck($h) {
     }
 }
 
+# Аргументы командной строки записи ярлыка (находка 12): поле args сохраняется
+# конструктором и установщиком, но при запуске программа должна получить его целиком
+# одной строкой — кавычки пользователя не меняются, по пробелам не режем.
+function Get-LaunchArguments($entry) {
+    $a = Get-EntryValue $entry 'args'
+    if ($null -eq $a) { return '' }
+    return ([string]$a).Trim()
+}
+
 # ok / fail / unknown — решает, устраивает ли страну проверка.
 function Get-CountryDecision([string]$verdict, [string]$mode, [string]$code) {
     if ($verdict -eq 'mixed' -or $verdict -eq 'noanswer') { return 'unknown' }
@@ -721,6 +730,7 @@ if (-not $cfgPath) { $cfgPath = Join-Path $DataDir 'launchers.json' }
 
 $label     = $App
 $exePath   = ''
+$launchArgs = ''
 $checkCountry = @{ enabled = $true; mode = 'allow'; code = 'RU' }
 $checkHost    = @{ enabled = $false; method = 'tcp'; host = ''; port = 443; url = ''; expect = 'up'; timeoutSec = 3 }
 $onFail = 'block'
@@ -733,6 +743,7 @@ try {
     if ($null -eq $entry) { throw "Программа '$App' не найдена в launchers.json" }
     if ($entry.PSObject.Properties.Name -contains 'label') { $label = [string]$entry.label }
     $exePath = [string]$entry.exePath
+    $launchArgs = Get-LaunchArguments $entry
     if ($entry.PSObject.Properties.Name -contains 'check' -and $entry.check) {
         $chk = $entry.check
         if ($chk.PSObject.Properties.Name -contains 'onFail' -and $chk.onFail) { $onFail = ([string]$chk.onFail).ToLowerInvariant() }
@@ -866,13 +877,19 @@ if ($gateAction -eq 'launch') {
 
 if ($launch) {
     try {
-        Start-Process -FilePath $exePath -WorkingDirectory (Split-Path $exePath -Parent)
+        if ($launchArgs) {
+            Start-Process -FilePath $exePath -ArgumentList $launchArgs -WorkingDirectory (Split-Path $exePath -Parent)
+        } else {
+            Start-Process -FilePath $exePath -WorkingDirectory (Split-Path $exePath -Parent)
+        }
     } catch {
         $action  = 'error'
         $failMsg = $_.Exception.Message
         $extra   = ((($extra + ' ' + (Get-CleanReason $failMsg)).Trim()))
     }
 }
+
+if ($launch -and $launchArgs) { $extra = (($extra + (' args=' + $launchArgs.Length)).Trim()) }
 
 Write-Result $App $verdict $svcLog $action $extra
 
