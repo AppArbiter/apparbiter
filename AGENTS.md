@@ -54,6 +54,8 @@
 - `openspec/changes/<id>/` — одно изменение: `proposal.md`, `specs/` (дельты ADDED/MODIFIED/REMOVED/RENAMED), `design.md`, `tasks.md`.
 - Любое изменение поведения начинается с `/openspec-propose "<что и зачем>"` (или `openspec new change <id>`), затем ревью дельты, затем `/openspec-apply-change`, затем `/openspec-archive-change` (сливает дельту в `openspec/specs/`).
 - Дельта и `tasks.md` коммитятся до старта реализации, чтобы их видели все воркеры и worktree.
+- Архив — в том же коммите, что bump версии и CHANGELOG. Перед тегом `openspec list` должен быть пуст: проверяет `python3 tools/release-check.py --fail-on-pending`.
+- Структуру проверяет CI: `openspec validate --all --strict` и `python3 tools/openspec-check.py` (SHALL и сценарий у каждого требования, Purpose не TBD, `superseded_by` не в никуда).
 - `docs/ARCHITECTURE.md` обновляется для архитектурных решений, ограничений и regression checklist (§11); нормативные сценарии поведения живут в `openspec/specs/`.
 - Структурные заголовки и SHALL/MUST — на английском; текст — на русском (см. `openspec/config.yaml`).
 
