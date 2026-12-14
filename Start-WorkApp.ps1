@@ -591,6 +591,32 @@ function Format-SuccessReport([string]$label, [bool]$countryOn, [string]$verdict
     return ($parts -join "`r`n`r`n")
 }
 
+# Матрица решений Gate (находка 13): определённый провал любой проверки решает по onFail;
+# неопределённый вердикт страны (mixed/noanswer) спрашивает пользователя, только если нет
+# определённого провала. Возвращает: launch | manual | override | warn | block.
+function Get-GateAction([bool]$countryOn, [string]$countryVerdict, [string]$mode, [string]$code, [bool]$hostOn, [bool]$hostUp, [string]$hostExpect, [string]$onFail) {
+    $definite = $false
+    $unknown = $false
+    if ($countryOn) {
+        $cdec = Get-CountryDecision $countryVerdict $mode $code
+        if ($cdec -eq 'fail') { $definite = $true }
+        elseif ($cdec -eq 'unknown') { $unknown = $true }
+    }
+    if ($hostOn) {
+        $wantUp = ($hostExpect -ne 'down')
+        if ($wantUp -ne $hostUp) { $definite = $true }
+    }
+    if ($definite) {
+        switch ($onFail) {
+            'allow' { return 'override' }
+            'warn'  { return 'warn' }
+            default { return 'block' }
+        }
+    }
+    if ($unknown) { return 'manual' }
+    return 'launch'
+}
+
 function Format-Services($results) {
     $parts = @()
     foreach ($r in $results) {
@@ -782,22 +808,24 @@ if ($checkHost.enabled) {
 
 $launch = $false
 $action = 'cancel'
+$gateAction = Get-GateAction $checkCountry.enabled $verdict $checkCountry.mode $checkCountry.code $checkHost.enabled $hostUp $checkHost.expect $onFail
 
-if (@($failLines).Count -eq 0) {
+if ($gateAction -eq 'launch') {
     $report = Format-SuccessReport $label $checkCountry.enabled $verdict $details $checkHost.enabled $hostDetail $hostUp $checkHost.expect
     [void](Show-Popup $report 3 'AppArbiter — проверка VPN' 64)
     $launch = $true
     $action = 'launch'
 } else {
     $head = ($failLines -join "`r`n`r`n")
-    if ($unknown) {
+    if ($gateAction -eq 'manual') {
+        # неопределённый вердикт страны и нет определённого провала — решает пользователь
         $text = $head + "`r`n`r`nПроверьте вручную и решите: запустить $label?"
         if ((Show-Popup $text 0 'AppArbiter — проверка VPN' (4 + 32)) -eq 6) { $launch = $true; $action = 'manual' }
-    } elseif ($onFail -eq 'allow') {
+    } elseif ($gateAction -eq 'override') {
         [void](Show-Popup ($head + "`r`n`r`nПроверка не пройдена, но для ярлыка разрешён запуск. Запускаю $label через 3 секунды.") 3 'AppArbiter — проверка VPN' 48)
         $launch = $true
         $action = 'override'
-    } elseif ($onFail -eq 'warn') {
+    } elseif ($gateAction -eq 'warn') {
         $text = $head + "`r`n`r`nВсё равно запустить $label?"
         if ((Show-Popup $text 0 'AppArbiter — проверка VPN' (4 + 48)) -eq 6) { $launch = $true; $action = 'override' }
     } else {

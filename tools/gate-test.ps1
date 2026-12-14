@@ -17,7 +17,7 @@ function Get-FunctionText([string]$File, [string[]]$Names) {
 }
 
 # dot-source на уровне скрипта: внутри функции . $sb создаёт функции в её области
-foreach ($t in (Get-FunctionText 'Start-WorkApp.ps1' @('Normalize-Country','Get-Verdict','Get-CountryDecision','Get-EntryValue','Invoke-GeoProbe','Format-SuccessReport','Test-TcpPort','Test-IcmpHost','Test-HttpHost','Test-HostCheck'))) {
+foreach ($t in (Get-FunctionText 'Start-WorkApp.ps1' @('Normalize-Country','Get-Verdict','Get-CountryDecision','Get-GateAction','Get-EntryValue','Invoke-GeoProbe','Format-SuccessReport','Test-TcpPort','Test-IcmpHost','Test-HttpHost','Test-HostCheck'))) {
     . ([ScriptBlock]::Create($t))
 }
 foreach ($t in (Get-FunctionText 'AppArbiterShortcuts.ps1' @('Get-Prop','Get-List','Get-CountryItems','Read-Launchers','Save-Launchers','Add-LauncherLog'))) {
@@ -124,6 +124,30 @@ exit 0
     Write-Host '  (geo-проба с заглушкой curl пропущена: нет chmod)'
 }
 
+Write-Host '--- матрица решений Gate: определённый провал важнее unknown (находка 13) ---'
+Check 'обе ok (RU + хост доступен) → launch' ((Get-GateAction $true 'RU' 'allow' 'RU' $true $true 'up' 'block') -eq 'launch')
+Check 'страна DE + allow RU + block → block' ((Get-GateAction $true 'DE' 'allow' 'RU' $false $false 'up' 'block') -eq 'block')
+Check 'noanswer + хост ok + block → manual' ((Get-GateAction $true 'noanswer' 'allow' 'RU' $true $true 'up' 'block') -eq 'manual')
+Check 'noanswer + хост провален + block → block' ((Get-GateAction $true 'noanswer' 'allow' 'RU' $true $false 'up' 'block') -eq 'block')
+Check 'сторож: noanswer + хост отвечает (ждём down) → block' ((Get-GateAction $true 'noanswer' 'deny' 'RU' $true $true 'down' 'block') -eq 'block')
+Check 'сторож: noanswer + хост недоступен (ждём down) → manual' ((Get-GateAction $true 'noanswer' 'deny' 'RU' $true $false 'down' 'block') -eq 'manual')
+Check 'mixed + хост ok + block → manual' ((Get-GateAction $true 'mixed' 'allow' 'RU' $true $true 'up' 'block') -eq 'manual')
+Check 'noanswer + хост провал + warn → warn' ((Get-GateAction $true 'noanswer' 'allow' 'RU' $true $false 'up' 'warn') -eq 'warn')
+Check 'noanswer + хост провал + allow → override' ((Get-GateAction $true 'noanswer' 'allow' 'RU' $true $false 'up' 'allow') -eq 'override')
+Check 'обе провалены (DE + хост) + allow → override' ((Get-GateAction $true 'DE' 'allow' 'RU' $true $false 'up' 'allow') -eq 'override')
+Check 'только хост, провал + block → block' ((Get-GateAction $false '' 'allow' 'RU' $true $false 'up' 'block') -eq 'block')
+Check 'только хост, ok + block → launch' ((Get-GateAction $false '' 'allow' 'RU' $true $true 'up' 'block') -eq 'launch')
+Check 'проверок нет → launch' ((Get-GateAction $false '' 'allow' 'RU' $false $false 'up' 'block') -eq 'launch')
+Check 'страна ok + хост провал + block → block' ((Get-GateAction $true 'RU' 'allow' 'RU' $true $false 'up' 'block') -eq 'block')
+Check 'страна ok + хост провал + warn → warn' ((Get-GateAction $true 'RU' 'allow' 'RU' $true $false 'up' 'warn') -eq 'warn')
+
+$swM = [System.IO.File]::ReadAllText((Join-Path $repo 'Start-WorkApp.ps1'))
+Check 'main: решение через Get-GateAction' ($swM.Contains('$gateAction = Get-GateAction'))
+$decStart = $swM.IndexOf('$gateAction = Get-GateAction')
+$decEnd = $swM.IndexOf('if ($launch)', $decStart)
+$decBlock = $swM.Substring($decStart, $decEnd - $decStart)
+Check 'main: ветка manual, без if ($unknown) до onFail' ($decBlock.Contains("`$gateAction -eq 'manual'") -and -not ($decBlock -match 'if \(\$unknown\)'))
+
 Write-Host '--- проверка хоста (Test-HostCheck) ---'
 # Живой TCP-порт на loopback и заведомо закрытый. Основной поток Start-WorkApp.ps1
 # собирает проверку хоста в ХЕШ-ТАБЛИЦУ, поэтому здесь вызовы с Hashtable должны
@@ -178,10 +202,10 @@ Check 'без проверок: явно сказано' ($repN.Contains('Про
 Check 'без проверок: всё равно «Запускаю X»' ($repN.Contains('Запускаю X. Окно закроется через 3 секунды.'))
 
 $swAll = [System.IO.File]::ReadAllText((Join-Path $repo 'Start-WorkApp.ps1'))
-$succ = [regex]::Match($swAll, 'if \(@\(\$failLines\)\.Count -eq 0\) \{[\s\S]*?\r?\n\} else \{').Value
+$succ = [regex]::Match($swAll, "if \(\`$gateAction -eq 'launch'\) \{[\s\S]*?\r?\n\} else \{").Value
 Check 'успех: Show-Popup без условия country' ($succ.Contains('Show-Popup') -and -not $succ.Contains('if ($checkCountry.enabled)'))
 Check 'успех: отчёт через Format-SuccessReport' ($succ.Contains('Format-SuccessReport'))
-Check 'onFail=allow: окно 3 с перед запуском' ([regex]::IsMatch($swAll, "onFail -eq 'allow'\) \{[\s\S]{0,500}Show-Popup[^\r\n]* 3 "))
+Check 'onFail=allow: окно 3 с перед запуском' ([regex]::IsMatch($swAll, "\`$gateAction -eq 'override'\) \{[\s\S]{0,600}Show-Popup[^\r\n]* 3 "))
 
 Write-Host '--- Show-Popup: аргументы не склеиваются в массив ---'
 # «Show-Popup (текст), 0, ''…'', 16» — в аргументном режиме запятые создают ОДИН

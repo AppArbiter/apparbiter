@@ -17,7 +17,7 @@
 #   APPARBITER_DATA_DIR, APPARBITER_LOG_DIR, APPARBITER_CONF
 #   APPARBITER_CURL, APPARBITER_OSASCRIPT, APPARBITER_OPEN
 
-G_VERSION='macos-1.24'
+G_VERSION='macos-1.25'
 G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}"
 G_LOG_DIR="${APPARBITER_LOG_DIR:-$HOME/Library/Logs/AppArbiter}"
 G_CONF="${APPARBITER_CONF:-$G_DATA_DIR/launchers.conf}"
@@ -504,6 +504,41 @@ gate_country_decision() {
     fi
 }
 
+# Матрица решений Gate (находка 13): определённый провал любой проверки решает по onFail;
+# неопределённый вердикт страны (mixed/noanswer) — вопрос, только если нет определённого провала.
+# gate_decide <c_en 0|1> <verdict> <mode> <code> <h_en 0|1> <h_state up|down> <h_expect up|down> <onFail>
+# -> launch | manual | override | warn | block
+gate_decide() {
+    _gd_def=0
+    _gd_unk=0
+    if [ "$1" = '1' ]; then
+        _gd_dec=$(gate_country_decision "$2" "$3" "$4")
+        if [ "$_gd_dec" = 'fail' ]; then
+            _gd_def=1
+        elif [ "$_gd_dec" = 'unknown' ]; then
+            _gd_unk=1
+        fi
+    fi
+    if [ "$5" = '1' ]; then
+        _gd_want='up'
+        if [ "$7" = 'down' ]; then _gd_want='down'; fi
+        if [ "$_gd_want" != "$6" ]; then _gd_def=1; fi
+    fi
+    if [ "$_gd_def" = '1' ]; then
+        case "$8" in
+            allow) printf 'override' ;;
+            warn) printf 'warn' ;;
+            *) printf 'block' ;;
+        esac
+        return 0
+    fi
+    if [ "$_gd_unk" = '1' ]; then
+        printf 'manual'
+        return 0
+    fi
+    printf 'launch'
+}
+
 # up | down. Способы: tcp (nc -z), ping, http (curl -> код 200).
 gate_host_probe() {
     _q_method=$1; _q_host=$2; _q_port=$3; _q_url=$4; _q_timeout=$5
@@ -841,12 +876,13 @@ $_m_details"
         fi
     fi
 
-    if [ -z "$_m_fail_lines" ]; then
+    _m_gact=$(gate_decide "$G_C_EN" "$_m_verdict" "$G_C_MODE" "$G_C_CODE" "$G_H_EN" "$_m_hup" "$G_H_EXPECT" "$G_ONFAIL")
+    if [ "$_m_gact" = 'launch' ]; then
         gate_dialog "$(gate_success_text "$G_LABEL" "$G_C_EN" "$_m_verdict" "$_m_details" "$G_H_EN" "$_m_hdetail" "$_m_hup" "$G_H_EXPECT")" 'OK' 'OK' 3 note >/dev/null
         _m_launch=1
         _m_action='launch'
-    elif [ "$_m_unknown" -eq 1 ]; then
-        # результат проверки не определён — решает пользователь, как при провале
+    elif [ "$_m_gact" = 'manual' ]; then
+        # вердикт страны не определён, определённого провала нет — решает пользователь
         _m_ans=$(gate_dialog "$_m_fail_lines
 
 Всё равно запустить $G_LABEL?" 'Отмена|Всё равно запустить' 'Отмена' 0 caution)
@@ -855,30 +891,24 @@ $_m_details"
             _m_launch=1
             _m_action='manual'
         fi
-    else
-        case "$G_ONFAIL" in
-            allow)
-                gate_dialog "$_m_fail_lines
+    elif [ "$_m_gact" = 'override' ]; then
+        gate_dialog "$_m_fail_lines
 
 Проверка не пройдена, но для ярлыка разрешён запуск. Запускаю $G_LABEL через 3 секунды." 'OK' 'OK' 3 caution >/dev/null
-                _m_launch=1
-                _m_action='override'
-                ;;
-            warn)
-                _m_ans=$(gate_dialog "$_m_fail_lines
+        _m_launch=1
+        _m_action='override'
+    elif [ "$_m_gact" = 'warn' ]; then
+        _m_ans=$(gate_dialog "$_m_fail_lines
 
 Всё равно запустить $G_LABEL?" 'Отмена|Всё равно запустить' 'Отмена' 0 stop)
-                if [ "$(gate_dialog_button "$_m_ans")" = 'Всё равно запустить' ]; then
-                    _m_launch=1
-                    _m_action='override'
-                fi
-                ;;
-            *)
-                gate_dialog "$_m_fail_lines
+        if [ "$(gate_dialog_button "$_m_ans")" = 'Всё равно запустить' ]; then
+            _m_launch=1
+            _m_action='override'
+        fi
+    else
+        gate_dialog "$_m_fail_lines
 
 Запуск $G_LABEL заблокирован." 'OK' 'OK' 0 stop >/dev/null
-                ;;
-        esac
     fi
 
     if [ "$_m_launch" -eq 1 ]; then

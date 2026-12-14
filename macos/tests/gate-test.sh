@@ -376,6 +376,39 @@ assert_eq 'страна ok: launch' "$(sed -n 's/.*action=\([a-z]*\).*/\1/p' "$A
 assert_true 'страна ok: строка отчёта' "$(grep -q 'Проверка страны пройдена' "$STUB_LOG" && echo 1 || echo 0)"
 assert_true 'страна ok: окно 3 с' "$(grep -q 'giving up after 3' "$STUB_LOG" && echo 1 || echo 0)"
 
+printf '\nМатрица решений Gate (находка 13):\n'
+assert_eq 'обе ok → launch' "$(gate_decide 1 RU allow RU 1 up up block)" 'launch'
+assert_eq 'DE + allow RU → block' "$(gate_decide 1 DE allow RU 0 '' up block)" 'block'
+assert_eq 'noanswer + хост ok → manual' "$(gate_decide 1 noanswer allow RU 1 up up block)" 'manual'
+assert_eq 'noanswer + хост провал → block' "$(gate_decide 1 noanswer allow RU 1 down up block)" 'block'
+assert_eq 'сторож: noanswer + хост отвечает (ждём down) → block' "$(gate_decide 1 noanswer deny RU 1 up down block)" 'block'
+assert_eq 'сторож: noanswer + хост недоступен (ждём down) → manual' "$(gate_decide 1 noanswer deny RU 1 down down block)" 'manual'
+assert_eq 'mixed + хост ok → manual' "$(gate_decide 1 mixed allow RU 1 up up block)" 'manual'
+assert_eq 'noanswer + хост провал + warn → warn' "$(gate_decide 1 noanswer allow RU 1 down up warn)" 'warn'
+assert_eq 'noanswer + хост провал + allow → override' "$(gate_decide 1 noanswer allow RU 1 down up allow)" 'override'
+assert_eq 'обе провалены + allow → override' "$(gate_decide 1 DE allow RU 1 down up allow)" 'override'
+assert_eq 'только хост, провал + block → block' "$(gate_decide 0 '' allow RU 1 down up block)" 'block'
+assert_eq 'только хост, ok → launch' "$(gate_decide 0 '' allow RU 1 up up block)" 'launch'
+assert_eq 'проверок нет → launch' "$(gate_decide 0 '' allow RU 0 '' up block)" 'launch'
+
+# сквозной: noanswer + определённый провал хоста + block -> cancel, без вопроса «Всё равно запустить»
+cat > "$STUB/ping_down" <<'EOF'
+#!/bin/sh
+exit 1
+EOF
+chmod +x "$STUB/ping_down"
+G_PING="$STUB/ping_down"
+FAKE_CF='FAIL'; FAKE_IPAPI='FAIL'; FAKE_IPINFO='FAIL'
+FAKE_BUTTON='Всё равно запустить'
+export FAKE_CF FAKE_IPAPI FAKE_IPINFO FAKE_BUTTON
+G_CONF="$WORK/data/unknown-hostfail.conf"
+printf 'ngate|NGate||%s|1|allow|RU|1|ping|corp.local|443||up|1|block\n' "$WORK/Applications/NGate.app" > "$G_CONF"
+rm -f "$APPARBITER_LOG_DIR/launcher.log" "$STUB_LOG"
+gate_main 'ngate'
+assert_eq 'noanswer + хост провал + block → cancel' "$(sed -n 's/.*action=\([a-z]*\).*/\1/p' "$APPARBITER_LOG_DIR/launcher.log")" 'cancel'
+assert_true 'показан блок, а не вопрос' "$(grep -q 'заблокирован' "$STUB_LOG" && echo 1 || echo 0)"
+assert_true 'нет вопроса «Всё равно запустить»' "$([ -f "$STUB_LOG" ] && grep -q 'Всё равно запустить' "$STUB_LOG" && echo 0 || echo 1)"
+
 printf '\nИТОГ: %s PASS, %s FAIL\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1
 exit 0
