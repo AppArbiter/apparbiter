@@ -10,7 +10,7 @@ if ($perr.Count) { throw "синтаксис: $($perr[0].Message)" }
 $want = @('Read-ConfigRaw','Get-CatalogMap','Get-Prop','Get-List','Get-EffectiveClients','Test-ConfigIssues',
           'Format-IssueReport','Test-HasErrors','Save-ConfigAtomic','Set-RawProp','Set-ClientGroup','Remove-EmptyIds',
           'Test-ProgramConflict','Sync-ActiveClients','Set-Program','Remove-Program','Get-ClientPolicy','Get-ServicePolicyRu','Set-ClientServicePolicy',
-          'Test-MatcherRefined','Get-MatcherKey','Test-MatchersSame','Merge-ProgramMatchers','Get-DroppedRefinedMatchers','Get-EffectiveMatchers','Repair-ActiveClientsGroups','Normalize-ProcessName','Get-NormalizedProcesses','Test-Dirty','Get-ProblemRecords','Remove-ProblemRecord')
+          'Test-MatcherRefined','Get-MatcherKey','Test-MatchersSame','Merge-ProgramMatchers','Get-DroppedRefinedMatchers','Get-EffectiveMatchers','Repair-ActiveClientsGroups','Normalize-ProcessName','Get-NormalizedProcesses','Test-Dirty','Get-ProblemRecords','Remove-ProblemRecord','Get-GroupLabel','New-GroupCanonical','New-GroupsCanonical')
 $defs = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)
 foreach ($name in $want) {
     $f = $defs | Where-Object { $_.Name -eq $name }
@@ -513,6 +513,49 @@ Check 'редактор: повторная чистка ничего не ме�
 
 
 
+
+
+Write-Host '--- находка 52: label групп сохраняется при пересборке ---'
+$script:Raw = [pscustomobject]@{
+    schemaVersion = 2; activeClients = @('ngate','happ')
+    groups = @(
+        [pscustomobject]@{ id='work'; label='Рабочие'; members=@('ngate') },
+        [pscustomobject]@{ id='personal'; label='Личные'; members=@('happ') }
+    )
+}
+Sync-ActiveClients
+$g52w = @(Get-Prop $script:Raw 'groups' | Where-Object { $_.id -eq 'work' })[0]
+$g52p = @(Get-Prop $script:Raw 'groups' | Where-Object { $_.id -eq 'personal' })[0]
+Check 'Sync: label work сохранён' ($g52w.label -eq 'Рабочие')
+Check 'Sync: label personal сохранён' ($g52p.label -eq 'Личные')
+Check 'Sync: порядок ключей группы как у установщика (id, label, members)' (((@($g52w.PSObject.Properties.Name)) -join ',') -eq 'id,label,members')
+Set-ClientGroup 'iva' 'work'
+$g52w = @(Get-Prop $script:Raw 'groups' | Where-Object { $_.id -eq 'work' })[0]
+$g52p = @(Get-Prop $script:Raw 'groups' | Where-Object { $_.id -eq 'personal' })[0]
+Check 'Set-ClientGroup: label сохранены' (($g52w.label -eq 'Рабочие') -and ($g52p.label -eq 'Личные') -and ($g52w.members -contains 'iva'))
+Sync-ActiveClients
+Remove-Program 'iva'
+$g52w = @(Get-Prop $script:Raw 'groups' | Where-Object { $_.id -eq 'work' })[0]
+Check 'Remove-Program: label сохранён' ($g52w.label -eq 'Рабочие')
+
+$script:Raw = [pscustomobject]@{
+    schemaVersion = 2; activeClients = @('ngate','happ')
+    groups = @(
+        [pscustomobject]@{ id='work'; label='Рабочие'; members=@('ngate') },
+        [pscustomobject]@{ id='personal'; label='Личные'; members=@() }
+    )
+}
+$n52 = Repair-ActiveClientsGroups $script:Raw $catalog
+$g52p = @(Get-Prop $script:Raw 'groups' | Where-Object { $_.id -eq 'personal' })[0]
+Check 'Repair: happ добавлен в personal, label сохранён' (($n52 -eq 1) -and ($g52p.label -eq 'Личные') -and ($g52p.members -contains 'happ'))
+
+$script:Raw = [pscustomobject]@{
+    schemaVersion = 2; activeClients = @('happ')
+    groups = @([pscustomobject]@{ id='personal'; members=@('happ') })
+}
+Sync-ActiveClients
+$g52p = @(Get-Prop $script:Raw 'groups' | Where-Object { $_.id -eq 'personal' })[0]
+Check 'без label: label не выдумывается' (-not (@($g52p.PSObject.Properties.Name) -contains 'label'))
 
 Write-Host '--- находка 49: проблемные записи — видны и удаляются из UI ---'
 $cfg49 = [pscustomobject]@{

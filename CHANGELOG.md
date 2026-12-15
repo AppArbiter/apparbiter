@@ -3,6 +3,28 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.40] — 2026-12-15
+
+### Исправлено (находка 52)
+- **Редактор больше не теряет `label` групп.** Установщик пишет `groups` с подписью
+  («Рабочие»/«Личные»), а `Sync-ActiveClients`/`Set-ClientGroup` пересобирали группы из
+  `id/members` — любое сохранение редактора (и даже открытие+сохранение, т.к. Sync идёт в
+  `Refresh-Ui`) удаляло `label`.
+- `Get-GroupLabel` / `New-GroupCanonical` / `New-GroupsCanonical`: канонические группы
+  `[work, personal]` с сохранением подписи (первая непустая с тем же `id`) и порядком ключей
+  `id, label, members`; без подписи она не добавляется. Переведены все 4 места пересборки:
+  `Sync-ActiveClients`, `Set-ClientGroup`, `Repair-ActiveClientsGroups`, `Remove-Program`.
+- `USER_INSTRUCTIONS.md` (groups), `docs/ARCHITECTURE.md` §3.5.
+
+### OpenSpec
+- `client-configuration`: ADDED «Group labels preserved by editor rewrite» (4 сценария);
+  дельта `group-labels-preserved` заархивирована.
+
+### Проверки
+- `tools/config-editor-test.ps1` 255 → 262: Sync сохраняет подписи и порядок ключей;
+  `Set-ClientGroup`/`Remove-Program`/`Repair` сохраняют `label`; без `label` не выдумывается.
+  `docs-test` 194 → 196.
+
 ## [1.20.39] — 2026-12-15
 
 ### Исправлено (находка 49)

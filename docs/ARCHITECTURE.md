@@ -1,6 +1,6 @@
 # AppArbiter — техническое описание для передачи в разработку
 
-**Версия:** 1.20.39
+**Версия:** 1.20.40
 **Платформа:** Windows 10/11
 **Стек:** PowerShell 5.1 + C# (inline через `Add-Type`)
 
@@ -157,6 +157,10 @@ C:\ProgramData\AppArbiter\
 ```
 - `activeClients` — только эти клиенты наблюдаются (WQL-подписка и службы). Неактивные не трогаются.
 - `groups` — ровно 2 (`work`/`personal`); членство переопределяет `defaultGroup` каталога.
+- Подпись группы `label` (установщик пишет «Рабочие»/«Личные») сохраняется при пересборке
+  групп редактором: `New-GroupsCanonical`/`Get-GroupLabel`/`New-GroupCanonical` (находка 52) —
+  `Sync-ActiveClients`, `Set-ClientGroup`, `Repair-ActiveClientsGroups`, `Remove-Program` не теряют её;
+  порядок ключей группы `id, label, members`; без `label` он не добавляется.
 - Загрузка редактора (`Repair-ActiveClientsGroups`, находка 18): id из `activeClients` вне групп
   получают группу (`customClients.group` → `defaultGroup` каталога → `personal`); неизвестный id
   остаётся в `activeClients` (лог `editor.log`, ошибка валидатора). `Sync-ActiveClients` накапливает

@@ -28,7 +28,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppTitle = 'AppArbiter — редактор конфигурации'
-$AppVersion = '1.20.39'
+$AppVersion = '1.20.40'
 $MonitorTaskName = 'AppArbiterMonitor'
 
 # %ProgramData% есть только на Windows; вне Windows (проверки в ВМ) — папка скрипта.
@@ -717,6 +717,34 @@ function Set-ClientServicePolicy([string]$Id, [string]$Policy) {
     Set-RawProp 'clientOverrides' $ov
 }
 
+# Находка 52: пересборка groups не должна терять подпись группы (label «Рабочие»/«Личные»,
+# которую пишет установщик). Подпись берётся из существующей группы с тем же id.
+function Get-GroupLabel($Raw, [string]$Gid) {
+    foreach ($g in Get-List $Raw 'groups') {
+        if (-not $g) { continue }
+        if ([string](Get-Prop $g 'id') -ne $Gid) { continue }
+        $l = [string](Get-Prop $g 'label')
+        if ($l) { return $l }
+    }
+    return ''
+}
+
+# Объект группы канонического вида: id, [label], members (порядок ключей как у установщика).
+function New-GroupCanonical([string]$Gid, [string]$Label, $Members) {
+    $h = [ordered]@{ id = $Gid }
+    if ($Label) { $h['label'] = $Label }
+    $h['members'] = @($Members)
+    return [pscustomobject]$h
+}
+
+# Канонические группы [work, personal] с сохранением label (находка 52).
+function New-GroupsCanonical($Raw, $Work, $Personal) {
+    return @(
+        (New-GroupCanonical 'work' (Get-GroupLabel $Raw 'work') $Work),
+        (New-GroupCanonical 'personal' (Get-GroupLabel $Raw 'personal') $Personal)
+    )
+}
+
 function Set-ClientGroup([string]$Id, [string]$Group) {
     $work = @(); $personal = @()
     foreach ($g in Get-List $script:Raw 'groups') {
@@ -728,10 +756,7 @@ function Set-ClientGroup([string]$Id, [string]$Group) {
         }
     }
     if ($Group -eq 'work') { $work += $Id } else { $personal += $Id }
-    Set-RawProp 'groups' @(
-        [pscustomobject]@{ id = 'work'; members = $work },
-        [pscustomobject]@{ id = 'personal'; members = $personal }
-    )
+    Set-RawProp 'groups' @(New-GroupsCanonical $script:Raw $work $personal)
 }
 
 # ---------- программы: проверка конфликтов и запись ----------
@@ -871,10 +896,7 @@ function Repair-ActiveClientsGroups($Raw, $Catalog) {
         Write-EditorLog ("состав: '{0}' из activeClients добавлен в группу {1}" -f $id, $grp)
     }
     if ($added -gt 0) {
-        Set-RawProp 'groups' @(
-            [pscustomobject]@{ id = 'work'; members = @($work) },
-            [pscustomobject]@{ id = 'personal'; members = @($personal) }
-        )
+        Set-RawProp 'groups' @(New-GroupsCanonical $Raw $work $personal)
     }
     return $added
 }
@@ -894,10 +916,7 @@ function Sync-ActiveClients {
     $personal = @($personal | Select-Object -Unique)
     $known = @($work) + @($personal)
     $extra = @(Get-List $script:Raw 'activeClients' | ForEach-Object { [string]$_ } | Where-Object { $_.Trim() -and ($known -notcontains $_) } | Select-Object -Unique)
-    Set-RawProp 'groups' @(
-        [pscustomobject]@{ id = 'work'; members = @($work) },
-        [pscustomobject]@{ id = 'personal'; members = @($personal) }
-    )
+    Set-RawProp 'groups' @(New-GroupsCanonical $script:Raw $work $personal)
     Set-RawProp 'activeClients' @(@($work) + @($personal) + @($extra) | Where-Object { $_ } | Select-Object -Unique)
 }
 
@@ -1042,10 +1061,7 @@ function Remove-Program([string]$Id) {
             if ($gid -eq 'work') { $work += $ms } else { $personal += $ms }
         }
     }
-    Set-RawProp 'groups' @(
-        [pscustomobject]@{ id = 'work'; members = @($work) },
-        [pscustomobject]@{ id = 'personal'; members = @($personal) }
-    )
+    Set-RawProp 'groups' @(New-GroupsCanonical $script:Raw $work $personal)
     Set-RawProp 'customClients' @(Get-List $script:Raw 'customClients' | Where-Object { $_ -and [string](Get-Prop $_ 'id') -ne $Id })
     $ov = Get-Prop $script:Raw 'clientOverrides'
     if ($ov -and $ov.PSObject.Properties.Match($Id).Count -gt 0) {

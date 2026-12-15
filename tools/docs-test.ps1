@@ -235,6 +235,8 @@ Check 'находка 47: ARCHITECTURE — Test-Dirty и FormClosing' ((Read-Tex
 Check 'находка 48: ARCHITECTURE — мёртвые функции удалены, таблица на живых путях' ((Read-Text 'docs/ARCHITECTURE.md').Contains('| `Set-Program` / `Remove-Program` | Живые пути карточки') -and -not (Read-Text 'docs/ARCHITECTURE.md').Contains('`Set-ClientActive` / `Set-ClientGroup`'))
 Check 'находка 49: USER_INSTRUCTIONS — кнопка «Проблемные (N)»' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('**Проблемные (N)** — записи конфига, которые валидатор считает ошибкой'))
 Check 'находка 49: ARCHITECTURE — Get-ProblemRecords / Remove-ProblemRecord' ((Read-Text 'docs/ARCHITECTURE.md').Contains('`Get-ProblemRecords` / `Remove-ProblemRecord` | Записи, которые валидатор считает ошибкой'))
+Check 'находка 52: USER_INSTRUCTIONS — label групп сохраняется редактором' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('Подпись группы `label` (установщик пишет «Рабочие»/«Личные») редактор сохраняет'))
+Check 'находка 52: ARCHITECTURE — New-GroupsCanonical и label' ((Read-Text 'docs/ARCHITECTURE.md').Contains('`New-GroupsCanonical`/`Get-GroupLabel`/`New-GroupCanonical` (находка 52)'))
 Check 'харнесс индекса программ' (Test-Path (Join-Path $repo 'tools/exe-index-test.ps1'))
 Check 'CI: харнесс индекса программ' ((Read-Text '.github/workflows/docs.yml').Contains('exe-index-test.ps1'))
 Check 'харнесс хода установки' (Test-Path (Join-Path $repo 'tools/install-flow-test.ps1'))
