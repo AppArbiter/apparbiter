@@ -224,6 +224,8 @@ Check 'находка 34: USER_INSTRUCTIONS — «только конструк�
 Check 'находка 18: примеры конфига — схема v2 (не v1)' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('`config.json` (схема v2):') -and (Read-Text 'docs/ARCHITECTURE.md').Contains('`config.json` (схема v2):') -and -not (Read-Text 'USER_INSTRUCTIONS.md').Contains('"schemaVersion": 1'))
 Check 'находка 18: USER_INSTRUCTIONS — миграция состава при открытии' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('дополняет группами (по `customClients.group`, иначе по группе каталога по умолчанию)'))
 Check 'находка 18: ARCHITECTURE — Repair-ActiveClientsGroups и накопление Sync' ((Read-Text 'docs/ARCHITECTURE.md').Contains('`Repair-ActiveClientsGroups`, находка 18'))
+Check 'находка 19: USER_INSTRUCTIONS — конфликты только с наблюдаемыми программами' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('карточка проверяет конфликты только с наблюдаемыми'))
+Check 'находка 19: ARCHITECTURE — Test-ProgramConflict только Active и уточнения' ((Read-Text 'docs/ARCHITECTURE.md').Contains('`Test-ProgramConflict` | Проверка перед добавлением/правкой программы: только наблюдаемые (`Active`) записи'))
 Check 'харнесс индекса программ' (Test-Path (Join-Path $repo 'tools/exe-index-test.ps1'))
 Check 'CI: харнесс индекса программ' ((Read-Text '.github/workflows/docs.yml').Contains('exe-index-test.ps1'))
 Check 'харнесс хода установки' (Test-Path (Join-Path $repo 'tools/install-flow-test.ps1'))

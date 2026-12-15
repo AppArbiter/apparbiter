@@ -28,7 +28,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppTitle = 'AppArbiter — редактор конфигурации'
-$AppVersion = '1.20.33'
+$AppVersion = '1.20.34'
 $MonitorTaskName = 'AppArbiterMonitor'
 
 # %ProgramData% есть только на Windows; вне Windows (проверки в ВМ) — папка скрипта.
@@ -818,6 +818,12 @@ function Remove-CustomClient([string]$Id) {
 # Чистая проверка перед добавлением/изменением программы (покрыта харнессом).
 # Возвращает @{ Errors = @(); Warnings = @() }.
 function Test-ProgramConflict([string]$Label, [string[]]$Processes, [string]$Group, [string]$ExcludeId, $Effective) {
+    # Находка 19: сравниваем только наблюдаемые записи (Active) — каталог полон общих ядер
+    # (xray/sing-box/mihomo/openvpn/wireguard), и неактивные записи не должны блокировать
+    # свою программу. Для неактивной записи с тем же названием — только подсказка.
+    # Введённые имена — всегда без уточнений, поэтому совпадение с уточнённым матчером
+    # (parentName/pathContains/cmdlineContains) активного клиента: в своей группе —
+    # предупреждение, в чужой — ошибка (своя запись шире и заденет чужие процессы).
     $errors = @(); $warnings = @()
     $lbl = ([string]$Label).Trim()
     if (-not $lbl) { $errors += 'Название не заполнено.' }
@@ -827,23 +833,58 @@ function Test-ProgramConflict([string]$Label, [string[]]$Processes, [string]$Gro
     $grpRu = 'личном'
     if ($Group -eq 'work') { $grpRu = 'рабочем' }
     foreach ($c in @($Effective)) {
+        if (-not $c) { continue }
         if ($ExcludeId -and [string]$c.Id -eq $ExcludeId) { continue }
-        if ($lblKey -and ([string]$c.Label).ToLowerInvariant() -eq $lblKey) {
+        $mats = @()
+        if ($c.PSObject.Properties.Name -contains 'Matchers') { $mats = @($c.Matchers | Where-Object { $_ }) }
+        elseif ($c.PSObject.Properties.Name -contains 'Names') {
+            foreach ($nn in @($c.Names)) { $mats += [pscustomobject]@{ name = [string]$nn } }
+        }
+        $active = $true
+        if ($c.PSObject.Properties.Name -contains 'Active') { $active = [bool]$c.Active }
+        $sameLabel = ($lblKey -and ([string]$c.Label).ToLowerInvariant() -eq $lblKey)
+        if (-not $active) {
+            if ($sameLabel) {
+                $warnings += "Программа «$($c.Label)» есть в каталоге, но не наблюдается — если нужна она, отметьте её на вкладке каталога."
+            }
+            continue
+        }
+        if ($sameLabel) {
             if ($c.Group -eq $Group) {
                 $errors += "Программа «$($c.Label)» уже есть в $grpRu списке."
             } else {
                 $errors += "Программа «$($c.Label)» уже есть в другом списке. Перенесите её кнопкой «Перенести в другую группу», а не создавайте вторую."
             }
         }
-        $common = @($procs | Where-Object { @($c.Names) -contains $_ })
-        if (@($common).Count -gt 0) {
-            $allSame = (@($common).Count -eq @($procs).Count) -and (@($c.Names).Count -eq @($common).Count)
+        $common = @(); $bareCommon = @(); $onlyRefined = @()
+        foreach ($pn in $procs) {
+            $hit = $false; $hasBare = $false
+            foreach ($m in $mats) {
+                $mn = [string](Get-Prop $m 'name')
+                if (-not $mn -or $mn.ToLowerInvariant() -ne $pn.ToLowerInvariant()) { continue }
+                $hit = $true
+                if (-not (Test-MatcherRefined $m)) { $hasBare = $true }
+            }
+            if (-not $hit) { continue }
+            $common += $pn
+            if ($hasBare) { $bareCommon += $pn } else { $onlyRefined += $pn }
+        }
+        if (@($onlyRefined).Count -gt 0) {
+            if ($c.Group -ne $Group) {
+                $errors += "Процессы $($onlyRefined -join ', ') — у «$($c.Label)» это ядро с уточнением (родитель/путь) из другой группы: без уточнений ваша программа перехватит их процессы."
+            } else {
+                $warnings += "Процесс $($onlyRefined -join ', ') — у «$($c.Label)» это ядро с уточнением (родитель/путь): ваша запись без уточнений заденет и его процессы."
+            }
+        }
+        if (@($bareCommon).Count -gt 0) {
+            $namedTotal = @($c.Names).Count
+            $allSame = (@($bareCommon).Count -eq @($procs).Count) -and ($namedTotal -eq @($bareCommon).Count) -and (@($onlyRefined).Count -eq 0)
             if ($allSame) {
                 $errors += "Те же процессы уже наблюдает «$($c.Label)»."
             } elseif ($c.Group -ne $Group) {
-                $errors += "Процессы $($common -join ', ') уже указаны в другой группе («$($c.Label)»): при работающей рабочей программе монитор погасит их."
+                $errors += "Процессы $($bareCommon -join ', ') уже указаны в другой группе («$($c.Label)»): при работающей рабочей программе монитор погасит их."
             } else {
-                $warnings += "Процессы $($common -join ', ') уже есть у «$($c.Label)» в этой же группе — закрываться будут вместе."
+                $warnings += "Процессы $($bareCommon -join ', ') уже есть у «$($c.Label)» в этой же группе — закрываться будут вместе."
             }
         }
     }

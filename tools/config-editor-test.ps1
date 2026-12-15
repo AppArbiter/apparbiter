@@ -499,11 +499,44 @@ Check 'редактор: activeClients после чистки' (@($script:Raw.a
 Check 'редактор: members work после чистки' (@($script:Raw.groups[0].members).Count -eq 1)
 Check 'редактор: повторная чистка ничего не меняет' ((Remove-EmptyIds) -eq $false)
 
+
+Write-Host '--- находка 19: конфликты только с наблюдаемыми (Active), уточнения матчеров ---'
+$effEmpty = Eff ([pscustomobject]@{})
+$c19 = Test-ProgramConflict 'My' @('xray') 'personal' '' $effEmpty
+Check 'пустой конфиг: своя программа с xray — без ошибок и предупреждений' ((@($c19.Errors).Count -eq 0) -and (@($c19.Warnings).Count -eq 0))
+$c19 = Test-ProgramConflict 'My' @('xray','sing-box','mihomo','openvpn','wireguard') 'personal' '' $effEmpty
+Check 'пустой конфиг: набор общих ядер — не конфликт' ((@($c19.Errors).Count -eq 0) -and (@($c19.Warnings).Count -eq 0))
+$c19 = Test-ProgramConflict 'Happ' @('Happ') 'personal' '' $effEmpty
+Check 'Happ не наблюдается: название не блокирует' (@($c19.Errors).Count -eq 0)
+Check 'Happ не наблюдается: подсказка «есть в каталоге»' (($c19.Warnings -join ' ') -match 'есть в каталоге, но не наблюдается')
+
+$cfg19 = [pscustomobject]@{
+    activeClients = @('happ','ngate')
+    groups = @([pscustomobject]@{ id='work'; members=@('ngate') }, [pscustomobject]@{ id='personal'; members=@('happ') })
+}
+$eff19 = Eff $cfg19
+$c19 = Test-ProgramConflict 'Happ' @('Happ') 'personal' '' $eff19
+Check 'Happ наблюдается: название — ошибка' (@($c19.Errors).Count -gt 0)
+$c19 = Test-ProgramConflict 'Моя' @('xray') 'personal' '' $eff19
+Check 'xray в своей группе vs ядро Happ (parentName): предупреждение, не ошибка' ((@($c19.Errors).Count -eq 0) -and (($c19.Warnings -join ' ') -match 'ядро с уточнением') -and (($c19.Warnings -join ' ') -match 'Happ'))
+$c19 = Test-ProgramConflict 'Моя' @('xray') 'work' '' $eff19
+Check 'xray в чужой группе vs ядро Happ: ошибка' ((@($c19.Errors).Count -gt 0) -and (($c19.Errors -join ' ') -match 'ядро с уточнением'))
+$c19 = Test-ProgramConflict 'Моя' @('ngateclient','myproc') 'personal' '' $eff19
+Check 'ngateclient (активная рабочая, без уточнений) в личной: ошибка как раньше' ((@($c19.Errors).Count -gt 0) -and (($c19.Errors -join ' ') -match 'другой группе'))
+$c19 = Test-ProgramConflict 'Моя' @('ngateclient','myproc') 'work' '' $eff19
+Check 'ngateclient в рабочей группе: предупреждение, не ошибка' ((@($c19.Errors).Count -eq 0) -and (@($c19.Warnings).Count -gt 0))
+$c19 = Test-ProgramConflict 'Моя' @('ngateclient') 'work' '' $eff19
+Check 'ngateclient один: те же процессы — ошибка (как раньше)' ((@($c19.Errors).Count -gt 0) -and (($c19.Errors -join ' ') -match 'Те же процессы'))
+$c19 = Test-ProgramConflict 'Моя' @('sing-box') 'personal' '' $eff19
+Check 'sing-box не наблюдается (v2rayn не активен): не конфликт' ((@($c19.Errors).Count -eq 0) -and (@($c19.Warnings).Count -eq 0))
+$c19 = Test-ProgramConflict 'Моя' @('happ','happd') 'personal' '' $eff19
+Check 'Happ-процессы в личной: частичное совпадение — ошибка или предупреждение' ((@($c19.Errors).Count + @($c19.Warnings).Count) -gt 0)
+
 Write-Host '--- регресс 1.13.0: проверки конфликтов и службы ---'
 $eff = @(
-    [pscustomobject]@{ Id='happ'; Label='Happ'; Group='personal'; Names=@('Happ','xray'); Services=@('HappService') },
-    [pscustomobject]@{ Id='ngate'; Label='NGate'; Group='work'; Names=@('ngateclient'); Services=@('ngatetunservice') },
-    [pscustomobject]@{ Id='onexray'; Label='OneXray'; Group='personal'; Names=@('OneXray','xray'); Services=@() }
+    [pscustomobject]@{ Id='happ'; Label='Happ'; Group='personal'; Active=$true; Names=@('Happ','xray'); Services=@('HappService'); Matchers=@([pscustomobject]@{name='Happ'}, [pscustomobject]@{name='xray'; parentName='Happ'}) },
+    [pscustomobject]@{ Id='ngate'; Label='NGate'; Group='work'; Active=$true; Names=@('ngateclient'); Services=@('ngatetunservice'); Matchers=@([pscustomobject]@{name='ngateclient'}) },
+    [pscustomobject]@{ Id='onexray'; Label='OneXray'; Group='personal'; Active=$true; Names=@('OneXray','xray'); Services=@(); Matchers=@([pscustomobject]@{name='OneXray'}, [pscustomobject]@{name='xray'}) }
 )
 $c1 = Test-ProgramConflict 'Happ' @('Happ') 'personal' '' $eff
 Check 'конфликт: дубликат названия в своём списке' (@($c1.Errors).Count -gt 0)
@@ -518,7 +551,8 @@ Check 'конфликт: частичное совпадение в своей �
 $c6 = Test-ProgramConflict 'Новая' @('myproc','ngateclient') 'personal' '' $eff
 Check 'конфликт: пересечение с другой группой — ошибка' (@($c6.Errors).Count -gt 0)
 $c7 = Test-ProgramConflict 'Новая' @('Happ','xray') 'personal' '' $eff
-Check 'конфликт: те же процессы — ошибка' (@($c7.Errors).Count -gt 0)
+Check 'конфликт: ядро xray с уточнением — предупреждения, не ошибка (находка 19)' ((@($c7.Errors).Count -eq 0) -and (@($c7.Warnings).Count -gt 0))
+Check 'конфликт: предупреждение называет уточнение (ядро)' (($c7.Warnings -join ' ') -match 'ядро с уточнением')
 
 $script:Raw = [pscustomobject]@{
     schemaVersion = 2
