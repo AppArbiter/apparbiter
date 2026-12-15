@@ -1,6 +1,6 @@
 # AppArbiter — техническое описание для передачи в разработку
 
-**Версия:** 1.20.41
+**Версия:** 1.20.42
 **Платформа:** Windows 10/11
 **Стек:** PowerShell 5.1 + C# (inline через `Add-Type`)
 
@@ -103,7 +103,7 @@ C:\ProgramData\AppArbiter\
 
 ### 3.3. `ServiceManager` — синхронизация служб
 
-**Пары «приложение → служба»** берутся из каталога клиентов для активных клиентов (поле `service`); логика синхронизации прежняя. Пример дефолтных пар:
+**Пары «приложение → служба»** берутся из каталога клиентов для активных клиентов (поля `service`/`services`), затем `customClients[].services` и `clientOverrides.<id>.services` (`Get-ServiceList`, находка 07); логика синхронизации прежняя. Пример дефолтных пар:
 ```powershell
 @{ App = 'Happ';        Service = 'HappService' }
 @{ App = 'ngateclient'; Service = 'ngatetunservice' }
@@ -118,7 +118,7 @@ C:\ProgramData\AppArbiter\
 - **Grace period** (`StartupGraceSec` из config.json, default 10): первые N секунд после старта монитора службы не трогаются (только наблюдение: переходы фиксируются, отложенные действия выполняются после grace) — защита от сброса Wi-Fi при рестарте. Остановку службы при закрытии приложения grace-период не задерживает: после `StopDelay` (2 с) вызывается `ServiceController.Stop()`.
 - **Отсутствующие службы** (v1.2): если `ServiceController.Status` бросает `InvalidOperationException` «not found / не найдена», правило помечается `ServiceMissing`, пишется одна строка в лог, дальнейшие проверки пропускаются. Раз в **5 минут** — перепроверка, если служба появилась — правило реактивируется.
 - **Политика `manual` (1.12.0):** `SetIdlePolicy(string[])` помечает правила флагом `EnforceIdle`; `ReconcileIdle()` останавливает службу с этим флагом, если её процесс не запущен (загрузочный автозапуск), с учётом grace и `PendingStart/PendingStop`. После остановки службы по событию закрытия клиента выставляется `_idleCheckRequested`, который главный цикл забирает через `TakeIdleCheckRequest()` и запускает сверку немедленно.
-- **Сверка типов запуска (1.12.0):** `Invoke-ServicePolicySweep` в PowerShell-части читает тип запуска из реестра (`Get-ServiceStartupType`: `Start` + `DelayedAutostart`) и возвращает drifted-службы в `Manual` через `Set-Service`. Вызывается при старте после grace, на watchdog-тике с периодом `serviceCheckSec` и по запросу после остановки службы. Антифлап — `Test-ServiceAttemptAllowed`: не более 3 возвратов типа за 10 минут на службу, дальше пауза до конца окна и одна строка в лог.
+- **Сверка типов запуска (1.12.0):** `Invoke-ServicePolicySweep` в PowerShell-части читает тип запуска из реестра (`Get-ServiceStartupType`: `Start` + `DelayedAutostart`) и возвращает drifted-службы к целевому типу политики (`Get-ServicePolicyTarget`: `Manual` для `manual`, `Automatic` для `auto`, находка 28) через `Set-Service`. Вызывается при старте после grace, на watchdog-тике с периодом `serviceCheckSec` и по запросу после остановки службы. Антифлап — `Test-ServiceAttemptAllowed`: не более 3 возвратов типа за 10 минут на службу, дальше пауза до конца окна и одна строка в лог.
 
 ### 3.4. `Logger`
 
@@ -168,10 +168,13 @@ C:\ProgramData\AppArbiter\
   он перезаписывал группы и обнулял состав у v1-конфига. Валидатор: дубль id группы — ошибка,
   `activeClients` вне групп — предупреждение.
 - `customClients` — определения клиентов, которых нет в каталоге (1.10.0). Формат записи:
-  `{ "id": "myvpn", "label": "Мой VPN", "group": "personal", "service": "MyVpnSvc", "match": [{ "name": "myvpnd" }] }`.
+  `{ "id": "myvpn", "label": "Мой VPN", "group": "personal", "services": ["MyVpnSvc"], "match": [{ "name": "myvpnd" }] }`.
   `id` — `^[a-z0-9][a-z0-9-]{0,31}$`, не должен совпадать с каталожным; `group` — `work` или
-  `personal` (по умолчанию `personal`); `service` необязателен; `match` — непустой массив имён
-  процессов. Невалидная запись пропускается с логом, остальные клиенты работают. Запись
+  `personal` (по умолчанию `personal`); `services` — массив служб (1.13.0; `service` — legacy
+  одиночное поле, читается при отсутствии `services`); `match` — непустой массив имён
+  процессов. Монитор (`Get-ServiceList`) читает те же `services[]`, что пишет редактор
+  (находка 07: раньше монитор смотрел только `service`, и службы своих программ не
+  управлялись). Невалидная запись пропускается с логом, остальные клиенты работают. Запись
   переживает Update, так как живёт в конфиге, а не в каталоге. Для рабочей группы пока
   учитывается только `name` (см. §9.2.1а).
 - `clientOverrides.<id>` — правка `match`/`service`/`label` каталожного клиента без изменения каталога, а также `serviceStartup` (1.12.0): `manual` — держать тип запуска «Вручную» и не давать службе работать без клиента; `auto` — держать тип «Автоматически» (уже стоящий `AutomaticDelayed` принимается как есть; idle-политика не применяется — служба стартует с системой; находка 28: раньше значение принималось редактором, но монитор его не применял); `none` (default) — политику не применять. Значение нормализуется к нижнему регистру, недопустимое трактуется как `none` со строкой в логе. Работает и для `customClients`. `serviceStartup` пишут только вкладка «Службы» (`Set-ClientServicePolicy`) и установщик (шаг согласия) — сохранение карточки программы в редакторе политику не задаёт (находка 04).
@@ -357,8 +360,8 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force
 | `serviceCheckSec` | int 0 или 10–600 | 60 | Период сверки типов запуска служб; `0` — только при старте и после остановки |
 | `activeClients` | string[] | v1.3-набор + Citrix | Наблюдаемые клиенты (id из каталога) |
 | `groups` | object[] | work/personal | Ровно 2 группы; `members` ⊆ `activeClients` |
-| `customClients` | object[] | [] | Свои программы вне каталога: `id`, `label`, `group`, `service`, `match` |
-| `clientOverrides` | object | {} | Правка `match`/`service`/`label` клиента и `serviceStartup` (`manual`/`auto`/`none`) |
+| `customClients` | object[] | [] | Свои программы вне каталога: `id`, `label`, `group`, `services` (`service` — legacy), `match` |
+| `clientOverrides` | object | {} | Правка `match`/`services`/`service`/`label` клиента и `serviceStartup` (`manual`/`auto`/`none`) |
 | `serviceStartupOriginal` | object | {} | Исходные типы запуска служб для возврата при удалении |
 | `learnedRules` | object[] | [] | Обученные правила неоднозначных ядер |
 

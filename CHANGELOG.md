@@ -3,6 +3,35 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.42] — 2026-12-15
+
+### Исправлено (находка 07)
+- **Монитор читает `customClients[].services[]` — службы своих программ управляются.**
+  Редактор пишет массив `services`, а `Resolve-AppConfig` читал только одиночное
+  `cc.service`: службы своих программ не попадали ни в `ServiceApps`/`ServiceNames`, ни в
+  политику `serviceStartup` (фича 1.13.0 в Watch не работала, хотя UI, валидатор и окно
+  согласия её видели).
+- `Get-ServiceList($Obj)` в `AppArbiter.ps1`: `services` (массив; пустые значения
+  отбрасываются) → откат к legacy `service`; явный `services: []` — служб нет. Применён к
+  каталогу, `customClients` и `clientOverrides.<id>`.
+- `customClients`: `services` (и `service` как fallback); внутренний объект получает
+  `services` только когда список непуст. `clientOverrides`: при наличии `services` или
+  `service` список заменяется (явный пустой список очищает службы и у каталожного клиента).
+- `docs/ARCHITECTURE.md` §3.1/§3.3/§3.4 (формат `customClients` с `services[]`, таблица
+  конфига, `ServiceManager`, целевой тип политики), `USER_INSTRUCTIONS.md` (пример
+  `customClients` → `services`).
+
+### OpenSpec
+- `service-sync`: ADDED «Monitor reads services list of custom clients» (6 сценариев);
+  дельта `custom-client-services-monitor` заархивирована.
+
+### Проверки
+- `tools/service-policy-test.ps1` 142 → 151: custom `services[]` (обе службы, GUI в парах,
+  клиент наблюдается), legacy `service`, `override.services` заменяет список,
+  `services: []` (служб нет, клиент наблюдается), пустые значения отброшены, политика
+  `manual` на службе своей программы, `override.services = []` у каталожного клиента
+  убирает службу. `docs-test` 198 → 200.
+
 ## [1.20.41] — 2026-12-15
 
 ### Исправлено (находка 28)

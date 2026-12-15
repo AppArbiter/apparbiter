@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.0
 $ErrorActionPreference = 'SilentlyContinue'
 
-$AppVersion = '1.20.41'
+$AppVersion = '1.20.42'
 
 # Один экземпляр монитора (имя совпадает с проверкой в TrayIcon.ps1)
 $mutex = New-Object System.Threading.Mutex($false, 'Global\AppArbiterMonitor_v1')
@@ -27,6 +27,20 @@ $MaxLogBytes = 1MB
 $DefaultWorkActive     = @('ngate', 'iva', 'onyx', 'citrix')  # рабочая группа
 $DefaultPersonalActive = @('happ', 'flclash', 'v2rayn')       # личный VPN (Happ, FlClash, v2rayN)
 $DefaultActive = @($DefaultWorkActive + $DefaultPersonalActive)
+
+# Находка 07: службы записи конфига (каталожной, customClients или override) — список
+# services (приоритет), с откатом к одиночному legacy-полю service; пустые значения
+# отбрасываются. Явный services: [] означает «служб нет» (к service не откатываемся).
+function Get-ServiceList($Obj) {
+    $out = @()
+    if (-not $Obj) { return $out }
+    if ($Obj.PSObject.Properties.Match('services').Count -gt 0) {
+        foreach ($s in @($Obj.services)) { if ($s -and ([string]$s).Trim()) { $out += [string]$s } }
+    } elseif ($Obj.PSObject.Properties.Match('service').Count -gt 0 -and $Obj.service) {
+        $out += [string]$Obj.service
+    }
+    return $out
+}
 
 function Resolve-AppConfig {
     $result = @{
@@ -84,9 +98,16 @@ function Resolve-AppConfig {
             if ($cc.PSObject.Properties.Match('group').Count -gt 0 -and $cc.group -eq 'work') { $cgrp = 'work' }
             $clbl = $cid
             if ($cc.PSObject.Properties.Match('label').Count -gt 0 -and $cc.label) { $clbl = $cc.label }
+            # Находка 07: редактор пишет services[] — монитор раньше читал только service
+            $csvcs = @()
+            if ($cc.PSObject.Properties.Match('services').Count -gt 0) {
+                foreach ($s in @($cc.services)) { if ($s -and ([string]$s).Trim()) { $csvcs += [string]$s } }
+            }
             $csvc = $null
-            if ($cc.PSObject.Properties.Match('service').Count -gt 0 -and $cc.service) { $csvc = $cc.service }
-            $byId[$cid] = [pscustomobject]@{ id=$cid; label=$clbl; defaultGroup=$cgrp; service=$csvc; match=$cm }
+            if (-not $csvcs -and $cc.PSObject.Properties.Match('service').Count -gt 0 -and $cc.service) { $csvc = $cc.service }
+            $rec = [pscustomobject]@{ id=$cid; label=$clbl; defaultGroup=$cgrp; service=$csvc; match=$cm }
+            if ($csvcs.Count -gt 0) { $rec | Add-Member -NotePropertyName services -NotePropertyValue $csvcs -Force }
+            $byId[$cid] = $rec
             $result.Logs += "config: пользовательский клиент '$cid' ($cgrp)"
         }
     }
@@ -140,17 +161,14 @@ function Resolve-AppConfig {
     foreach ($id in $active) {
         if (-not $byId.ContainsKey($id)) { $result.Logs += "config: неизвестный клиент '$id' пропущен"; continue }
         $c = $byId[$id]
-        $match = $c.match; $service = $c.service; $label = $c.label
+        $match = $c.match; $label = $c.label
         # служб у программы может быть несколько: catalogue service + services, override заменяет список
-        $services = @()
-        if ($c.PSObject.Properties.Match('services').Count -gt 0 -and $c.services) { $services = @($c.services) }
-        elseif ($service) { $services = @([string]$service) }
+        $services = @(Get-ServiceList $c)
         if ($overrides -and $overrides.PSObject.Properties.Match($id).Count -gt 0) {
             $o = $overrides.$id
             if ($o.PSObject.Properties.Match('match').Count -gt 0 -and $o.match) { $match = $o.match }
-            if ($o.PSObject.Properties.Match('services').Count -gt 0) { $services = @($o.services) }
-            elseif ($o.PSObject.Properties.Match('service').Count -gt 0) {
-                if ($o.service) { $services = @([string]$o.service) } else { $services = @() }
+            if ($o.PSObject.Properties.Match('services').Count -gt 0 -or $o.PSObject.Properties.Match('service').Count -gt 0) {
+                $services = @(Get-ServiceList $o)
             }
             if ($o.PSObject.Properties.Match('label').Count -gt 0 -and $o.label) { $label = $o.label }
         }

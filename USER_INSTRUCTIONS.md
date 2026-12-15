@@ -1,4 +1,4 @@
-﻿# AppArbiter 1.20.41
+﻿# AppArbiter 1.20.42
 
 Монитор, который не даёт одновременно работать программам из двух групп. Плюс автоматическое управление связанными службами Windows, иконка в трее и статистика срабатываний.
 
@@ -774,7 +774,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "C:\ProgramData\AppArbiter\A
       "id": "myvpn",
       "label": "Мой VPN",
       "group": "personal",
-      "service": "MyVpnSvc",
+      "services": ["MyVpnSvc"],
       "match": [{ "name": "myvpnd" }]
     }
   ]

@@ -239,6 +239,8 @@ Check 'находка 52: USER_INSTRUCTIONS — label групп сохраня�
 Check 'находка 52: ARCHITECTURE — New-GroupsCanonical и label' ((Read-Text 'docs/ARCHITECTURE.md').Contains('`New-GroupsCanonical`/`Get-GroupLabel`/`New-GroupCanonical` (находка 52)'))
 Check 'находка 28: USER_INSTRUCTIONS — auto держит «Автоматически»' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('`auto` — держать «Автоматически»'))
 Check 'находка 28: ARCHITECTURE — auto применяется монитором' ((Read-Text 'docs/ARCHITECTURE.md').Contains('находка 28: раньше значение принималось редактором, но монитор его не применял'))
+Check 'находка 07: ARCHITECTURE — customClients с services[] и Get-ServiceList' ((Read-Text 'docs/ARCHITECTURE.md').Contains('Монитор (`Get-ServiceList`) читает те же `services[]`, что пишет редактор'))
+Check 'находка 07: USER_INSTRUCTIONS — пример customClients с services' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('"services": ["MyVpnSvc"]'))
 Check 'харнесс индекса программ' (Test-Path (Join-Path $repo 'tools/exe-index-test.ps1'))
 Check 'CI: харнесс индекса программ' ((Read-Text '.github/workflows/docs.yml').Contains('exe-index-test.ps1'))
 Check 'харнесс хода установки' (Test-Path (Join-Path $repo 'tools/install-flow-test.ps1'))

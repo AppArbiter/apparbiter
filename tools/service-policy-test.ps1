@@ -18,7 +18,7 @@ function Get-FunctionText([string]$File, [string[]]$Names) {
     return ,$out
 }
 
-foreach ($t in (Get-FunctionText 'AppArbiter.ps1' @('Convert-ServiceStartValue','Test-ServiceAttemptAllowed','Resolve-AppConfig','Get-ServicePolicyTarget'))) {
+foreach ($t in (Get-FunctionText 'AppArbiter.ps1' @('Convert-ServiceStartValue','Test-ServiceAttemptAllowed','Get-ServiceList','Resolve-AppConfig','Get-ServicePolicyTarget'))) {
     . ([ScriptBlock]::Create($t))
 }
 foreach ($t in (Get-FunctionText 'AppArbiterSetup.ps1' @('Build-Config','Get-SelectionValue','Get-StartTypeRu'))) {
@@ -371,6 +371,54 @@ Check 'Apply-ServiceStartup: не останавливает, если заня�
 Check 'Get-ClientServices: собирает владельцев службы (owners)' (($gcsFn33 -match '\$owners = @\{\}') -and ($gcsFn33 -match '\$guis = @\(\$owners\['))
 Check 'Get-ClientServices: владельцы из каталога, custom и override' (($gcsFn33 -match "Properties\.Name -contains 'clientOverrides'") -and ($gcsFn33 -match "Properties\.Name -contains 'customClients'") -and ($gcsFn33 -match "Properties\.Name -contains 'services'"))
 
+
+Write-Host '--- находка 07: customClients[].services[] — службы своих программ ---'
+$c = WithConfig ([pscustomobject]@{
+    activeClients = @('myvpn')
+    customClients = @([pscustomobject]@{ id = 'myvpn'; label = 'MyVPN'; group = 'personal'; match = @([pscustomobject]@{ name = 'myvpn' }); services = @('MyVpnSvc', 'MyVpnHelper') })
+})
+Check 'services[]: обе службы в ServiceNames' ((@($c.ServiceNames) -contains 'MyVpnSvc') -and (@($c.ServiceNames) -contains 'MyVpnHelper'))
+$idx07 = @(); for ($i = 0; $i -lt @($c.ServiceNames).Count; $i++) { if (@($c.ServiceNames)[$i] -in @('MyVpnSvc','MyVpnHelper')) { $idx07 += $i } }
+Check 'services[]: GUI myvpn у каждой пары' (@($idx07).Count -eq 2 -and (@($idx07 | Where-Object { @($c.ServiceApps)[$_] -ne 'myvpn' })).Count -eq 0)
+Check 'services[]: клиент наблюдается (PersonalNames)' (@($c.PersonalNames) -contains 'myvpn')
+
+$c = WithConfig ([pscustomobject]@{
+    activeClients = @('myvpn')
+    customClients = @([pscustomobject]@{ id = 'myvpn'; label = 'MyVPN'; group = 'personal'; match = @([pscustomobject]@{ name = 'myvpn' }); service = 'LegacySvc' })
+})
+Check 'legacy service: работает' (@($c.ServiceNames) -contains 'LegacySvc')
+
+$c = WithConfig ([pscustomobject]@{
+    activeClients = @('myvpn')
+    customClients = @([pscustomobject]@{ id = 'myvpn'; label = 'MyVPN'; group = 'personal'; match = @([pscustomobject]@{ name = 'myvpn' }); services = @('A', 'B') })
+    clientOverrides = [pscustomobject]@{ myvpn = [pscustomobject]@{ services = @('C') } }
+})
+Check 'override.services заменяет список своей программы' ((@($c.ServiceNames) -contains 'C') -and -not (@($c.ServiceNames) -contains 'A') -and -not (@($c.ServiceNames) -contains 'B'))
+
+$c = WithConfig ([pscustomobject]@{
+    activeClients = @('myvpn')
+    customClients = @([pscustomobject]@{ id = 'myvpn'; label = 'MyVPN'; group = 'personal'; match = @([pscustomobject]@{ name = 'myvpn' }); services = @() })
+})
+Check 'services: [] → служб нет, клиент наблюдается' ((@($c.ServiceNames) -notcontains 'MyVpnSvc') -and (@($c.PersonalNames) -contains 'myvpn'))
+
+$c = WithConfig ([pscustomobject]@{
+    activeClients = @('myvpn')
+    customClients = @([pscustomobject]@{ id = 'myvpn'; label = 'MyVPN'; group = 'personal'; match = @([pscustomobject]@{ name = 'myvpn' }); services = @('A', $null, '', '  ') })
+})
+Check 'services: пустые значения отброшены' (((@($c.ServiceNames) | Where-Object { $_ -in @('A', '', '  ') -or $null -eq $_ }) -join ',') -eq 'A')
+
+$c = WithConfig ([pscustomobject]@{
+    activeClients = @('myvpn')
+    customClients = @([pscustomobject]@{ id = 'myvpn'; label = 'MyVPN'; group = 'personal'; match = @([pscustomobject]@{ name = 'myvpn' }); services = @('MyVpnSvc') })
+    clientOverrides = [pscustomobject]@{ myvpn = [pscustomobject]@{ serviceStartup = 'manual' } }
+})
+Check 'services[] + политика manual: MyVpnSvc manual' ((PolicyOf $c 'MyVpnSvc') -ceq 'manual')
+
+$c = WithConfig ([pscustomobject]@{
+    activeClients = @('happ')
+    clientOverrides = [pscustomobject]@{ happ = [pscustomobject]@{ services = @() } }
+})
+Check 'override.services=[]: служба каталожного клиента убрана' ((@($c.ServiceNames) -notcontains 'HappService') -and (@($c.PersonalNames) -contains 'happ'))
 
 Write-Host '--- находка 28: политика auto применяется монитором ---'
 Check 'manual + Manual -> ничего' ((Get-ServicePolicyTarget 'manual' 'Manual') -eq '')
