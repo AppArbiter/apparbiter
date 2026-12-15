@@ -11,7 +11,7 @@ $want = @('Read-ConfigRaw','Get-CatalogMap','Get-Prop','Get-List','Get-Effective
           'Format-IssueReport','Test-HasErrors','Save-ConfigAtomic','Set-RawProp','Set-ClientActive',
           'Remove-FromGroups','Set-ClientGroup','Remove-CustomClient','Reset-Override','Remove-EmptyIds',
           'Test-ProgramConflict','Sync-ActiveClients','Set-Program','Remove-Program','Get-ClientPolicy','Get-ServicePolicyRu','Set-ClientServicePolicy',
-          'Test-MatcherRefined','Get-MatcherKey','Test-MatchersSame','Merge-ProgramMatchers','Get-DroppedRefinedMatchers','Get-EffectiveMatchers')
+          'Test-MatcherRefined','Get-MatcherKey','Test-MatchersSame','Merge-ProgramMatchers','Get-DroppedRefinedMatchers','Get-EffectiveMatchers','Repair-ActiveClientsGroups')
 $defs = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)
 foreach ($name in $want) {
     $f = $defs | Where-Object { $_.Name -eq $name }
@@ -211,6 +211,77 @@ Set-Content -Path $cfgPath -Value '{ "activeClients": ' -Encoding UTF8
 $bad = Read-ConfigRaw $cfgPath
 Check 'чтение битого JSON сообщает ошибку' (-not $bad.Ok -and $bad.Error)
 Remove-Item $tmpDir -Recurse -Force
+
+
+Write-Host '--- находка 18: Sync-ActiveClients не обнуляет состав; миграция v1 ---'
+function Write-EditorLog([string]$Message) { $script:EdLog += [string]$Message }
+$script:EdLog = @()
+
+# v1-конфиг: schemaVersion 1, activeClients без groups
+$script:Raw = [pscustomobject]@{ schemaVersion = 1; activeClients = @('ngate','happ') }
+$n18 = Repair-ActiveClientsGroups $script:Raw $catalog
+$gw = @(); $gp = @()
+foreach ($g in @(Get-Prop $script:Raw 'groups')) { if ($g.id -eq 'work') { $gw = @($g.members) } elseif ($g.id -eq 'personal') { $gp = @($g.members) } }
+Check 'v1: миграция добавила 2 id' ($n18 -eq 2)
+Check 'v1: ngate — в work (defaultGroup каталога)' ($gw -contains 'ngate')
+Check 'v1: happ — в personal' ($gp -contains 'happ')
+Sync-ActiveClients
+Check 'v1: Sync сохраняет activeClients' (((@(Get-Prop $script:Raw 'activeClients') | Sort-Object) -join ',') -eq 'happ,ngate')
+Check 'v1: повторная миграция ничего не добавляет' ((Repair-ActiveClientsGroups $script:Raw $catalog) -eq 0)
+Check 'v1: Sync после миграции — без потерь' (((@(Get-Prop $script:Raw 'activeClients') | Sort-Object) -join ',') -eq 'happ,ngate')
+
+# своя программа вне групп → в work по customClients.group
+$script:Raw = [pscustomobject]@{
+    activeClients = @('myvpn')
+    customClients = @([pscustomobject]@{ id='myvpn'; label='MyVPN'; group='work'; match=@([pscustomobject]@{ name='myvpn' }) })
+}
+$n18 = Repair-ActiveClientsGroups $script:Raw $catalog
+$gw = @(); foreach ($g in @(Get-Prop $script:Raw 'groups')) { if ($g.id -eq 'work') { $gw = @($g.members) } }
+Check 'custom вне групп: myvpn в work' (($n18 -eq 1) -and ($gw -contains 'myvpn'))
+
+# две personal-группы: накопление, а не перезапись
+$script:Raw = [pscustomobject]@{
+    activeClients = @('halo','happ')
+    groups = @([pscustomobject]@{ id='personal'; members=@('halo') }, [pscustomobject]@{ id='personal'; members=@('happ') })
+}
+$script:Raw.groups = @([pscustomobject]@{ id='personal'; members=@('ngate') }, [pscustomobject]@{ id='personal'; members=@('happ') })
+$script:Raw.activeClients = @('ngate','happ')
+Sync-ActiveClients
+$gp = @(); foreach ($g in @(Get-Prop $script:Raw 'groups')) { if ($g.id -eq 'personal') { $gp = @($g.members) } }
+Check 'две personal-группы: члены накоплены' (((@($gp) | Sort-Object) -join ',') -eq 'happ,ngate')
+Check 'две personal-группы: activeClients оба' (((@(Get-Prop $script:Raw 'activeClients') | Sort-Object) -join ',') -eq 'happ,ngate')
+
+# неизвестный id остаётся в activeClients, миграция пишет в лог, валидатор ругается
+$script:Raw = [pscustomobject]@{
+    activeClients = @('ngate','ghost')
+    groups = @([pscustomobject]@{ id='work'; members=@('ngate') }, [pscustomobject]@{ id='personal'; members=@() })
+}
+$script:EdLog = @()
+$n18 = Repair-ActiveClientsGroups $script:Raw $catalog
+Sync-ActiveClients
+Check 'неизвестный id: остаётся в activeClients' (@(Get-Prop $script:Raw 'activeClients') -contains 'ghost')
+$allm = @(); foreach ($g in @(Get-Prop $script:Raw 'groups')) { $allm += @($g.members) }
+Check 'неизвестный id: в группы не добавлен' ($allm -notcontains 'ghost')
+Check 'неизвестный id: запись в лог' (($script:EdLog -join ' ') -match "неизвестный id 'ghost'")
+$i18 = Test-ConfigIssues $script:Raw $catalog $null
+Check 'неизвестный id: валидатор — ошибка' (HasText $i18 "неизвестная программа 'ghost'")
+
+# v2-конфиг: activeClients вне групп после ручной правки — Sync его не выбрасывает
+$script:Raw = [pscustomobject]@{
+    activeClients = @('happ','ngate')
+    groups = @([pscustomobject]@{ id='work'; members=@('ngate') }, [pscustomobject]@{ id='personal'; members=@() })
+}
+Sync-ActiveClients
+Check 'id вне групп: Sync сохраняет в activeClients' (@(Get-Prop $script:Raw 'activeClients') -contains 'happ')
+Check 'id вне групп: в группу сам не добавляется' (-not (@(@(Get-Prop $script:Raw 'groups') | ForEach-Object { $_.members }) -contains 'happ'))
+
+# валидатор: дубль id группы — ошибка; activeClients вне групп — предупреждение
+$i18 = Test-ConfigIssues ([pscustomobject]@{ activeClients=@('ngate','happ'); groups=@([pscustomobject]@{ id='work'; members=@('ngate') }, [pscustomobject]@{ id='work'; members=@('happ') }) }) $catalog $null
+Check 'дубль группы: ошибка' (HasText $i18 "группа 'work' указана дважды")
+$i18 = Test-ConfigIssues ([pscustomobject]@{ activeClients=@('ngate','happ'); groups=@([pscustomobject]@{ id='work'; members=@('ngate') }, [pscustomobject]@{ id='personal'; members=@() }) }) $catalog $null
+Check 'activeClients вне групп: предупреждение' ((HasText $i18 "'happ' не входит ни в одну группу") -and ((ErrCount $i18) -eq 0))
+
+Check 'миграция вызывается при загрузке до снимка OriginalJson' ($src.IndexOf('Repair-ActiveClientsGroups $script:Raw $script:Catalog') -lt $src.IndexOf('OriginalJson = ($script:Raw'))
 
 Write-Host '--- правки групп и состава ---'
 $script:Raw = [pscustomobject]@{
@@ -463,7 +534,7 @@ Check 'модель: каталожная служба попала в Services'
 
 $script:Raw.activeClients = @('happ','ngate','')
 Sync-ActiveClients
-Check 'модель: activeClients = объединение групп' ((@($script:Raw.activeClients) -join ',') -eq 'happ,custom-1')
+Check 'модель: activeClients = объединение групп + id вне групп (находка 18)' ((@($script:Raw.activeClients) -join ',') -eq 'happ,custom-1,ngate')
 
 Write-Host ''
 

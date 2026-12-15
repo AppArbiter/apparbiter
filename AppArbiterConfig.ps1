@@ -28,7 +28,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppTitle = 'AppArbiter — редактор конфигурации'
-$AppVersion = '1.20.32'
+$AppVersion = '1.20.33'
 $MonitorTaskName = 'AppArbiterMonitor'
 
 # %ProgramData% есть только на Windows; вне Windows (проверки в ВМ) — папка скрипта.
@@ -283,10 +283,14 @@ function Test-ConfigIssues($Raw, $Catalog, [string]$ParseError) {
 
     # groups
     $seen = @{}
+    $seenGroups = @{}
     foreach ($g in Get-List $Raw 'groups') {
         if (-not $g) { $issues += @{ Level = 'error'; Text = 'groups: пустая запись.' }; continue }
         $gid = [string](Get-Prop $g 'id')
         if (-not $gid) { $issues += @{ Level = 'error'; Text = 'groups: запись без id.' }; continue }
+        if ($seenGroups.ContainsKey($gid)) {
+            $issues += @{ Level = 'error'; Text = "groups: группа '$gid' указана дважды — редактор объединит её членов." }
+        } else { $seenGroups[$gid] = $true }
         if ($gid -ne 'work' -and $gid -ne 'personal') {
             $issues += @{ Level = 'warn'; Text = "groups '$gid': допустимы только work и personal, остальные считаются личной группой." }
         }
@@ -307,6 +311,14 @@ function Test-ConfigIssues($Raw, $Catalog, [string]$ParseError) {
             if ($seen.ContainsKey($mid)) {
                 $issues += @{ Level = 'error'; Text = "Программа '$mid' указана в группах '$($seen[$mid])' и '$gid' — она может быть только в одной." }
             } else { $seen[$mid] = $gid }
+        }
+    }
+
+    # наблюдаемые вне групп: миграция редактора добавит их при загрузке, но в файле
+    # это сигнал, что группы и состав разошлись (находка 18)
+    foreach ($aid in @($activeSet)) {
+        if (-not $seen.ContainsKey($aid)) {
+            $issues += @{ Level = 'warn'; Text = "activeClients: '$aid' не входит ни в одну группу — монитор отнесёт её по группе по умолчанию." }
         }
     }
 
@@ -839,19 +851,71 @@ function Test-ProgramConflict([string]$Label, [string[]]$Processes, [string]$Gro
 }
 
 # activeClients больше не редактируется руками: это объединение групп.
+# Находка 18: миграция состава при загрузке (до первого Sync). Каждый id из activeClients,
+# которого нет ни в одной группе, получает группу: customClients[].group → defaultGroup
+# каталога → personal; неизвестный id остаётся в activeClients (Sync его не выбросит, а
+# валидатор покажет ошибку). Возвращает число добавленных в группы.
+function Repair-ActiveClientsGroups($Raw, $Catalog) {
+    $active = @(Get-List $Raw 'activeClients' | ForEach-Object { [string]$_ } | Where-Object { $_.Trim() } | Select-Object -Unique)
+    if (@($active).Count -eq 0) { return 0 }
+    $work = @(); $personal = @()
+    foreach ($g in Get-List $Raw 'groups') {
+        if (-not $g) { continue }
+        $gid = [string](Get-Prop $g 'id')
+        foreach ($m in @(Get-List $g 'members' | ForEach-Object { [string]$_ } | Where-Object { $_.Trim() })) {
+            if ($gid -eq 'work') { $work += $m } else { $personal += $m }
+        }
+    }
+    $work = @($work | Select-Object -Unique)
+    $personal = @($personal | Select-Object -Unique)
+    $custom = @{}
+    foreach ($cc in Get-List $Raw 'customClients') {
+        $cid = [string](Get-Prop $cc 'id')
+        if ($cid) { $custom[$cid] = [string](Get-Prop $cc 'group') }
+    }
+    $added = 0
+    foreach ($id in $active) {
+        if (($work -contains $id) -or ($personal -contains $id)) { continue }
+        $grp = ''
+        if ($custom.ContainsKey($id) -and $custom[$id]) { $grp = $custom[$id] }
+        elseif ($Catalog.ContainsKey($id)) { $grp = [string](Get-Prop $Catalog[$id] 'defaultGroup') }
+        else {
+            Write-EditorLog ("состав: неизвестный id '{0}' вне групп — оставлен в activeClients" -f $id)
+            continue
+        }
+        if ($grp -eq 'work') { $work += $id } else { $grp = 'personal'; $personal += $id }
+        $added++
+        Write-EditorLog ("состав: '{0}' из activeClients добавлен в группу {1}" -f $id, $grp)
+    }
+    if ($added -gt 0) {
+        Set-RawProp 'groups' @(
+            [pscustomobject]@{ id = 'work'; members = @($work) },
+            [pscustomobject]@{ id = 'personal'; members = @($personal) }
+        )
+    }
+    return $added
+}
+
 function Sync-ActiveClients {
+    # Находка 18: группы накапливаются, а не перезаписываются (две personal-группы или
+    # повтор id не теряют членов). id из activeClients, которых нет в группах (неизвестные
+    # или не попавшие в миграцию), остаются в activeClients — состав не обнуляется.
     $work = @(); $personal = @()
     foreach ($g in Get-List $script:Raw 'groups') {
         if (-not $g) { continue }
         $gid = [string](Get-Prop $g 'id')
-        $mem = @(Get-List $g 'members' | ForEach-Object { [string]$_ } | Where-Object { $_.Trim() } | Select-Object -Unique)
-        if ($gid -eq 'work') { $work = $mem } else { $personal = $mem }
+        $mem = @(Get-List $g 'members' | ForEach-Object { [string]$_ } | Where-Object { $_.Trim() })
+        if ($gid -eq 'work') { $work += $mem } else { $personal += $mem }
     }
+    $work = @($work | Select-Object -Unique)
+    $personal = @($personal | Select-Object -Unique)
+    $known = @($work) + @($personal)
+    $extra = @(Get-List $script:Raw 'activeClients' | ForEach-Object { [string]$_ } | Where-Object { $_.Trim() -and ($known -notcontains $_) } | Select-Object -Unique)
     Set-RawProp 'groups' @(
         [pscustomobject]@{ id = 'work'; members = @($work) },
         [pscustomobject]@{ id = 'personal'; members = @($personal) }
     )
-    Set-RawProp 'activeClients' @(@($work) + @($personal) | Where-Object { $_ } | Select-Object -Unique)
+    Set-RawProp 'activeClients' @(@($work) + @($personal) + @($extra) | Where-Object { $_ } | Select-Object -Unique)
 }
 
 # Запись программы: каталожной — в clientOverrides, своей — в customClients.
@@ -1043,10 +1107,13 @@ if (-not $script:Read.Ok) {
 }
 $script:Raw = $script:Read.Data
 if ($null -eq $script:Raw) { $script:Raw = [pscustomobject]@{} }
-$script:OriginalJson = ($script:Raw | ConvertTo-Json -Depth 12)
 $script:CleanedIds = Remove-EmptyIds
 Set-RawProp 'schemaVersion' 2
-Write-EditorLog ("конфиг прочитан: Ok={0}; пустые id вычищены={1}" -f $script:Read.Ok, $script:CleanedIds)
+# Находка 18: v1-конфиг (без groups) или activeClients вне групп — состав не теряем:
+# до первого Sync дописываем такие id в группы (customClients.group → defaultGroup → personal).
+$script:Repaired = Repair-ActiveClientsGroups $script:Raw $script:Catalog
+$script:OriginalJson = ($script:Raw | ConvertTo-Json -Depth 12)
+Write-EditorLog ("конфиг прочитан: Ok={0}; пустые id вычищены={1}; в группы добавлено={2}" -f $script:Read.Ok, $script:CleanedIds, $script:Repaired)
 
 # ---------- главное окно ----------
 

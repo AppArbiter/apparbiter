@@ -1,6 +1,6 @@
 # AppArbiter — техническое описание для передачи в разработку
 
-**Версия:** 1.20.32
+**Версия:** 1.20.33
 **Платформа:** Windows 10/11
 **Стек:** PowerShell 5.1 + C# (inline через `Add-Type`)
 
@@ -138,7 +138,7 @@ C:\ProgramData\AppArbiter\
 
 Два файла, три слоя наложения: read-only каталог `clients.catalog.json` (в установочной папке) → `customClients` из пользовательского `C:\ProgramData\AppArbiter\config.json` → `clientOverrides` оттуда же. Монитор при старте объединяет их (`Resolve-AppConfig`): активные клиенты → группы → имена процессов/матчеры/службы. Трей (`Get-ActiveProcessNames`) строит список для окна статуса тем же порядком.
 
-`config.json` (схема v1):
+`config.json` (схема v2):
 ```json
 {
   "schemaVersion": 1,
@@ -157,6 +157,12 @@ C:\ProgramData\AppArbiter\
 ```
 - `activeClients` — только эти клиенты наблюдаются (WQL-подписка и службы). Неактивные не трогаются.
 - `groups` — ровно 2 (`work`/`personal`); членство переопределяет `defaultGroup` каталога.
+- Загрузка редактора (`Repair-ActiveClientsGroups`, находка 18): id из `activeClients` вне групп
+  получают группу (`customClients.group` → `defaultGroup` каталога → `personal`); неизвестный id
+  остаётся в `activeClients` (лог `editor.log`, ошибка валидатора). `Sync-ActiveClients` накапливает
+  членов всех групп (дубль `personal` не теряет людей) и сохраняет `activeClients` вне групп; до 1.20.33
+  он перезаписывал группы и обнулял состав у v1-конфига. Валидатор: дубль id группы — ошибка,
+  `activeClients` вне групп — предупреждение.
 - `customClients` — определения клиентов, которых нет в каталоге (1.10.0). Формат записи:
   `{ "id": "myvpn", "label": "Мой VPN", "group": "personal", "service": "MyVpnSvc", "match": [{ "name": "myvpnd" }] }`.
   `id` — `^[a-z0-9][a-z0-9-]{0,31}$`, не должен совпадать с каталожным; `group` — `work` или

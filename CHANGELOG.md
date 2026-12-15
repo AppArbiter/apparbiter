@@ -3,6 +3,35 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.33] — 2026-12-15
+
+### Исправлено (находка 18, высоко)
+- **Редактор больше не обнуляет состав при v1-конфиге или id вне групп.**
+  `Sync-ActiveClients` вызывался на каждом `Refresh-Ui` (включая открытие окна) и
+  пересчитывал `activeClients` только из `groups`: если групп не было (схема v1) или в
+  `activeClients` были id вне групп, они исчезали из памяти, а любое сохранение (даже
+  смена паузы) писало пустой/усечённый `activeClients`; две группы с одним `id`
+  перезаписывали друг друга.
+- `Repair-ActiveClientsGroups`: при загрузке (до первого Sync и снимка `OriginalJson`) id из
+  `activeClients` вне групп получают группу — `customClients.group` → `defaultGroup` каталога
+  → `personal`; неизвестный id остаётся в `activeClients` (строка в `editor.log`, ошибка
+  валидатора).
+- `Sync-ActiveClients` накапливает членов всех групп `work`/`personal` (`+=`, затем
+  уникальные) и сохраняет `activeClients` вне групп.
+- Валидатор: повтор `id` группы — ошибка; `activeClients` вне групп — предупреждение.
+- Документация: примеры `config.json` переведены со схемы v1 на v2
+  (`USER_INSTRUCTIONS.md`, `docs/ARCHITECTURE.md`) + абзацы про миграцию.
+
+### OpenSpec
+- `client-configuration`: ADDED «Editor keeps active clients on load and sync» (5 сценариев);
+  дельта `editor-keeps-active-clients` заархивирована.
+
+### Проверки
+- `tools/config-editor-test.ps1` 177 → 195: v1-конфиг → миграция и Sync; custom в `work`;
+  две `personal`-группы накапливаются; неизвестный id остаётся, валидатор — ошибка;
+  id вне групп Sync сохраняет; валидатор — дубль группы и предупреждение; статика вызова
+  миграции до `OriginalJson`. `docs-test` 180 → 183.
+
 ## [1.20.32] — 2026-12-15
 
 ### Исправлено (находка 34)
