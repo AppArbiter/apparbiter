@@ -269,6 +269,7 @@ Check 'находка 20: ARCHITECTURE — Get-RawConfig null и Save-RawConfig 
 Check 'находка 20: USER_INSTRUCTIONS — битый config не затирается' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('трей не сохраняет настройки поверх него'))
 Check 'находка 53: ARCHITECTURE — Get-StatusProcesses и learned/уточнения' ((Read-Text 'docs/ARCHITECTURE.md').Contains('`Get-StatusProcesses`: `Get-TrackedMatchers` + `Get-TrackedLearned` + `Select-TrackedProcesses`'))
 Check 'находка 53: USER_INSTRUCTIONS — статус по атрибуции монитора' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('Отбор тот же, что при атрибуции монитора'))
+Check 'находка 54: ARCHITECTURE — Get-NewLogEvents, firstPass, хвост 64 КБ' ((Read-Text 'docs/ARCHITECTURE.md').Contains('`Get-NewLogEvents($Lines, $Seen, $FirstPass)`') -and (Read-Text 'docs/ARCHITECTURE.md').Contains('последние 64 КБ, Seek с конца'))
 Check 'харнесс индекса программ' (Test-Path (Join-Path $repo 'tools/exe-index-test.ps1'))
 Check 'CI: харнесс индекса программ' ((Read-Text '.github/workflows/docs.yml').Contains('exe-index-test.ps1'))
 Check 'харнесс хода установки' (Test-Path (Join-Path $repo 'tools/install-flow-test.ps1'))

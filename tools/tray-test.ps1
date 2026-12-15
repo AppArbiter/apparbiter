@@ -189,5 +189,37 @@ Ok 'меню «Статус приложений» использует Get-Stat
 Ok 'старый захардкоженный fallback-список трея удалён' (-not $src.Contains("'IVA Connect', 'ngateclient'"))
 Ok 'Get-ActiveProcessNames больше нет (заменён на Get-StatusProcesses)' (-not $src.Contains('function Get-ActiveProcessNames'))
 
+Write-Host '--- находка 54: балуны о старых конфликтах при входе ---'
+$f54 = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-NewLogEvents' }, $true) | Select-Object -First 1
+Ok 'Get-NewLogEvents найдена' ($null -ne $f54)
+if ($f54) { . ([ScriptBlock]::Create($f54.Extent.Text)) }
+$seen54 = New-Object 'System.Collections.Generic.HashSet[string]'
+$cLine = '2026-12-13 10:20:30.123  [arb]  conflict: victim=''Happ'' (pid=4242) [personal]'
+$sLine = '2026-12-13 10:21:00.000  [arb]  service-policy: ngatetunservice остановлена (клиент ngateclient не запущен)'
+$ev1 = @(Get-NewLogEvents @($cLine, $sLine) $seen54 $true)
+Ok 'первый проход: событий 0, строки запомнены' ($ev1.Count -eq 0 -and $seen54.Count -eq 2)
+$ev2 = @(Get-NewLogEvents @($cLine, $sLine) $seen54 $false)
+Ok 'повторный проход по тем же строкам: 0 событий' ($ev2.Count -eq 0)
+$c2 = '2026-12-15 09:00:01.500  [arb]  conflict: victim=''xray'' (pid=777) [ambiguous, kill-first]'
+$ev3 = @(Get-NewLogEvents @($cLine, $sLine, $c2) $seen54 $false)
+Ok 'новая строка конфликта: 1 событие' ($ev3.Count -eq 1 -and $ev3[0].Kind -eq 'conflict')
+Ok 'событие конфликта: жертва, PID, время' ($ev3[0].Victim -eq 'xray' -and $ev3[0].Pid -eq 777 -and $ev3[0].Time -eq '2026-12-15 09:00:01')
+$s2 = '2026-12-15 09:00:02.000  [arb]  service-policy: HappService остановлена (клиент Happ не запущен)'
+$ev4 = @(Get-NewLogEvents @($cLine, $sLine, $c2, $s2) $seen54 $false)
+Ok 'новая строка служб: 1 событие с текстом' ($ev4.Count -eq 1 -and $ev4[0].Kind -eq 'service' -and $ev4[0].Text -like '*HappService остановлена*')
+$c3 = 'conflict: victim=''foo'' (pid=5) [newcomer]'
+$ev5 = @(Get-NewLogEvents @($c3) $seen54 $false)
+Ok 'строка без даты: Time пустой, событие есть' ($ev5.Count -eq 1 -and $ev5[0].Time -eq '' -and $ev5[0].Victim -eq 'foo')
+$ev6 = @(Get-NewLogEvents @('2026-12-15 09:00:03.000  [arb]  start: xray (pid=1)', '') $seen54 $false)
+Ok 'прочие строки и пустые — не события' ($ev6.Count -eq 0)
+
+$upd54 = [regex]::Match($src, '(?s)function Update-State \{.*?\n\}').Value
+Ok 'Update-State: события через Get-NewLogEvents с firstLogPass' ($upd54.Contains('$logEvents = @(Get-NewLogEvents $logLines $script:seenLogEvents $script:firstLogPass)') -and $upd54.Contains('$script:firstLogPass = $false'))
+Ok 'Update-State: балун конфликта — жертва/PID/время, не сырая строка' ($upd54.Contains('$txt = "$($ev.Victim) (PID $($ev.Pid))"') -and -not $upd54.Contains('$notify.BalloonTipText  = $line'))
+Ok 'старого seenConflicts/seenServicePolicy больше нет' (-not $src.Contains('seenConflicts') -and -not $src.Contains('seenServicePolicy'))
+Ok 'прунинг: Clear + перезаполнение текущим хвостом' ($upd54.Contains('$script:seenLogEvents.Clear()') -and $upd54.Contains('foreach ($l in $logLines) { [void]$script:seenLogEvents.Add($l) }'))
+Ok 'Get-LogTail: читает последние 64 КБ (Seek с конца)' ($src.Contains('$take = [Math]::Min([int64]$len, [int64]65536)') -and $src.Contains('[System.IO.SeekOrigin]::Begin'))
+Ok 'Get-MonitorTaskState: кэш 15 с' ($src.Contains('$script:taskStateCacheUntil = (Get-Date).AddSeconds(15)') -and $src.Contains('if ((Get-Date) -lt $script:taskStateCacheUntil) { return $script:taskStateCache }'))
+
 Write-Host "итог: $script:pass ok, $script:fail FAIL"
 if ($script:fail -gt 0) { exit 1 }

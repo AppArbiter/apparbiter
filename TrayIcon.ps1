@@ -12,7 +12,7 @@ Add-Type -AssemblyName System.Drawing
     Write-TrayLog ("исключение UI: {0}" -f $e.Exception.Message)
 })
 
-$AppVersion      = '1.20.52'
+$AppVersion      = '1.20.53'
 $AppName         = 'AppArbiter'
 $AppTitle        = "$AppName $AppVersion"
 # Контакты и ссылки: показываются в «О программе» и совпадают с документацией.
@@ -573,21 +573,37 @@ function Test-MonitorRunning {
     } catch { return $false }
 }
 
+# Находка 54: состояние задачи кэшируется на 15 с — иначе Get-ScheduledTask (CIM)
+# дёргается каждые 2 секунды на каждом тике таймера.
+$script:taskStateCache = 'NotInstalled'
+$script:taskStateCacheUntil = [DateTime]::MinValue
 function Get-MonitorTaskState {
-    try { return (Get-ScheduledTask -TaskName $MonitorTaskName -ErrorAction Stop).State }
-    catch { return 'NotInstalled' }
+    if ((Get-Date) -lt $script:taskStateCacheUntil) { return $script:taskStateCache }
+    try { $script:taskStateCache = (Get-ScheduledTask -TaskName $MonitorTaskName -ErrorAction Stop).State }
+    catch { $script:taskStateCache = 'NotInstalled' }
+    $script:taskStateCacheUntil = (Get-Date).AddSeconds(15)
+    return $script:taskStateCache
 }
 
 function Get-LogTail([int]$maxLines = 100) {
     if (-not (Test-Path $LogFile)) { return @() }
     try {
+        # Находка 54: читаем только последние 64 КБ (а не весь файл до 1 МБ каждые 2 с)
         $fs = [System.IO.File]::Open($LogFile, 'Open', 'Read', 'ReadWrite')
+        $partial = $false
         try {
+            $len = $fs.Length
+            $take = [Math]::Min([int64]$len, [int64]65536)
+            $partial = ($take -lt $len)
+            [void]$fs.Seek($len - $take, [System.IO.SeekOrigin]::Begin)
             $sr = New-Object System.IO.StreamReader($fs, [System.Text.Encoding]::UTF8)
             $content = $sr.ReadToEnd()
             $sr.Close()
         } finally { $fs.Close() }
-        return @(($content -split "`r?`n") | Where-Object { $_ } | Select-Object -Last $maxLines)
+        $arr = @(($content -split "`r?`n") | Where-Object { $_ })
+        # первая строка усечённого куска может быть не с начала — отбрасываем
+        if ($partial -and $arr.Count -gt 0) { $arr = @($arr | Select-Object -Skip 1) }
+        return @($arr | Select-Object -Last $maxLines)
     } catch { return @() }
 }
 
@@ -806,9 +822,39 @@ $notify.add_DoubleClick({
     if (Test-Path $LogFile) { Start-Process notepad.exe $LogFile }
 })
 
-$script:seenConflicts = New-Object 'System.Collections.Generic.HashSet[string]'
-$script:seenServicePolicy = New-Object 'System.Collections.Generic.HashSet[string]'
+# Находка 54: один набор «уже виденных» строк лога и флаг первого прохода. Раньше два
+# множества были пусты при старте, и первый Update-State (до Application.Run) показывал
+# балуны о конфликтах прошлых дней; Clear() при >500 объявлял старые строки заново.
+$script:seenLogEvents = New-Object 'System.Collections.Generic.HashSet[string]'
+$script:firstLogPass = $true
 $script:pendingSuppressUntil = $null
+
+# Находка 54: события из хвоста monitor.log. Чистая функция (харнесс tray-test):
+# строки, которых нет в $Seen, добавляются в набор; на первом проходе события не
+# возвращаются (только заполняем набор — старые строки балунов не дают).
+# Возвращает @{ Kind='conflict'|'service'; Victim; Pid; Time; Text; Line }.
+function Get-NewLogEvents($Lines, $Seen, [bool]$FirstPass) {
+    $out = @()
+    foreach ($line in @($Lines)) {
+        if (-not $line) { continue }
+        if ($Seen.Contains($line)) { continue }
+        [void]$Seen.Add($line)
+        if ($FirstPass) { continue }
+        $mc = [regex]::Match($line, 'conflict:\s+victim=''([^'']+)''\s+\(pid=(\d+)\)')
+        if ($mc.Success) {
+            $tm = ''
+            $mt = [regex]::Match($line, '^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})')
+            if ($mt.Success) { $tm = $mt.Groups[1].Value }
+            $out += [pscustomobject]@{ Kind = 'conflict'; Victim = $mc.Groups[1].Value; Pid = [int]$mc.Groups[2].Value; Time = $tm; Text = ''; Line = $line }
+            continue
+        }
+        $ms = [regex]::Match($line, 'service-policy:\s+(.+)$')
+        if ($ms.Success) {
+            $out += [pscustomobject]@{ Kind = 'service'; Victim = ''; Pid = 0; Time = ''; Text = $ms.Groups[1].Value; Line = $line }
+        }
+    }
+    return $out
+}
 
 function Update-State {
     $taskState = Get-MonitorTaskState
@@ -832,32 +878,35 @@ function Update-State {
     $itemStop.Enabled    = $running
     $itemRestart.Enabled = $taskState -ne 'NotInstalled'
 
-    foreach ($line in (Get-LogTail 100)) {
-        if ($line -match 'conflict:\s+victim=''([^'']+)''\s+\(pid=(\d+)\)') {
-            if (-not $script:seenConflicts.Contains($line)) {
-                $script:seenConflicts.Add($line) | Out-Null
-                if ($script:seenConflicts.Count -gt 500) { $script:seenConflicts.Clear() }
-                $notify.BalloonTipIcon  = [System.Windows.Forms.ToolTipIcon]::Warning
-                $notify.BalloonTipTitle = "${AppTitle}: конфликт"
-                $notify.BalloonTipText  = $line
-                $notify.ShowBalloonTip(5000)
-            }
+    $logLines = @(Get-LogTail 100)
+    $logEvents = @(Get-NewLogEvents $logLines $script:seenLogEvents $script:firstLogPass)
+    $script:firstLogPass = $false
+    foreach ($ev in $logEvents) {
+        if ($ev.Kind -eq 'conflict') {
+            # Находка 54: в балуне — жертва, PID и время, а не сырая строка лога с датой
+            $notify.BalloonTipIcon  = [System.Windows.Forms.ToolTipIcon]::Warning
+            $notify.BalloonTipTitle = "${AppTitle}: конфликт"
+            $txt = "$($ev.Victim) (PID $($ev.Pid))"
+            if ($ev.Time) { $txt = "$txt — $($ev.Time)" }
+            $notify.BalloonTipText = $txt
+            $notify.ShowBalloonTip(5000)
+            continue
         }
-        if ($line -match 'service-policy:\s+(.+)$') {
-            if (-not $script:seenServicePolicy.Contains($line)) {
-                $script:seenServicePolicy.Add($line) | Out-Null
-                if ($script:seenServicePolicy.Count -gt 500) { $script:seenServicePolicy.Clear() }
-                $msg = $Matches[1]
-                $notify.BalloonTipIcon  = [System.Windows.Forms.ToolTipIcon]::Info
-                $notify.BalloonTipTitle = "${AppTitle}: службы"
-                if ($msg -match 'не удалось удержать') {
-                    $notify.BalloonTipIcon  = [System.Windows.Forms.ToolTipIcon]::Warning
-                    $notify.BalloonTipTitle = "${AppTitle}: службу не удержать"
-                }
-                $notify.BalloonTipText  = $msg
-                $notify.ShowBalloonTip(5000)
-            }
+        $msg = $ev.Text
+        $notify.BalloonTipIcon  = [System.Windows.Forms.ToolTipIcon]::Info
+        $notify.BalloonTipTitle = "${AppTitle}: службы"
+        if ($msg -match 'не удалось удержать') {
+            $notify.BalloonTipIcon  = [System.Windows.Forms.ToolTipIcon]::Warning
+            $notify.BalloonTipTitle = "${AppTitle}: службу не удержать"
         }
+        $notify.BalloonTipText = $msg
+        $notify.ShowBalloonTip(5000)
+    }
+    # Находка 54: вместо Clear() (объявлял старые строки заново) — сжимаем набор до
+    # текущего хвоста лога: эти строки уже просмотрены и повторно не всплывут.
+    if ($script:seenLogEvents.Count -gt 500) {
+        $script:seenLogEvents.Clear()
+        foreach ($l in $logLines) { [void]$script:seenLogEvents.Add($l) }
     }
 
     Resolve-PendingDecision

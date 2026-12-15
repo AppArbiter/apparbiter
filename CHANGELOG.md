@@ -3,6 +3,33 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.53] — 2026-12-15
+
+### Исправлено (находка 54)
+- **Трей при входе больше не показывает балуны о конфликтах прошлых дней.** При старте
+  множества `seen*` пусты, а первый `Update-State` (до `Application.Run`) сканирует хвост
+  `monitor.log` — любая старая строка `conflict:`/`service-policy:` давала балун; после
+  `Count > 500 → Clear()` те же строки объявлялись заново; балун показывал сырую строку лога.
+- `TrayIcon.ps1`: чистая `Get-NewLogEvents($Lines, $Seen, $FirstPass)`; один `HashSet`
+  `seenLogEvents` + `$script:firstLogPass` (первый проход только запоминает строки).
+  Прунинг при >500 — `Clear()` + перезаполнение текущим хвостом. Балун конфликта —
+  «жертва (PID N) — время» (`xray (PID 777) — 2026-12-15 09:00:01`).
+- Заодно: `Get-LogTail` читает последние 64 КБ (Seek с конца, первая усечённая строка
+  отбрасывается) вместо всего файла каждые 2 с; `Get-MonitorTaskState` кэширует состояние
+  задачи на 15 с.
+- `docs/ARCHITECTURE.md` §4.4.
+
+### OpenSpec
+- `tray-ui`: ADDED «Tray announces only fresh log events» (5 сценариев); дельта
+  `tray-no-old-balloons` заархивирована.
+
+### Проверки
+- `tools/tray-test.ps1` 66 → 80: `Get-NewLogEvents` (первый проход → 0 и набор заполнен;
+  повтор → 0; новая строка конфликта → жертва/PID/время; служба → текст; без даты → Time
+  пуст; прочие строки не события); статика Update-State (firstLogPass, формат балуна,
+  прунинг, нет старых seen*), `Get-LogTail` (64 КБ + Seek), кэш `Get-MonitorTaskState`.
+  `docs-test` 222 → 223.
+
 ## [1.20.52] — 2026-12-15
 
 ### Исправлено (находка 53)
