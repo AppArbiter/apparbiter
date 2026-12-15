@@ -36,7 +36,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.42'
+$AppVersion   = '1.20.43'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -403,7 +403,9 @@ function Resolve-InteractiveSelection($cat, [bool]$useGui, [string]$components) 
               svcStep = ($step + 1); total = $total }
 }
 
-# Сборка config.json (сохраняет learnedRules/clientOverrides/grace)
+# Сборка config.json (сохраняет learnedRules/clientOverrides/grace и активные свои программы,
+# находка 08: выбор установщика строится по каталогу, поэтому customClients переносим из
+# существующего конфига вместе с группами)
 function Build-Config($selection, $existing) {
     $grace = 10
     $svcCheck = 60
@@ -444,8 +446,43 @@ function Build-Config($selection, $existing) {
         return @($v | ForEach-Object { [string]$_ } | Where-Object { $_.Trim() } | Select-Object -Unique)
     }
     $activeIds = & $clean $selection.active
-    $workIds = & $clean $selection.work
-    $personalIds = & $clean $selection.personal
+    $workIds = @(& $clean $selection.work)
+    $personalIds = @(& $clean $selection.personal)
+    # Находка 08: свои программы (customClients) в выборе установщика отсутствуют — те,
+    # что были активны (activeClients или members групп), сохраняем в их группе
+    # (старая группа → customClients[].group → personal).
+    $customById = @{}
+    foreach ($cc in $custom) {
+        if ($cc -and $cc.PSObject.Properties.Name -contains 'id' -and $cc.id) { $customById[[string]$cc.id] = $cc }
+    }
+    $keepCustom = @{}
+    $keepGroup = @{}
+    if ($null -ne $existing) {
+        if ($existing.PSObject.Properties.Name -contains 'activeClients' -and $existing.activeClients) {
+            foreach ($cid in @($existing.activeClients)) {
+                if ($cid -and $customById.ContainsKey([string]$cid)) { $keepCustom[[string]$cid] = $true }
+            }
+        }
+        if ($existing.PSObject.Properties.Name -contains 'groups' -and $existing.groups) {
+            foreach ($g in @($existing.groups)) {
+                if (-not $g -or -not $g.members) { continue }
+                $gid = [string]$g.id
+                foreach ($m in @($g.members)) {
+                    if ($m -and $customById.ContainsKey([string]$m)) {
+                        $keepCustom[[string]$m] = $true
+                        if ($gid -eq 'work' -or $gid -eq 'personal') { $keepGroup[[string]$m] = $gid }
+                    }
+                }
+            }
+        }
+    }
+    foreach ($cid in @($keepCustom.Keys | Sort-Object)) {
+        $grp = 'personal'
+        if ($keepGroup.ContainsKey($cid)) { $grp = $keepGroup[$cid] }
+        elseif (($customById[$cid].PSObject.Properties.Name -contains 'group') -and [string]$customById[$cid].group -eq 'work') { $grp = 'work' }
+        if ($grp -eq 'work') { if ($workIds -notcontains $cid) { $workIds += $cid } }
+        else { if ($personalIds -notcontains $cid) { $personalIds += $cid } }
+    }
     $groups = @(
         @{ id = 'work'; label = 'Рабочие'; members = @($workIds) },
         @{ id = 'personal'; label = 'Личные'; members = @($personalIds) }
@@ -466,7 +503,7 @@ function Save-Config($cfg) {
     if (-not (Test-Path $DataDir)) { New-Item -Path $DataDir -ItemType Directory -Force | Out-Null }
     $p = Join-Path $DataDir 'config.json'
     $cfg | ConvertTo-Json -Depth 12 | Set-Content -Path $p -Encoding UTF8
-    Show-Ok "config.json записан: $p (активных клиентов: $(@($cfg.activeClients).Count))"
+    Show-Ok "config.json записан: $p (активных клиентов: $(@($cfg.activeClients).Count), своих программ: $(@($cfg.customClients).Count))"
 }
 
 # ---------- процессы / задача / ярлык ----------

@@ -241,6 +241,8 @@ Check 'находка 28: USER_INSTRUCTIONS — auto держит «Автома
 Check 'находка 28: ARCHITECTURE — auto применяется монитором' ((Read-Text 'docs/ARCHITECTURE.md').Contains('находка 28: раньше значение принималось редактором, но монитор его не применял'))
 Check 'находка 07: ARCHITECTURE — customClients с services[] и Get-ServiceList' ((Read-Text 'docs/ARCHITECTURE.md').Contains('Монитор (`Get-ServiceList`) читает те же `services[]`, что пишет редактор'))
 Check 'находка 07: USER_INSTRUCTIONS — пример customClients с services' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('"services": ["MyVpnSvc"]'))
+Check 'находка 08: ARCHITECTURE — Build-Config сохраняет свои программы' ((Read-Text 'docs/ARCHITECTURE.md').Contains('даже если выбор установщика (он строится по каталогу) их не'))
+Check 'находка 08: USER_INSTRUCTIONS — свои программы сохраняются при Configure' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('Свои программы, добавленные в редакторе, при `Install` и `Configure` сохраняются'))
 Check 'харнесс индекса программ' (Test-Path (Join-Path $repo 'tools/exe-index-test.ps1'))
 Check 'CI: харнесс индекса программ' ((Read-Text '.github/workflows/docs.yml').Contains('exe-index-test.ps1'))
 Check 'харнесс хода установки' (Test-Path (Join-Path $repo 'tools/install-flow-test.ps1'))

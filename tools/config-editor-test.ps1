@@ -495,6 +495,41 @@ Check 'Build-Config: activeClients без дублей' (@($cfg.activeClients).C
 Check 'Build-Config: work без пустых' (@($cfg.groups[0].members | Where-Object { -not ([string]$_).Trim() }).Count -eq 0)
 Check 'Build-Config: personal пуст, но без null' (@($cfg.groups[1].members).Count -eq 0)
 
+Write-Host '--- находка 08: Build-Config сохраняет свои программы из existing ---'
+$ex08 = [pscustomobject]@{
+    customClients = @([pscustomobject]@{ id = 'myvpn'; label = 'MyVPN'; group = 'personal'; match = @([pscustomobject]@{ name = 'myvpn' }) })
+    activeClients = @('ngate', 'myvpn')
+    groups = @(
+        [pscustomobject]@{ id = 'work'; members = @('ngate') },
+        [pscustomobject]@{ id = 'personal'; members = @('myvpn') }
+    )
+}
+$cfg08 = Build-Config @{ active = @('ngate', 'happ'); work = @('ngate'); personal = @('happ') } $ex08
+Check 'находка 08: своя программа остаётся в activeClients' (@($cfg08.activeClients) -contains 'myvpn')
+Check 'находка 08: своя программа остаётся в personal' ((@($cfg08.groups[1].members) -contains 'myvpn') -and (@($cfg08.groups[0].members) -notcontains 'myvpn'))
+Check 'находка 08: выбор установщика применён' ((@($cfg08.activeClients) -contains 'happ') -and (@($cfg08.activeClients) -contains 'ngate'))
+$ex08w = [pscustomobject]@{
+    customClients = @([pscustomobject]@{ id = 'mycorp'; label = 'MyCorp'; group = 'work'; match = @([pscustomobject]@{ name = 'mycorp' }) })
+    activeClients = @('mycorp')
+    groups = @(
+        [pscustomobject]@{ id = 'work'; label = 'Рабочие'; members = @('mycorp') },
+        [pscustomobject]@{ id = 'personal'; label = 'Личные'; members = @() }
+    )
+}
+$cfg08w = Build-Config @{ active = @('ngate'); work = @('ngate'); personal = @() } $ex08w
+Check 'находка 08: своя программа из work остаётся в work' (@($cfg08w.groups[0].members) -contains 'mycorp' -and (@($cfg08w.groups[1].members) -notcontains 'mycorp'))
+Check 'находка 08: mycorp в activeClients' (@($cfg08w.activeClients) -contains 'mycorp')
+$ex08n = [pscustomobject]@{
+    customClients = @([pscustomobject]@{ id = 'myvpn'; label = 'MyVPN'; group = 'personal'; match = @([pscustomobject]@{ name = 'myvpn' }) })
+    activeClients = @('ngate')
+    groups = @([pscustomobject]@{ id = 'work'; members = @('ngate') }, [pscustomobject]@{ id = 'personal'; members = @() })
+}
+$cfg08n = Build-Config @{ active = @('ngate'); work = @('ngate'); personal = @() } $ex08n
+Check 'находка 08: неактивная своя программа не добавляется' (@($cfg08n.activeClients) -notcontains 'myvpn')
+$cfg08e = Build-Config @{ active = @('ngate', 'happ'); work = @('ngate'); personal = @('happ') } $null
+Check 'находка 08: без existing результат как раньше' ((@($cfg08e.activeClients) -join ',') -eq 'ngate,happ')
+Check 'находка 08: Save-Config сообщает число своих программ' ($setupSrc3.Contains('своих программ: $(@($cfg.customClients).Count)'))
+
 # Get-Prop/Get-List/Set-RawProp/Remove-EmptyIds загружены выше через $want
 $script:Raw = [pscustomobject]@{
     activeClients = @(@(), 'happ', '')

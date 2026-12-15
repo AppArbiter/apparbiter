@@ -3,6 +3,29 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.43] — 2026-12-15
+
+### Исправлено (находка 08)
+- **Установщик больше не выбрасывает свои программы из `activeClients` и групп.**
+  `Build-Config` собирал состав только из выбора установщика (он каталоговый), а
+  `customClients` переносил лишь как определения — после `-Action Configure` или повторного
+  `Install` свои программы молча переставали наблюдаться.
+- `Build-Config` (`AppArbiterSetup.ps1`): активные свои программы (id из `customClients`, бывшие
+  в `activeClients` или в `members` групп) сохраняются в своей группе (старая группа →
+  `customClients[].group` → `personal`) и попадают в `activeClients`; неактивные не
+  добавляются; каталожные id — строго по выбору. `$workIds`/`$personalIds` обёрнуты в `@(...)`.
+- `Save-Config`: в сообщении — «своих программ: N».
+- `docs/ARCHITECTURE.md` §3.4, `USER_INSTRUCTIONS.md` (Configure).
+
+### OpenSpec
+- `install-and-startup`: ADDED «Installer keeps custom client programs in active set»
+  (5 сценариев); дельта `installer-keeps-custom-active` заархивирована.
+
+### Проверки
+- `tools/config-editor-test.ps1` 262 → 270: свой в personal и в work остаётся в своей группе и
+  `activeClients`; выбор установщика применён; неактивный свой не добавляется; без existing —
+  как раньше; текст `Save-Config`. `docs-test` 200 → 202.
+
 ## [1.20.42] — 2026-12-15
 
 ### Исправлено (находка 07)
