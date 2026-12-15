@@ -71,7 +71,7 @@ Ok 'http: порт записан' ($chk2.host.port -eq 8443)
 
 Write-Host '--- исходник установщика ---'
 Ok 'guard определяется через Get-GuardSelection' ($src -match 'function Install-Launchers\(\$sel\)[\s\S]{0,900}Get-GuardSelection \$sel')
-Ok 'нет проверки guard через PSObject' (-not $src.Contains('.PSObject.Properties.Name -contains ''guard'''))
+Ok 'нет проверки guard через PSObject в Get-GuardSelection' (-not (Get-FunctionText 'Get-GuardSelection').Contains('.PSObject.Properties.Name -contains ''guard'''))
 Ok 'ярлык сторожа: рабочий стол' ($src -match 'guard = \$true\r?\n\s+locations = @\(''desktop''\)')
 Ok 'дубликат клиента снимается' ($src.Contains('$entries = @($entries | Where-Object { $_.id -ne $ga.id })'))
 Ok 'создание по местам записи' ($src.Contains('$locsForEntry = @($locations)'))
@@ -81,7 +81,7 @@ Ok 'слияние сохраняет признак личного VPN' ($src.C
 
 Write-Host '--- Install-Launchers целиком: запись сторожа ---'
 # Заглушки файловой системы и COM: проверяем только то, что попадает в launchers.json.
-foreach ($n in @('Get-PersonalLauncherApp', 'Install-Launchers')) { . ([scriptblock]::Create((Get-FunctionText $n))) }
+foreach ($n in @('Get-PersonalLauncherApp', 'New-DefaultLauncherCheck', 'Get-MergedLauncherCheck', 'Install-Launchers')) { . ([scriptblock]::Create((Get-FunctionText $n))) }
 function Show-Info([string]$t) { }
 function Show-Ok([string]$t) { }
 function Show-Warn([string]$t) { }
@@ -186,6 +186,83 @@ Ok 'expect не принудительно down при сохранении' (-n
 Ok 'guard сбрасывается, если проверка изменена' ($ctorSrc.Contains('guard     = [bool]($Entry -and $Entry.guard -and $cbHost.Checked -and ($expect -eq ''down''))'))
 Ok 'подсказка в карточке про смысл личного VPN' ($ctorSrc.Contains('Личный VPN: хост должен быть'))
 Ok 'заголовок карточки личного VPN сохранён' ($ctorSrc.Contains('(личный VPN)'))
+
+Write-Host '--- находка 35: смена типа ярлыка при переустановке ---'
+. ([scriptblock]::Create((Get-FunctionText 'New-DefaultLauncherCheck')))
+. ([scriptblock]::Create((Get-FunctionText 'Get-MergedLauncherCheck')))
+$gPrev = New-GuardCheck 'tcp' 'corp.local' 443 ''
+$gPrev.onFail = 'warn'
+$oPrev = New-DefaultLauncherCheck
+$oPrev.onFail = 'warn'
+$c1 = Get-MergedLauncherCheck ([pscustomobject]$gPrev) $true $false $null
+Ok 'guard -> обычный: страна включена' ($c1.country.enabled -eq $true -and $c1.country.code -eq 'RU')
+Ok 'guard -> обычный: проверка хоста выключена' ($c1.host.enabled -eq $false -and $c1.host.expect -eq 'up')
+Ok 'guard -> обычный: onFail унаследован' ($c1.onFail -eq 'warn')
+$c2 = Get-MergedLauncherCheck ([pscustomobject]$oPrev) $false $false $null
+Ok 'обычный -> обычный: прежний check сохранён (onFail=warn)' ($c2.onFail -eq 'warn' -and $c2.host.enabled -eq $false -and $c2.country.enabled -eq $true)
+$oPrev2 = New-DefaultLauncherCheck
+$oPrev2.onFail = 'warn'
+$oPrev2.country.code = 'DE'
+$newGuard = New-GuardCheck 'http' 'portal.local' 8443 'https://portal.local/h'
+$c3 = Get-MergedLauncherCheck ([pscustomobject]$oPrev2) $false $true $newGuard
+Ok 'обычный -> сторож: host-check из выбора' ($c3.host.enabled -eq $true -and $c3.host.expect -eq 'down' -and $c3.host.host -eq 'portal.local' -and $c3.host.method -eq 'http')
+Ok 'обычный -> сторож: onFail унаследован, страна — как у сторожа (выключена)' ($c3.onFail -eq 'warn' -and $c3.country.enabled -eq $false -and $c3.country.code -eq 'RU')
+$c4 = Get-MergedLauncherCheck $null $false $false $null
+Ok 'новый обычный без прежней: дефолт' ($c4.country.enabled -eq $true -and $c4.host.enabled -eq $false -and $c4.onFail -eq 'block')
+$c5 = Get-MergedLauncherCheck $null $false $true (New-GuardCheck 'ping' 'h' 443 '')
+Ok 'новый сторож без прежней: guard-check как есть' ($c5.host.enabled -eq $true -and $c5.host.expect -eq 'down' -and $c5.onFail -eq 'block')
+$legacyGuard = [pscustomobject](New-GuardCheck 'tcp' 'corp.local' 443 '')
+$c6 = Get-MergedLauncherCheck $legacyGuard $true $false $null
+Ok 'легаси-сторож (без guard, host down) -> обычный: host выключен' ($c6.host.enabled -eq $false -and $c6.country.enabled -eq $true)
+
+# Интеграция через Install-Launchers: guard -> обычный (реальные файлы в temp)
+$script:DataDir = Join-Path ([System.IO.Path]::GetTempPath()) ('arb-merge-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force $script:DataDir | Out-Null
+function Find-LauncherExe($a) { return ('C:\' + $a.id + '.exe') }
+function Get-LauncherApp($id) { return @{ id = $id; label = $id; proc = $id; dir = 'C:\' } }
+function New-LauncherShortcut($e, $loc, $sp) { return $true }
+function Get-LauncherShortcutDir($loc) { return $null }
+function Install-ShortcutBuilder($l) { }
+$gp = New-GuardCheck 'tcp' 'corp.local' 443 ''
+$gp['onFail'] = 'warn'
+$op = New-DefaultLauncherCheck
+$op['onFail'] = 'warn'
+@{ version = 3; apps = @(
+    [ordered]@{ id = 'happ'; label = 'Happ'; exePath = 'C:\Happ.exe'; args = ''; guard = $true; locations = @('desktop'); check = $gp },
+    [ordered]@{ id = 'ngate'; label = 'NGate'; exePath = 'C:\ngate.exe'; args = ''; locations = @('desktop'); check = $op }
+) } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $script:DataDir 'launchers.json') -Encoding UTF8
+Install-Launchers @{ apps = @('happ'); locations = @('desktop'); ctor = $false }
+$jj = Get-Content -LiteralPath (Join-Path $script:DataDir 'launchers.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$hh = $jj.apps | Where-Object { $_.id -eq 'happ' }
+Ok 'integration: happ стал обычным — без guard-флага' ($null -ne $hh -and -not ($hh.PSObject.Properties.Name -contains 'guard' -and $hh.guard))
+Ok 'integration: happ — проверка страны включена, хоста выключена' ($hh.check.country.enabled -eq $true -and $hh.check.host.enabled -eq $false)
+Ok 'integration: happ — onFail=warn унаследован' ($hh.check.onFail -eq 'warn')
+Ok 'integration: запись ngate конструктора не потеряна' (@($jj.apps | Where-Object { $_.id -eq 'ngate' }).Count -eq 1)
+
+# сторож -> сторож: правки страны и timeoutSec сохраняются
+$gp2 = New-GuardCheck 'tcp' 'corp.local' 443 ''
+$gp2.onFail = 'warn'
+$gp2.country.enabled = $true
+$gp2.country.code = 'DE'
+$gp2.host.timeoutSec = 7
+$c7 = Get-MergedLauncherCheck ([pscustomobject]$gp2) $true $true (New-GuardCheck 'tcp' 'corp.local' 443 '')
+Ok 'сторож -> сторож: страна DE и timeoutSec=7 сохранены' ($c7.country.enabled -eq $true -and $c7.country.code -eq 'DE' -and $c7.host.timeoutSec -eq 7 -and $c7.onFail -eq 'warn')
+
+# Интеграция: обычный -> сторож (onFail и страна наследуются)
+$op2 = New-DefaultLauncherCheck
+$op2['onFail'] = 'warn'
+$op2['country']['code'] = 'DE'
+@{ version = 3; apps = @(
+    [ordered]@{ id = 'happ'; label = 'Happ'; exePath = 'C:\Happ.exe'; args = ''; locations = @('desktop'); check = $op2 }
+) } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $script:DataDir 'launchers.json') -Encoding UTF8
+Install-Launchers @{ apps = @(); locations = @('desktop'); ctor = $false
+                     guard = @{ enabled = $true; appId = 'happ'; method = 'tcp'; host = 'corp.local'; port = 443; url = '' } }
+$jj2 = Get-Content -LiteralPath (Join-Path $script:DataDir 'launchers.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$hh2 = $jj2.apps | Where-Object { $_.id -eq 'happ' }
+Ok 'integration: обычный -> сторож: host-check включён, expect down' ($hh2.check.host.enabled -eq $true -and $hh2.check.host.expect -eq 'down' -and $hh2.check.host.host -eq 'corp.local')
+Ok 'integration: обычный -> сторож: onFail=warn сохранён, страна выключена' ($hh2.check.onFail -eq 'warn' -and $hh2.check.country.enabled -eq $false)
+Ok 'integration: guard-флаг выставлен' ($hh2.guard -eq $true)
+Remove-Item -LiteralPath $script:DataDir -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Host "итог: $script:pass ok, $script:fail FAIL"
 if ($script:fail -gt 0) { exit 1 }

@@ -272,6 +272,8 @@ Check 'находка 53: USER_INSTRUCTIONS — статус по атрибуц
 Check 'находка 54: ARCHITECTURE — Get-NewLogEvents, firstPass, хвост 64 КБ' ((Read-Text 'docs/ARCHITECTURE.md').Contains('`Get-NewLogEvents($Lines, $Seen, $FirstPass)`') -and (Read-Text 'docs/ARCHITECTURE.md').Contains('последние 64 КБ, Seek с конца'))
 Check 'находка 55: ARCHITECTURE — ignore без пути не действует' ((Read-Text 'docs/ARCHITECTURE.md').Contains('Находка 55: `ignore` без `pathContains`'))
 Check 'находка 55: USER_INSTRUCTIONS — предупреждение о неизвестном пути' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('Если путь процесса неизвестен'))
+Check 'находка 35: ARCHITECTURE — Get-MergedLauncherCheck и тип проверки' ((Read-Text 'docs/ARCHITECTURE.md').Contains('`Get-MergedLauncherCheck`, находка 35'))
+Check 'находка 35: USER_INSTRUCTIONS — смена типа ярлыка при переустановке' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('При переустановке тип проверки ярлыка определяется тем, что выбрано сейчас (находка 35)'))
 Check 'харнесс индекса программ' (Test-Path (Join-Path $repo 'tools/exe-index-test.ps1'))
 Check 'CI: харнесс индекса программ' ((Read-Text '.github/workflows/docs.yml').Contains('exe-index-test.ps1'))
 Check 'харнесс хода установки' (Test-Path (Join-Path $repo 'tools/install-flow-test.ps1'))

@@ -36,7 +36,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.54'
+$AppVersion   = '1.20.55'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -1899,6 +1899,50 @@ function Get-GuardSelection($sel) {
     return @{ appId = $appId; method = $method; host = $hostName; port = $port; url = $url }
 }
 
+# Обычная (не сторожевая) проверка ярлыка: страна RU allow, хост выключен, onFail block.
+function New-DefaultLauncherCheck {
+    return [ordered]@{
+        country = [ordered]@{ enabled = $true; mode = 'allow'; code = 'RU' }
+        host    = [ordered]@{ enabled = $false; method = 'tcp'; host = ''; port = 443; url = ''; expect = 'up'; timeoutSec = 3 }
+        onFail  = 'block'
+    }
+}
+
+# Находка 35: слияние check с прежней записью launchers.json при переустановке.
+# Тип проверки — выбор пользователя на шаге установки, а не «правка конструктора»:
+#   обычный ← сторож: инвертированную проверку хоста НЕ наследуем (собираем обычный
+#     check), из прежней берём только onFail;
+#   сторож: новый guard-check (New-GuardCheck), из прежней — только onFail; если прежняя
+#     тоже была сторожем — ещё правки страны и timeoutSec хоста;
+#   обычный ← обычный: сохраняем прежний check целиком (onFail/country/timeoutSec);
+#   без прежней: обычный — дефолтный, сторож — guard-check.
+function Get-MergedLauncherCheck($PrevCheck, [bool]$PrevIsGuard, [bool]$NewIsGuard, $NewGuardCheck) {
+    $prevOnFail = ''
+    if ($PrevCheck) { $prevOnFail = [string](Get-EntryValue $PrevCheck 'onFail') }
+    if ($NewIsGuard) {
+        $c = $NewGuardCheck
+        if (-not $c) { $c = New-GuardCheck 'tcp' '' 443 '' }
+        if ($PrevCheck) {
+            if ($prevOnFail) { $c.onFail = $prevOnFail }
+            # правки страны/таймаута сохраняем только если прежняя запись тоже была сторожем:
+            # у обычного ярлыка country включена, и перенос сделал бы из сторожа двойную проверку
+            if ($PrevIsGuard) {
+                $pc = Get-EntryValue $PrevCheck 'country'
+                if ($pc) { $c.country = $pc }
+                $ph = Get-EntryValue $PrevCheck 'host'
+                $ts = 0
+                if ($ph) { $ts = [int](Get-EntryValue $ph 'timeoutSec') }
+                if ($ts -gt 0) { $c.host.timeoutSec = $ts }
+            }
+        }
+        return $c
+    }
+    if ($PrevCheck -and -not $PrevIsGuard) { return $PrevCheck }
+    $d = New-DefaultLauncherCheck
+    if ($prevOnFail) { $d.onFail = $prevOnFail }
+    return $d
+}
+
 function Install-Launchers($sel) {
     $ids = @()
     $idsRaw = Get-EntryValue $sel 'apps'
@@ -1981,23 +2025,24 @@ function Install-Launchers($sel) {
         $merged = @()
         foreach ($e in $entries) {
             $prev = $existingApps | Where-Object { $_.id -eq $e.id } | Select-Object -First 1
-            $check = $null
             $argsText = ''
             $locs = @($locations)
+            $isGuard = ($e.ContainsKey('guard') -and $e.guard)
+            $prevCheck = $null
+            $prevIsGuard = $false
             if ($prev) {
-                if ($prev.PSObject.Properties.Name -contains 'check') { $check = $prev.check }
+                if ($prev.PSObject.Properties.Name -contains 'check') { $prevCheck = $prev.check }
                 if ($prev.PSObject.Properties.Name -contains 'args') { $argsText = [string]$prev.args }
                 if ($prev.PSObject.Properties.Name -contains 'locations' -and $prev.locations) { $locs = @($prev.locations) }
+                if ($prev.PSObject.Properties.Name -contains 'guard' -and $prev.guard) { $prevIsGuard = $true }
+                elseif ($prevCheck -and $prevCheck.PSObject.Properties.Match('host').Count -gt 0 -and $prevCheck.host -and $prevCheck.host.enabled -and ([string]$prevCheck.host.expect -eq 'down')) { $prevIsGuard = $true }
             }
             if ($e.ContainsKey('locations') -and $e.locations) { $locs = @($e.locations) }
-            if ($e.ContainsKey('guard') -and $e.guard) { $check = $e.check }
-            if (-not $check) {
-                $check = [ordered]@{
-                    country = [ordered]@{ enabled = $true; mode = 'allow'; code = 'RU' }
-                    host    = [ordered]@{ enabled = $false; method = 'tcp'; host = ''; port = 443; url = ''; expect = 'up'; timeoutSec = 3 }
-                    onFail  = 'block'
-                }
-            }
+            # Находка 35: тип проверки — выбор на этом шаге; наследуем только то, что
+            # безопасно (onFail и т.п.), а не инвертированный host-сторож от обычного ярлыка
+            $newGuardCheck = $null
+            if ($isGuard) { $newGuardCheck = $e.check }
+            $check = Get-MergedLauncherCheck $prevCheck $prevIsGuard $isGuard $newGuardCheck
             $rec = [ordered]@{
                 id = $e.id; label = $e.label; exePath = $e.exePath; args = $argsText
                 check = $check; locations = @($locs)

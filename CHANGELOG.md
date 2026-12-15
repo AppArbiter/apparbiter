@@ -3,6 +3,30 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.55] — 2026-12-15
+
+### Исправлено (находка 35)
+- **Переустановка больше не переносит тип проверки ярлыка вслепую.** `$prev.check`
+  копировался безусловно: если клиент был ярлыком-сторожем (`guard: true`, `host.enabled`,
+  `expect='down'`, страна выключена), а теперь выбран обычным ярлыком, тот получал
+  инвертированную проверку хоста вместо проверки страны.
+- `AppArbiterSetup.ps1`: `New-DefaultLauncherCheck` и чистая `Get-MergedLauncherCheck`;
+  `Install-Launchers` определяет прежний тип (`guard: true` или legacy `host.enabled` с
+  `expect=down`) и сливает по правилам: сторож → обычный — обычный check (страна RU,
+  хост выключен) + `onFail` из прежней; обычный/новая → сторож — guard-check
+  (`New-GuardCheck`) + прежний `onFail`; сторож → сторож — ещё `country` и
+  `host.timeoutSec`; обычный → обычный — прежний check целиком.
+- `docs/ARCHITECTURE.md` (launchers.json), `USER_INSTRUCTIONS.md` (ярлык личного VPN).
+
+### OpenSpec
+- `geo-launcher`: ADDED «Installer merge respects check type chosen» (5 сценариев); дельта
+  `launcher-check-merge-by-type` заархивирована.
+
+### Проверки
+- `tools/launcher-guard-test.ps1` 68 → 85: unit-таблица `Get-MergedLauncherCheck` (guard→обычный,
+  обычный→обычный, обычный→сторож, новый без прежней, legacy guard, guard→guard со
+  страной/таймаутом) и интеграция через `Install-Launchers` в temp. `docs-test` 225 → 227.
+
 ## [1.20.54] — 2026-12-15
 
 ### Исправлено (находка 55)
