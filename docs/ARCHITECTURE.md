@@ -1,6 +1,6 @@
 # AppArbiter — техническое описание для передачи в разработку
 
-**Версия:** 1.20.48
+**Версия:** 1.20.49
 **Платформа:** Windows 10/11
 **Стек:** PowerShell 5.1 + C# (inline через `Add-Type`)
 
@@ -247,7 +247,11 @@ AppArbiter 1.3                     [заголовок, bold, disabled]
 - Подменю «Настройки» — динамическое, заполняется в `add_DropDownOpening`. Чтобы стрелка-треугольник отображалась сразу (не только при наведении), в него изначально добавлен placeholder-элемент `'_'`.
 - Пункт «Открыть config.json» — кликабельный, открывает `notepad.exe` с файлом.
 - Пункт «Редактор конфигурации…» запускает `AppArbiterConfig.ps1` из папки трея отдельным процессом (`Start-Process powershell -WindowStyle Hidden`); трей не ждёт его и не зависит от него.
-- UAC-операции (`start` / `stop` / `restart`) — через `Start-Process powershell -Verb RunAs`.
+- UAC-операции (`start` / `stop` / `restart`) — через `Start-Process powershell -Verb RunAs`; текст команды строит
+  чистая `Get-ElevatedCommand($action)` (находка 09): фильтр исключает самого помощника
+  (`$_.ProcessId -ne $PID`) и матчит только процесс задачи (`*-File*AppArbiter.ps1*`), после остановки
+  ждёт освобождения мьютекса `Global\AppArbiterMonitor_v1` (до 30×0,5 с) и только потом
+  `Start-ScheduledTask`; отказ UAC показывается MessageBox (раньше глотался `SilentlyContinue`).
 - Клик по иконке — открывает лог. Также работает `add_DoubleClick`.
 
 ### 4.3. Окно «Статистика»

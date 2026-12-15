@@ -3,6 +3,30 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.49] — 2026-12-15
+
+### Исправлено (находка 09)
+- **«Перезапустить монитор» больше не убивает повышенного помощника самого себя.**
+  Команда `Where-Object { $_.CommandLine -like '*AppArbiter.ps1*' } | Stop-Process`
+  подходила под собственную командную строку помощника (`-Command "…AppArbiter.ps1…"`):
+  он завершал себя до `Start-Sleep 5; Start-ScheduledTask` — монитор останавливался и не
+  запускался («Перезапустить сейчас?» после смены grace не работал); `stop` при неудачном
+  порядке WMI мог не убить монитор; отказ UAC глотался `SilentlyContinue`.
+- `TrayIcon.ps1`: чистая `Get-ElevatedCommand($action)` — `start` только стартует задачу;
+  `stop`/`restart` исключают себя (`$_.ProcessId -ne $PID`), матчат только процесс задачи
+  (`*-File*AppArbiter.ps1*`), ждут освобождения мьютекса `Global\AppArbiterMonitor_v1`
+  (до 30×0,5 с), затем `Start-ScheduledTask`. `Invoke-Elevated` берёт команду из неё и
+  оборачивает `Start-Process … -ErrorAction Stop` в try/catch с MessageBox при отказе UAC.
+- `docs/ARCHITECTURE.md` (трей), `USER_INSTRUCTIONS.md` (UAC).
+- Новый харнесс `tools/tray-test.ps1` (16 проверок) + шаг в `docs.yml`.
+
+### OpenSpec
+- `tray-ui`: ADDED «Elevated monitor helper excludes itself» (4 сценария); дельта
+  `tray-elevated-restart-helper` заархивирована.
+
+### Проверки
+- `tools/tray-test.ps1` 16 ok; `docs-test` 214 → 216.
+
 ## [1.20.48] — 2026-12-15
 
 ### Исправлено (находка 30)

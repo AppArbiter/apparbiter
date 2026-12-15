@@ -4,7 +4,7 @@ $ErrorActionPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
-$AppVersion      = '1.20.48'
+$AppVersion      = '1.20.49'
 $AppName         = 'AppArbiter'
 $AppTitle        = "$AppName $AppVersion"
 # Контакты и ссылки: показываются в «О программе» и совпадают с документацией.
@@ -415,25 +415,38 @@ function Get-LogTail([int]$maxLines = 100) {
     } catch { return @() }
 }
 
-function Invoke-Elevated([string]$action) {
-    $cmd = switch ($action) {
-        'start'   { "Start-ScheduledTask -TaskName '$MonitorTaskName'" }
-        'stop'    {
-            "Stop-ScheduledTask -TaskName '$MonitorTaskName' -ErrorAction SilentlyContinue; " +
+# Находка 09: команда для повышенного помощника (чистая функция — её текст проверяет
+# харнесс tools/tray-test.ps1). Раньше помощник убивал сам себя: его командная строка
+# (-Command "<текст с AppArbiter.ps1>") подходила под '*AppArbiter.ps1*', он делал
+# Stop-Process себе и не доходил до Start-ScheduledTask. Теперь фильтр исключает $PID
+# (сам помощник) и матчит только процесс задачи планировщика (-File ...AppArbiter.ps1),
+# а перед стартом ждём освобождения мьютекса монитора.
+function Get-ElevatedCommand([string]$action) {
+    $stop = "Stop-ScheduledTask -TaskName '$MonitorTaskName' -ErrorAction SilentlyContinue; " +
             "Get-CimInstance Win32_Process -Filter `"Name='powershell.exe'`" | " +
-            "Where-Object { `$_.CommandLine -like '*AppArbiter.ps1*' } | " +
-            "ForEach-Object { Stop-Process -Id `$_.ProcessId -Force -ErrorAction SilentlyContinue }"
-        }
-        'restart' {
-            "Stop-ScheduledTask -TaskName '$MonitorTaskName' -ErrorAction SilentlyContinue; " +
-            "Get-CimInstance Win32_Process -Filter `"Name='powershell.exe'`" | " +
-            "Where-Object { `$_.CommandLine -like '*AppArbiter.ps1*' } | " +
+            "Where-Object { `$_.ProcessId -ne `$PID -and `$_.CommandLine -like '*-File*AppArbiter.ps1*' } | " +
             "ForEach-Object { Stop-Process -Id `$_.ProcessId -Force -ErrorAction SilentlyContinue }; " +
-            "Start-Sleep 5; Start-ScheduledTask -TaskName '$MonitorTaskName'"
-        }
+            "for (`$i = 0; `$i -lt 30; `$i++) { try { `$m = [System.Threading.Mutex]::OpenExisting('$MonitorMutex'); `$m.Dispose() } catch { break }; Start-Sleep -Milliseconds 500 }"
+    switch ($action) {
+        'start'   { return "Start-ScheduledTask -TaskName '$MonitorTaskName'" }
+        'stop'    { return $stop }
+        'restart' { return "$stop; Start-ScheduledTask -TaskName '$MonitorTaskName'" }
     }
-    Start-Process powershell -Verb RunAs -WindowStyle Hidden `
-        -ArgumentList "-NoProfile -ExecutionPolicy Bypass -Command `"$cmd`""
+    return ''
+}
+
+function Invoke-Elevated([string]$action) {
+    $cmd = Get-ElevatedCommand $action
+    if (-not $cmd) { return }
+    try {
+        Start-Process powershell -Verb RunAs -ErrorAction Stop -WindowStyle Hidden `
+            -ArgumentList "-NoProfile -ExecutionPolicy Bypass -Command `"$cmd`""
+    } catch {
+        # отказ UAC/запуск не удался — раньше глоталось SilentlyContinue
+        [System.Windows.Forms.MessageBox]::Show(
+            "Не удалось выполнить действие «$action» с правами администратора:`r`n$($_.Exception.Message)`r`n`r`nВозможно, отклонён запрос UAC.",
+            $AppTitle, 'OK', 'Warning') | Out-Null
+    }
 }
 
 # ---------- tray menu ----------
