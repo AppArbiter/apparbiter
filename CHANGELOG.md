@@ -3,6 +3,30 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.56] — 2026-12-15
+
+### Исправлено (находка 36)
+- **Места ярлыков, выбранные в этом запуске, больше не подменяются прежними.** Для
+  существующих записей `$prev.locations` безусловно заменяли выбор пользователя: NGate был на
+  рабочем столе, переустановка с `-LauncherLocations startmenu` оставляла ярлык на рабочем
+  столе и не создавала в Пуске; очистка устаревших ярлыков тоже ориентировалась на прежние
+  места.
+- `AppArbiterSetup.ps1`: `Get-MergedLauncherLocations($HasOwn, $OwnLocs, $Current, $Prev)` —
+  приоритет: собственные места записи (сторож — рабочий стол) → места этого запуска
+  (непустые) → прежние (только если в этом запуске места не заданы). `$recLocs` хранит
+  фактические места записей после слияния — создание ярлыков и удаление устаревших идут по
+  ним (переезд desktop → startmenu удаляет старый ярлык).
+- `docs/ARCHITECTURE.md` (launchers.json), `USER_INSTRUCTIONS.md` (создание ярлыков).
+
+### OpenSpec
+- `geo-launcher`: ADDED «Launcher locations chosen this run override previous» (5 сценариев);
+  дельта `launcher-locations-this-run` заархивирована.
+
+### Проверки
+- `tools/launcher-guard-test.ps1` 85 → 94: unit `Get-MergedLauncherLocations` (4 случая);
+  интеграция desktop→startmenu (запись = startmenu, создан ярлык startmenu, старый
+  desktop-ярлык удалён) и обратно. `docs-test` 227 → 229.
+
 ## [1.20.55] — 2026-12-15
 
 ### Исправлено (находка 35)

@@ -76,12 +76,12 @@ Ok 'ярлык сторожа: рабочий стол' ($src -match 'guard = \$
 Ok 'дубликат клиента снимается' ($src.Contains('$entries = @($entries | Where-Object { $_.id -ne $ga.id })'))
 Ok 'создание по местам записи' ($src.Contains('$locsForEntry = @($locations)'))
 Ok 'лишний ярлык удаляется' ($src.Contains('Удалён лишний ярлык'))
-Ok 'слияние учитывает места записи' ($src.Contains("if (`$e.ContainsKey('locations') -and `$e.locations) { `$locs = @(`$e.locations) }"))
+Ok 'слияние учитывает места записи' ($src.Contains("`$hasOwnLocs = (`$e.ContainsKey('locations') -and `$e.locations)") -and $src.Contains('$locs = @(Get-MergedLauncherLocations $hasOwnLocs $ownLocs $locations $prevLocs)'))
 Ok 'слияние сохраняет признак личного VPN' ($src.Contains("`$rec['guard'] = `$true"))
 
 Write-Host '--- Install-Launchers целиком: запись сторожа ---'
 # Заглушки файловой системы и COM: проверяем только то, что попадает в launchers.json.
-foreach ($n in @('Get-PersonalLauncherApp', 'New-DefaultLauncherCheck', 'Get-MergedLauncherCheck', 'Install-Launchers')) { . ([scriptblock]::Create((Get-FunctionText $n))) }
+foreach ($n in @('Get-PersonalLauncherApp', 'New-DefaultLauncherCheck', 'Get-MergedLauncherCheck', 'Get-MergedLauncherLocations', 'Install-Launchers')) { . ([scriptblock]::Create((Get-FunctionText $n))) }
 function Show-Info([string]$t) { }
 function Show-Ok([string]$t) { }
 function Show-Warn([string]$t) { }
@@ -262,6 +262,50 @@ $hh2 = $jj2.apps | Where-Object { $_.id -eq 'happ' }
 Ok 'integration: обычный -> сторож: host-check включён, expect down' ($hh2.check.host.enabled -eq $true -and $hh2.check.host.expect -eq 'down' -and $hh2.check.host.host -eq 'corp.local')
 Ok 'integration: обычный -> сторож: onFail=warn сохранён, страна выключена' ($hh2.check.onFail -eq 'warn' -and $hh2.check.country.enabled -eq $false)
 Ok 'integration: guard-флаг выставлен' ($hh2.guard -eq $true)
+Remove-Item -LiteralPath $script:DataDir -Recurse -Force -ErrorAction SilentlyContinue
+
+Write-Host '--- находка 36: места ярлыков из этого запуска не подменяются прежними ---'
+Ok 'Get-MergedLauncherLocations: текущие непустые — приоритет над прежними' ((@(Get-MergedLauncherLocations $false $null @('startmenu') @('desktop')) -join ',') -eq 'startmenu')
+Ok 'Get-MergedLauncherLocations: пустые текущие -> прежние' ((@(Get-MergedLauncherLocations $false $null @() @('desktop')) -join ',') -eq 'desktop')
+Ok 'Get-MergedLauncherLocations: собственные (guard) — всегда' ((@(Get-MergedLauncherLocations $true @('desktop') @('startmenu') @('startmenu')) -join ',') -eq 'desktop')
+Ok 'Get-MergedLauncherLocations: пусто везде -> пусто' (@(Get-MergedLauncherLocations $false $null @() @()).Count -eq 0)
+
+$script:ShortcutCalls = @()
+function New-LauncherShortcut($e, $loc, $sp) { $script:ShortcutCalls += "$($e.id)@$loc"; return $true }
+function Get-LauncherShortcutDir($loc) {
+    if ($loc -eq 'desktop') { return (Join-Path $script:DataDir 'desktop') }
+    if ($loc -eq 'startmenu') { return (Join-Path $script:DataDir 'startmenu') }
+    return $null
+}
+function Find-LauncherExe($a) { return ('C:\' + $a.id + '.exe') }
+function Get-LauncherApp($id) { return @{ id = $id; label = $id; proc = $id; dir = 'C:\' } }
+function Install-ShortcutBuilder($l) { }
+$script:DataDir = Join-Path ([System.IO.Path]::GetTempPath()) ('arb-locs-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force (Join-Path $script:DataDir 'desktop') | Out-Null
+New-Item -ItemType Directory -Force (Join-Path $script:DataDir 'startmenu') | Out-Null
+$oldD = New-DefaultLauncherCheck
+@{ version = 3; apps = @(
+    [ordered]@{ id = 'ngate'; label = 'ngate'; exePath = 'C:\ngate.exe'; args = ''; locations = @('desktop'); check = $oldD }
+) } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $script:DataDir 'launchers.json') -Encoding UTF8
+$deskLnk = Join-Path (Join-Path $script:DataDir 'desktop') 'ngate (проверка VPN).lnk'
+Set-Content -LiteralPath $deskLnk -Value 'x' -Encoding UTF8
+Install-Launchers @{ apps = @('ngate'); locations = @('startmenu'); ctor = $false }
+$jl = Get-Content -LiteralPath (Join-Path $script:DataDir 'launchers.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$ng = $jl.apps | Where-Object { $_.id -eq 'ngate' }
+Ok 'переезд desktop -> startmenu: запись получила startmenu' ((@($ng.locations) -join ',') -eq 'startmenu')
+Ok 'переезд: ярлык создан в startmenu, не в desktop' (($script:ShortcutCalls -contains 'ngate@startmenu') -and ($script:ShortcutCalls -notcontains 'ngate@desktop'))
+Ok 'переезд: старый ярлык с рабочего стола удалён' (-not (Test-Path -LiteralPath $deskLnk))
+# обратный случай: prev startmenu, этот запуск desktop
+$script:ShortcutCalls = @()
+$jl.apps[0].locations = @('startmenu')
+@{ version = 3; apps = @($jl.apps) } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $script:DataDir 'launchers.json') -Encoding UTF8
+$startLnk = Join-Path (Join-Path $script:DataDir 'startmenu') 'ngate (проверка VPN).lnk'
+Set-Content -LiteralPath $startLnk -Value 'x' -Encoding UTF8
+Install-Launchers @{ apps = @('ngate'); locations = @('desktop'); ctor = $false }
+$jl2 = Get-Content -LiteralPath (Join-Path $script:DataDir 'launchers.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$ng2 = $jl2.apps | Where-Object { $_.id -eq 'ngate' }
+Ok 'переезд startmenu -> desktop: запись получила desktop' ((@($ng2.locations) -join ',') -eq 'desktop')
+Ok 'переезд: ярлык Пуска удалён' (-not (Test-Path -LiteralPath $startLnk))
 Remove-Item -LiteralPath $script:DataDir -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Host "итог: $script:pass ok, $script:fail FAIL"

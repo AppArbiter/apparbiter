@@ -1,6 +1,6 @@
 # AppArbiter — техническое описание для передачи в разработку
 
-**Версия:** 1.20.55
+**Версия:** 1.20.56
 **Платформа:** Windows 10/11
 **Стек:** PowerShell 5.1 + C# (inline через `Add-Type`)
 
@@ -872,6 +872,7 @@ VPN на роутере невидим для монитора: на ПК нет
 ### 12.5. Файлы и ярлыки
 
 - `launchers.json` в папке данных: `{ version: 3, apps: [{ id, label, exePath, args, guard?, check { country, host, onFail }, locations[] }] }`; `guard: true` — ярлык личного VPN (конструктор требует `host.expect = down`); `config.json` монитора не затрагивается.
+  Места ярлыков при переустановке — `Get-MergedLauncherLocations` (находка 36): приоритет у собственных мест записи (сторож — рабочий стол) → у мест, выбранных в этом запуске (непустых) → прежние `locations` только когда в этом запуске места не заданы; создание и удаление устаревших ярлыков идут по фактическим местам записи (`$recLocs`), поэтому переезд desktop → startmenu удаляет старый ярлык.
   Переустановка (`Install-Launchers` → `Get-MergedLauncherCheck`, находка 35): тип проверки — выбор шага установки, а не «правка конструктора». Сторож → обычный: инвертированная проверка хоста не наследуется (собирается обычный check: страна RU allow, хост выключен), из прежней записи берётся только `onFail`. Обычный/нет → сторож: новый guard-check (`New-GuardCheck`), `onFail` из прежней; правки страны и `timeoutSec` наследуются только у сторожа → сторожа. Обычный → обычный: прежний check целиком (onFail/country/timeoutSec конструктора).
 - `launchers\Start-WorkApp.ps1` — копия из папки установщика (`Copy-LauncherRuntime`, также при Update).
 - Ярлык: `TargetPath = powershell.exe`, `Arguments = -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "<...>\launchers\Start-WorkApp.ps1" -App <id>`, `IconLocation = <exePath>,0`, `WindowStyle = 7`.

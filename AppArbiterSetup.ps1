@@ -36,7 +36,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.55'
+$AppVersion   = '1.20.56'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -1943,6 +1943,16 @@ function Get-MergedLauncherCheck($PrevCheck, [bool]$PrevIsGuard, [bool]$NewIsGua
     return $d
 }
 
+# Находка 36: места ярлыка при переустановке. Приоритет: собственные места записи
+# (сторож — всегда рабочий стол) → места, выбранные в ЭТОМ запуске (непустые) →
+# прежние из launchers.json (когда в этом запуске места не заданы, например тихий режим).
+function Get-MergedLauncherLocations([bool]$HasOwn, $OwnLocs, $Current, $Prev) {
+    if ($HasOwn -and @($OwnLocs).Count -gt 0) { return @($OwnLocs) }
+    if (@($Current).Count -gt 0) { return @($Current) }
+    if (@($Prev).Count -gt 0) { return @($Prev) }
+    return @()
+}
+
 function Install-Launchers($sel) {
     $ids = @()
     $idsRaw = Get-EntryValue $sel 'apps'
@@ -2013,6 +2023,9 @@ function Install-Launchers($sel) {
     }
 
     $cfgPath = Join-Path $DataDir 'launchers.json'
+    # Находка 36: фактические места ярлыков каждой записи после слияния (для создания
+    # и для удаления устаревших ярлыков)
+    $recLocs = @{}
     if ($entries.Count -gt 0 -or -not (Test-Path -LiteralPath $cfgPath)) {
         # сохраняем правки из конструктора: проверки, аргументы и места ярлыков
         $existingApps = @()
@@ -2027,17 +2040,23 @@ function Install-Launchers($sel) {
             $prev = $existingApps | Where-Object { $_.id -eq $e.id } | Select-Object -First 1
             $argsText = ''
             $locs = @($locations)
+            $prevLocs = @()
             $isGuard = ($e.ContainsKey('guard') -and $e.guard)
             $prevCheck = $null
             $prevIsGuard = $false
             if ($prev) {
                 if ($prev.PSObject.Properties.Name -contains 'check') { $prevCheck = $prev.check }
                 if ($prev.PSObject.Properties.Name -contains 'args') { $argsText = [string]$prev.args }
-                if ($prev.PSObject.Properties.Name -contains 'locations' -and $prev.locations) { $locs = @($prev.locations) }
+                if ($prev.PSObject.Properties.Name -contains 'locations' -and $prev.locations) { $prevLocs = @($prev.locations) }
                 if ($prev.PSObject.Properties.Name -contains 'guard' -and $prev.guard) { $prevIsGuard = $true }
                 elseif ($prevCheck -and $prevCheck.PSObject.Properties.Match('host').Count -gt 0 -and $prevCheck.host -and $prevCheck.host.enabled -and ([string]$prevCheck.host.expect -eq 'down')) { $prevIsGuard = $true }
             }
-            if ($e.ContainsKey('locations') -and $e.locations) { $locs = @($e.locations) }
+            # Находка 36: места, выбранные в ЭТОМ запуске (непустые), — приоритет; прежние
+            # сохраняем только когда в этом запуске места не заданы
+            $hasOwnLocs = ($e.ContainsKey('locations') -and $e.locations)
+            $ownLocs = $null
+            if ($hasOwnLocs) { $ownLocs = $e.locations }
+            $locs = @(Get-MergedLauncherLocations $hasOwnLocs $ownLocs $locations $prevLocs)
             # Находка 35: тип проверки — выбор на этом шаге; наследуем только то, что
             # безопасно (onFail и т.п.), а не инвертированный host-сторож от обычного ярлыка
             $newGuardCheck = $null
@@ -2050,6 +2069,7 @@ function Install-Launchers($sel) {
             # признак «ярлык личного VPN»: конструктор по нему требует «хост НЕдоступен»
             if ($e.ContainsKey('guard') -and $e.guard) { $rec['guard'] = $true }
             $merged += $rec
+            $recLocs[[string]$e.id] = @($locs)
         }
         # записи, созданные конструктором и не входящие в список установщика, не теряем
         $knownIds = @($entries | ForEach-Object { $_.id })
@@ -2066,16 +2086,18 @@ function Install-Launchers($sel) {
     $n = 0
     foreach ($e in $entries) {
         $locsForEntry = @($locations)
-        if ($e.ContainsKey('locations') -and $e.locations) { $locsForEntry = @($e.locations) }
+        if ($recLocs.ContainsKey([string]$e.id)) { $locsForEntry = @($recLocs[[string]$e.id]) }
         foreach ($loc in $locsForEntry) {
             if (New-LauncherShortcut $e $loc $scriptPath) { $n++ }
         }
     }
     Show-Ok "Создано ярлыков: $n"
-    # лишние ярлыки там, где запись больше не разрешает место (например, после выбора личного VPN)
+    # лишние ярлыки там, где запись больше не разрешает место (например, после выбора личного VPN
+    # или переноса ярлыка с рабочего стола в меню Пуск в этом запуске — находка 36)
     foreach ($e in $entries) {
         $locsForEntry = @($locations)
-        if ($e.ContainsKey('locations') -and $e.locations) { $locsForEntry = @($e.locations) }
+        if ($recLocs.ContainsKey([string]$e.id)) { $locsForEntry = @($recLocs[[string]$e.id]) }
+        elseif ($e.ContainsKey('locations') -and $e.locations) { $locsForEntry = @($e.locations) }
         foreach ($loc in @('desktop', 'startmenu')) {
             if ($locsForEntry -contains $loc) { continue }
             $dir = Get-LauncherShortcutDir $loc
