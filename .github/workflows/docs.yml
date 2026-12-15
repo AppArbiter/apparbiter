@@ -40,7 +40,7 @@ jobs:
         shell: pwsh
         run: ./tools/launcher-guard-test.ps1
 
-      - name: Трей: повышенный помощник (находка 09)
+      - name: "Трей: повышенный помощник (находка 09)"
         shell: pwsh
         run: ./tools/tray-test.ps1
 
