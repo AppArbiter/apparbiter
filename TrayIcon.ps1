@@ -12,7 +12,7 @@ Add-Type -AssemblyName System.Drawing
     Write-TrayLog ("исключение UI: {0}" -f $e.Exception.Message)
 })
 
-$AppVersion      = '1.20.51'
+$AppVersion      = '1.20.52'
 $AppName         = 'AppArbiter'
 $AppTitle        = "$AppName $AppVersion"
 # Контакты и ссылки: показываются в «О программе» и совпадают с документацией.
@@ -218,53 +218,152 @@ function Resolve-PendingDecision {
 }
 
 # Имена процессов активных клиентов (каталог + config.activeClients).
-function Get-ActiveProcessNames {
-    $names = @()
-    $catPath = Join-Path $ScriptDir 'clients.catalog.json'
-    $catalog = $null
-    if (Test-Path $catPath) {
-        try { $catalog = (Get-Content $catPath -Raw -Encoding UTF8 | ConvertFrom-Json).clients } catch { $catalog = $null }
-    }
-    $raw = Get-RawConfig
-    if ($null -eq $raw) { $raw = [pscustomobject]@{ StartupGraceSec = 10 } }
+# Находка 53: встроенный каталог — та же копия, что у монитора (here-string
+# `fallback-catalog` в AppArbiter.ps1, генерируется tools/sync-fallback.py). Берём её
+# прямо из AppArbiter.ps1, чтобы не держать третью копию каталога.
+function Get-EmbeddedCatalog {
+    try {
+        $arb = Join-Path $ScriptDir 'AppArbiter.ps1'
+        if (-not (Test-Path $arb)) { return $null }
+        $txt = Get-Content $arb -Raw -Encoding UTF8
+        $m = [regex]::Match($txt, "(?s)# >>> fallback-catalog.*?@'\r?\n(.*?)\r?\n'@")
+        if (-not $m.Success) { return $null }
+        return @($m.Groups[1].Value | ConvertFrom-Json)
+    } catch { return $null }
+}
+
+# Находка 53: матчеры наблюдаемых клиентов для окна «Статус приложений» — тот же порядок
+# слоёв, что у монитора (каталог → customClients → clientOverrides → activeClients) и
+# уточнения (pathContains/parentName/cmdlineContains). Явный пустой activeClients — ничего
+# не наблюдаем (находка 25); нет ключа — дефолтный набор.
+function Get-TrackedMatchers($Catalog, $Raw) {
+    $out = @()
     $active = $null
-    if ($raw.PSObject.Properties.Match('activeClients').Count -gt 0 -and $raw.activeClients) { $active = @($raw.activeClients) }
-    # дефолт: рабочая группа + личный VPN раздельно (группы определяются каталогом)
-    if (-not $active) { $active = @(@('ngate', 'iva', 'onyx', 'citrix') + @('happ', 'flclash', 'v2rayn')) }
-    # словарь клиентов: каталог -> customClients -> clientOverrides (тот же порядок, что в мониторе)
+    if ($null -ne $Raw -and $Raw.PSObject.Properties.Match('activeClients').Count -gt 0) {
+        $active = @($Raw.activeClients | Where-Object { $_ -and ([string]$_).Trim() })
+    }
+    if ($null -eq $active) { $active = @(@('ngate', 'iva', 'onyx', 'citrix') + @('happ', 'flclash', 'v2rayn')) }
     $byId = @{}
-    if ($catalog) { foreach ($c in $catalog) { $byId[$c.id] = $c } }
-    if ($raw.PSObject.Properties.Match('customClients').Count -gt 0 -and $raw.customClients) {
-        foreach ($cc in @($raw.customClients)) {
+    if ($Catalog) { foreach ($c in $Catalog) { $byId[$c.id] = $c } }
+    if ($null -ne $Raw -and $Raw.PSObject.Properties.Match('customClients').Count -gt 0 -and $Raw.customClients) {
+        foreach ($cc in @($Raw.customClients)) {
             if (-not $cc -or -not $cc.id) { continue }
             $cid = [string]$cc.id
-            if ($cid -notmatch '^[a-z0-9][a-z0-9-]{0,31}$') { continue }
             if ($byId.ContainsKey($cid)) { continue }
             $cm = @()
             if ($cc.PSObject.Properties.Match('match').Count -gt 0) {
                 foreach ($m in @($cc.match)) { if ($m -and $m.name) { $cm += $m } }
             }
             if (-not $cm) { continue }
-            $byId[$cid] = [pscustomobject]@{ id=$cid; match=$cm }
+            $byId[$cid] = [pscustomobject]@{ id = $cid; match = $cm }
         }
     }
     $overrides = $null
-    if ($raw.PSObject.Properties.Match('clientOverrides').Count -gt 0) { $overrides = $raw.clientOverrides }
-    if ($catalog) {
-        foreach ($id in $active) {
-            if (-not $byId.ContainsKey($id)) { continue }
-            $match = $byId[$id].match
-            if ($overrides -and $overrides.PSObject.Properties.Match($id).Count -gt 0) {
-                $o = $overrides.$id
-                if ($o.PSObject.Properties.Match('match').Count -gt 0 -and $o.match) { $match = $o.match }
-            }
-            foreach ($m in $match) { if ($m.name) { $names += $m.name } }
+    if ($null -ne $Raw -and $Raw.PSObject.Properties.Match('clientOverrides').Count -gt 0) { $overrides = $Raw.clientOverrides }
+    foreach ($id in $active) {
+        if (-not $byId.ContainsKey($id)) { continue }
+        $match = $byId[$id].match
+        if ($overrides -and $overrides.PSObject.Properties.Match($id).Count -gt 0) {
+            $o = $overrides.$id
+            if ($o -and $o.PSObject.Properties.Match('match').Count -gt 0 -and $o.match) { $match = $o.match }
         }
-    } else {
-        $names = @('IVA Connect', 'ngateclient', 'Onyx', 'Citrix.DesktopViewer.App', 'Citrix.EngineUI.App',
-                   'Happ', 'xray', 'happd', 'FlClashX', 'FlClash', 'FlClashCore')
+        foreach ($m in @($match)) {
+            if (-not $m -or -not $m.name) { continue }
+            $pc = ''; $pn = ''; $cc2 = ''
+            if ($m.PSObject.Properties.Match('pathContains').Count -gt 0 -and $m.pathContains) { $pc = [string]$m.pathContains }
+            if ($m.PSObject.Properties.Match('parentName').Count -gt 0 -and $m.parentName) { $pn = [string]$m.parentName }
+            if ($m.PSObject.Properties.Match('cmdlineContains').Count -gt 0 -and $m.cmdlineContains) { $cc2 = [string]$m.cmdlineContains }
+            $out += [pscustomobject]@{ Name = [string]$m.name; PathContains = $pc; ParentName = $pn; CmdlineContains = $cc2 }
+        }
     }
-    return @($names | Select-Object -Unique)
+    return $out
+}
+
+# Находка 53: learnedRules из config.json — action/name/pathContains/parentName.
+function Get-TrackedLearned($Raw) {
+    $out = @()
+    if ($null -eq $Raw -or $Raw.PSObject.Properties.Match('learnedRules').Count -eq 0 -or -not $Raw.learnedRules) { return $out }
+    foreach ($r in @($Raw.learnedRules)) {
+        if (-not $r -or -not $r.action -or -not $r.name) { continue }
+        $pc = ''; $pn = ''
+        if ($r.PSObject.Properties.Match('pathContains').Count -gt 0 -and $r.pathContains) { $pc = [string]$r.pathContains }
+        if ($r.PSObject.Properties.Match('parentName').Count -gt 0 -and $r.parentName) { $pn = [string]$r.parentName }
+        $out += [pscustomobject]@{ action = [string]$r.action; name = [string]$r.name; pathContains = $pc; parentName = $pn }
+    }
+    return $out
+}
+
+# Находка 53: отбор процессов для «Статус приложений» по той же логике, что атрибуция
+# монитора: learned ignore — скрыть; learned monitor — показать; иначе матчер (имя +
+# pathContains/parentName/cmdlineContains; пустое уточнение совпадает с любым значением).
+function Select-TrackedProcesses($Processes, $Matchers, $Learned) {
+    $out = @()
+    foreach ($p in @($Processes)) {
+        if ($null -eq $p) { continue }
+        $name = [string]$p.Name; $path = [string]$p.Path; $parent = [string]$p.ParentName; $cmd = [string]$p.Cmdline
+        $ignored = $false
+        foreach ($r in @($Learned)) {
+            if ($r.action -ne 'ignore') { continue }
+            if (-not [string]::Equals([string]$r.name, $name, [StringComparison]::OrdinalIgnoreCase)) { continue }
+            if ($r.pathContains -and $path.IndexOf([string]$r.pathContains, [StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+            if ($r.parentName -and -not [string]::Equals([string]$r.parentName, $parent, [StringComparison]::OrdinalIgnoreCase)) { continue }
+            $ignored = $true; break
+        }
+        if ($ignored) { continue }
+        $tracked = $false
+        foreach ($r in @($Learned)) {
+            if ($r.action -ne 'monitor') { continue }
+            if (-not [string]::Equals([string]$r.name, $name, [StringComparison]::OrdinalIgnoreCase)) { continue }
+            if ($r.pathContains -and $path.IndexOf([string]$r.pathContains, [StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+            if ($r.parentName -and -not [string]::Equals([string]$r.parentName, $parent, [StringComparison]::OrdinalIgnoreCase)) { continue }
+            $tracked = $true; break
+        }
+        if (-not $tracked) {
+            foreach ($m in @($Matchers)) {
+                if (-not [string]::Equals([string]$m.Name, $name, [StringComparison]::OrdinalIgnoreCase)) { continue }
+                if ($m.PathContains -and $path.IndexOf([string]$m.PathContains, [StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+                if ($m.ParentName -and -not [string]::Equals([string]$m.ParentName, $parent, [StringComparison]::OrdinalIgnoreCase)) { continue }
+                if ($m.CmdlineContains -and $cmd.IndexOf([string]$m.CmdlineContains, [StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+                $tracked = $true; break
+            }
+        }
+        if ($tracked) { $out += $p }
+    }
+    return $out
+}
+
+# Снимок процессов с полями для атрибуции (имя без .exe, путь, родитель, командная строка).
+function Get-RunningProcesses {
+    $out = @()
+    try { $all = @(Get-CimInstance Win32_Process -ErrorAction Stop) } catch { return $out }
+    $byPid = @{}
+    foreach ($x in $all) { $byPid[[int]$x.ProcessId] = $x }
+    foreach ($x in $all) {
+        $nm = ([string]$x.Name) -replace '\.exe$', ''
+        $pn = ''
+        $ppid = 0
+        if ($x.ParentProcessId) { $ppid = [int]$x.ParentProcessId }
+        if ($ppid -gt 0 -and $byPid.ContainsKey($ppid)) { $pn = ([string]$byPid[$ppid].Name) -replace '\.exe$', '' }
+        $out += [pscustomobject]@{
+            Name = $nm; Id = [int]$x.ProcessId; Path = [string]$x.ExecutablePath
+            ParentName = $pn; Cmdline = [string]$x.CommandLine
+        }
+    }
+    return $out
+}
+
+# Список для окна «Статус приложений»: процессы, которые монитор считает наблюдаемыми.
+function Get-StatusProcesses {
+    $catPath = Join-Path $ScriptDir 'clients.catalog.json'
+    $catalog = $null
+    if (Test-Path $catPath) {
+        try { $catalog = (Get-Content $catPath -Raw -Encoding UTF8 | ConvertFrom-Json).clients } catch { $catalog = $null }
+    }
+    if (-not $catalog) { $catalog = Get-EmbeddedCatalog }
+    $raw = Get-RawConfig
+    $matchers = @(Get-TrackedMatchers $catalog $raw)
+    $learned = @(Get-TrackedLearned $raw)
+    return @(Select-TrackedProcesses @(Get-RunningProcesses) $matchers $learned)
 }
 
 # ---------- statistics ----------
@@ -678,11 +777,9 @@ $menu.Items.Add($itemStats) | Out-Null
 
 $itemApps = New-Object System.Windows.Forms.ToolStripMenuItem 'Статус приложений'
 $itemApps.add_Click({
-    $names = Get-ActiveProcessNames
-    $running = Get-Process -Name $names -ErrorAction SilentlyContinue |
-        Select-Object ProcessName, Id | Sort-Object ProcessName
-    if ($running) {
-        $text = ($running | ForEach-Object { "$($_.ProcessName)  (PID $($_.Id))" }) -join "`r`n"
+    $running = @(Get-StatusProcesses | Sort-Object Name, Id)
+    if ($running.Count -gt 0) {
+        $text = ($running | ForEach-Object { "$($_.Name)  (PID $($_.Id))" }) -join "`r`n"
     } else {
         $text = 'Ничего из отслеживаемых приложений не запущено.'
     }

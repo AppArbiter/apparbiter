@@ -121,7 +121,73 @@ Ok 'Resolve-PendingDecision: null -> throw (pending вернётся), запи�
 Ok 'трей больше не пишет config.json напрямую Set-Content' (-not $src.Contains('Set-Content -Path $ConfigPath'))
 Ok 'Save-RawConfig: атомарная замена File.Replace с .bak' ($src.Contains('[System.IO.File]::Replace($tmp, $ConfigPath, "$ConfigPath.bak")'))
 Ok 'Get-Config: guard на null (не падает на битом конфиге)' ($src -match 'function Get-Config \{[\s\S]{0,400}if \(\$null -ne \$raw\)')
-Ok 'Get-ActiveProcessNames: guard на null' ($src.Contains('if ($null -eq $raw) { $raw = [pscustomobject]@{ StartupGraceSec = 10 } }'))
+Ok 'Get-TrackedMatchers/Select-TrackedProcesses/Get-StatusProcesses определены' ($src.Contains('function Get-TrackedMatchers') -and $src.Contains('function Select-TrackedProcesses') -and $src.Contains('function Get-StatusProcesses'))
+
+Write-Host '--- находка 53: «Статус приложений» = логика монитора (learned, fallback, уточнения) ---'
+$ScriptDir = $repo
+foreach ($fnName in @('Get-EmbeddedCatalog','Get-TrackedMatchers','Get-TrackedLearned','Select-TrackedProcesses')) {
+    $f = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fnName }, $true) | Select-Object -First 1
+    if (-not $f) { throw "функция не найдена: $fnName" }
+    . ([ScriptBlock]::Create($f.Extent.Text))
+}
+$catalog53 = @((Get-Content (Join-Path $repo 'clients.catalog.json') -Raw -Encoding UTF8 | ConvertFrom-Json).clients)
+$emb53 = @(Get-EmbeddedCatalog)
+Ok 'Get-EmbeddedCatalog: встроенная копия монитора (40 клиентов)' ($emb53.Count -eq 40 -and (@($emb53 | Where-Object { $_.id -eq 'v2rayn' }).Count -eq 1))
+$cfg53 = [pscustomobject]@{
+    activeClients = @('happ')
+    learnedRules = @([pscustomobject]@{ action = 'monitor'; name = 'singbox'; pathContains = 'C:\VPN'; parentName = '' })
+}
+$m53 = @(Get-TrackedMatchers $catalog53 $cfg53)
+Ok 'матчеры: Happ/Happd/xray (у xray parentName=Happ)' ((@($m53 | Where-Object { $_.Name -eq 'Happ' }).Count -eq 1) -and (@($m53 | Where-Object { $_.Name -eq 'xray' -and $_.ParentName -eq 'Happ' }).Count -eq 1))
+$cfg53e = [pscustomobject]@{ activeClients = @() }
+Ok 'матчеры: явный пустой activeClients -> ничего' (@(Get-TrackedMatchers $catalog53 $cfg53e).Count -eq 0)
+$cfg53d = [pscustomobject]@{ startupGraceSec = 10 }
+$md53 = @(Get-TrackedMatchers $catalog53 $cfg53d)
+Ok 'матчеры: без ключа activeClients -> дефолтный набор' ((@($md53 | Where-Object { $_.Name -eq 'ngateclient' }).Count -eq 1) -and (@($md53 | Where-Object { $_.Name -eq 'Happ' }).Count -eq 1))
+$cfg53c = [pscustomobject]@{
+    activeClients = @('myvpn')
+    customClients = @([pscustomobject]@{ id = 'myvpn'; match = @([pscustomobject]@{ name = 'myvpnd'; pathContains = 'MyVPN' }) })
+    clientOverrides = [pscustomobject]@{ myvpn = [pscustomobject]@{ match = @([pscustomobject]@{ name = 'myvpn'; parentName = 'MyLauncher' }) } }
+}
+$mc53 = @(Get-TrackedMatchers $catalog53 $cfg53c)
+Ok 'матчеры: customClients + override.match заменяет' ($mc53.Count -eq 1 -and $mc53[0].Name -eq 'myvpn' -and $mc53[0].ParentName -eq 'MyLauncher')
+$l53 = @(Get-TrackedLearned $cfg53)
+Ok 'Get-TrackedLearned: правило monitor с полями' ($l53.Count -eq 1 -and $l53[0].action -eq 'monitor' -and $l53[0].name -eq 'singbox' -and $l53[0].pathContains -eq 'C:\VPN')
+
+$procs53 = @(
+    [pscustomobject]@{ Name = 'Happ'; Id = 1; Path = 'C:\Happ\Happ.exe'; ParentName = ''; Cmdline = 'happ.exe' },
+    [pscustomobject]@{ Name = 'xray'; Id = 2; Path = 'C:\Happ\xray.exe'; ParentName = 'Happ'; Cmdline = 'xray.exe' },
+    [pscustomobject]@{ Name = 'xray'; Id = 3; Path = 'D:\evil\xray.exe'; ParentName = 'cmd'; Cmdline = 'xray.exe' },
+    [pscustomobject]@{ Name = 'singbox'; Id = 4; Path = 'C:\VPN\singbox.exe'; ParentName = 'Happ'; Cmdline = 'singbox.exe' },
+    [pscustomobject]@{ Name = 'singbox'; Id = 5; Path = 'D:\other\singbox.exe'; ParentName = ''; Cmdline = 'singbox.exe' }
+)
+$sel53 = @(Select-TrackedProcesses $procs53 $m53 $l53 | ForEach-Object { $_.Id })
+Ok 'статус: Happ, свой xray, learned-monitor singbox — видны; чужой xray и чужой singbox — нет' ((($sel53 -join ',') -eq '1,2,4'))
+$l53ign = @([pscustomobject]@{ action = 'ignore'; name = 'xray'; pathContains = 'C:\Happ'; parentName = '' })
+$sel53b = @(Select-TrackedProcesses $procs53 $m53 $l53ign | ForEach-Object { $_.Id })
+Ok 'статус: learned ignore скрывает процесс (xray из C:\Happ исключён)' (($sel53b -join ',') -eq '1')
+$m53w = @([pscustomobject]@{ Name = 'generic'; PathContains = 'CorpApp'; ParentName = ''; CmdlineContains = '' })
+$procs53w = @(
+    [pscustomobject]@{ Name = 'generic'; Id = 10; Path = 'C:\CorpApp\generic.exe'; ParentName = ''; Cmdline = '' },
+    [pscustomobject]@{ Name = 'generic'; Id = 11; Path = 'D:\home\generic.exe'; ParentName = ''; Cmdline = '' }
+)
+$sel53w = @(Select-TrackedProcesses $procs53w $m53w @() | ForEach-Object { $_.Id })
+Ok 'статус: уточнение pathContains соблюдается (чужой путь не показан)' (($sel53w -join ',') -eq '10')
+$m53cmd = @([pscustomobject]@{ Name = 'customtool'; PathContains = ''; ParentName = ''; CmdlineContains = '--profile=work' })
+$procs53c = @(
+    [pscustomobject]@{ Name = 'customtool'; Id = 20; Path = 'C:\x\customtool.exe'; ParentName = ''; Cmdline = 'customtool.exe --profile=work' },
+    [pscustomobject]@{ Name = 'customtool'; Id = 21; Path = 'C:\x\customtool.exe'; ParentName = ''; Cmdline = 'customtool.exe' }
+)
+Ok 'статус: cmdlineContains соблюдается' ((@(Select-TrackedProcesses $procs53c $m53cmd @() | ForEach-Object { $_.Id }) -join ',') -eq '20')
+Ok 'статус: регистр имени не важен' ((@(Select-TrackedProcesses @([pscustomobject]@{ Name = 'HAPP'; Id = 30; Path = ''; ParentName = ''; Cmdline = '' }) $m53 @() | ForEach-Object { $_.Id }) -join ',') -eq '30')
+
+$statusFn = [regex]::Match($src, '(?s)function Get-StatusProcesses \{.*?\n\}').Value
+Ok 'Get-StatusProcesses: каталог или встроенная копия, матчеры + learned, отбор' ($statusFn.Contains('if (-not $catalog) { $catalog = Get-EmbeddedCatalog }') -and $statusFn.Contains('Get-TrackedMatchers $catalog $raw') -and $statusFn.Contains('Get-TrackedLearned $raw') -and $statusFn.Contains('Select-TrackedProcesses') )
+$runFn = [regex]::Match($src, '(?s)function Get-RunningProcesses \{.*?\n\}').Value
+Ok 'Get-RunningProcesses: Win32_Process с ParentProcessId (родитель по имени)' ($runFn.Contains('Get-CimInstance Win32_Process') -and $runFn.Contains('ParentProcessId') -and $runFn.Contains('ExecutablePath') -and $runFn.Contains('CommandLine'))
+Ok 'меню «Статус приложений» использует Get-StatusProcesses' ($src.Contains('$running = @(Get-StatusProcesses | Sort-Object Name, Id)'))
+Ok 'старый захардкоженный fallback-список трея удалён' (-not $src.Contains("'IVA Connect', 'ngateclient'"))
+Ok 'Get-ActiveProcessNames больше нет (заменён на Get-StatusProcesses)' (-not $src.Contains('function Get-ActiveProcessNames'))
 
 Write-Host "итог: $script:pass ok, $script:fail FAIL"
 if ($script:fail -gt 0) { exit 1 }

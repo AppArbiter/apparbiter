@@ -200,7 +200,7 @@ $lnk.Save()
 `monitor.log` — запуск, конфликты, службы:
 
 ```text
-2026-12-11 14:37:59.433  [arb]  AppArbiter 1.20.51 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
+2026-12-11 14:37:59.433  [arb]  AppArbiter 1.20.52 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
 2026-12-11 14:41:02.115  [arb]  conflict: victim='xray' (pid=5312) [newcomer]
 ```
 
@@ -240,8 +240,10 @@ $lnk.Save()
   = папка exe; `ignore` — не трогать, `monitor` — считать личным). Монитор перечитывает
   файл на ходу (watchdog каждые 5 с, `learned rules reloaded: N`), перезапуск не нужен
   (находка 10).
-- «Статус приложений» (трей) — `Get-Process` по именам процессов активных клиентов, без
-  атрибуции: чужой `xray` там виден, уточнения и `learnedRules` не учитываются.
+- «Статус приложений» (трей) — `Get-StatusProcesses`: те же слои (каталог или встроенная
+  копия → customClients → clientOverrides → activeClients), уточнения матчеров и `learnedRules`
+  (`monitor` виден, `ignore` скрыт) по `Win32_Process` (путь, родитель, командная строка);
+  чужой `xray` в список не попадает (находка 53).
 - Записи каталога «Xray-core CLI» и «sing-box CLI» — голые матчеры по имени, в
   `activeClients` по умолчанию не входят; добавили в наблюдаемые — любой процесс с этим
   именем считается личным без вопросов.

@@ -1,6 +1,6 @@
 # AppArbiter — техническое описание для передачи в разработку
 
-**Версия:** 1.20.51
+**Версия:** 1.20.52
 **Платформа:** Windows 10/11
 **Стек:** PowerShell 5.1 + C# (inline через `Add-Type`)
 
@@ -137,7 +137,7 @@ C:\ProgramData\AppArbiter\
 
 ### 3.5. Конфигурация
 
-Два файла, три слоя наложения: read-only каталог `clients.catalog.json` (в установочной папке) → `customClients` из пользовательского `C:\ProgramData\AppArbiter\config.json` → `clientOverrides` оттуда же. Монитор при старте объединяет их (`Resolve-AppConfig`): активные клиенты → группы → имена процессов/матчеры/службы. Трей (`Get-ActiveProcessNames`) строит список для окна статуса тем же порядком. Если `clients.catalog.json` недоступен, монитор берёт встроенную копию каталога (here-string, генерируется `tools/sync-fallback.py`; совпадение с `clients.catalog.json` проверяет `docs-test`; находка 30: раньше — ручной список из 6 клиентов, отставший от каталога).
+Два файла, три слоя наложения: read-only каталог `clients.catalog.json` (в установочной папке) → `customClients` из пользовательского `C:\ProgramData\AppArbiter\config.json` → `clientOverrides` оттуда же. Монитор при старте объединяет их (`Resolve-AppConfig`): активные клиенты → группы → имена процессов/матчеры/службы. Трей (`Get-StatusProcesses`: `Get-TrackedMatchers` + `Get-TrackedLearned` + `Select-TrackedProcesses`) строит список для окна статуса тем же порядком слоёв, с уточнениями матчеров и `learnedRules` (`monitor` виден, `ignore` скрыт; родитель/путь/командная строка из `Win32_Process`), находка 53. Если `clients.catalog.json` недоступен, монитор берёт встроенную копию каталога (here-string, генерируется `tools/sync-fallback.py`; совпадение с `clients.catalog.json` проверяет `docs-test`; находка 30: раньше — ручной список из 6 клиентов, отставший от каталога).
 
 `config.json` (схема v2):
 ```json
@@ -635,13 +635,11 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force
    личных матчеров пропускает группу `work`. Голое имя (без уточнений) по-прежнему
    совпадает с любым путём; для старых `matcherSpecs` без work-записей `Start()`
    синтезирует голые матчеры.
-2. **Трей игнорирует `clientOverrides` при построении списка имён.**
-   `Get-ActiveProcessNames` (`TrayIcon.ps1`) читает только каталог и
-   `activeClients`; имена, переопределённые через `clientOverrides`, в окно
-   статуса не попадают. Это существующее расхождение (окно статуса показывает
-   неверные имена при заданных override), не связанное с редактором, но редактор
-   обязан его закрыть: тот же мерж «каталог → customClients → clientOverrides»
-   нужен и в трее.
+2. **Трей игнорировал `clientOverrides` при построении списка имён — снято в находке 53.**
+   Раньше `Get-ActiveProcessNames` (`TrayIcon.ps1`) читал только каталог и
+   `activeClients`. Теперь `Get-StatusProcesses` использует тот же мерж «каталог →
+   customClients → clientOverrides», встроенный fallback-каталог монитора, `learnedRules`
+   и уточнения матчеров.
 
 #### 9.2.2. Редактор конфигурации
 

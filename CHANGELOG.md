@@ -3,6 +3,34 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.52] — 2026-12-15
+
+### Исправлено (находка 53)
+- **«Статус приложений» в трее совпадает с монитором.** `Get-ActiveProcessNames` не учитывал
+  `learnedRules` (правило `monitor`, сохранённое самим треем, монитор применял, а окно
+  процесс не показывало; `ignore` не исключалось), при отсутствии каталога брал
+  захардкоженный список, а ядра перечислял по имени без `parentName`/`pathContains`.
+- `TrayIcon.ps1`: `Get-EmbeddedCatalog` (та же встроенная копия каталога, что у монитора —
+  из here-string `fallback-catalog` в `AppArbiter.ps1`); `Get-TrackedMatchers` (каталог →
+  `customClients` → `clientOverrides` → `activeClients`; явный `[]` — ничего, без ключа —
+  дефолтный набор); `Get-TrackedLearned`; `Select-TrackedProcesses` (ignore → скрыть,
+  monitor → показать, иначе матчер: имя + `pathContains`/`parentName`/`cmdlineContains`);
+  `Get-RunningProcesses` (`Win32_Process`: имя без `.exe`, путь, родитель по
+  `ParentProcessId`, командная строка); `Get-StatusProcesses` — конвейер для окна статуса.
+  Меню «Статус приложений» вызывает `Get-StatusProcesses`; `Get-ActiveProcessNames` удалён.
+- `docs/ARCHITECTURE.md` §3.1/§9.2.1а, `docs/AGENT-GUIDE.md`, `USER_INSTRUCTIONS.md`
+  («Статус приложений»).
+
+### OpenSpec
+- `tray-ui`: ADDED «Application status shows monitor-attributed processes» (6 сценариев);
+  дельта `tray-status-matches-monitor` заархивирована.
+
+### Проверки
+- `tools/tray-test.ps1` 50 → 66: встроенный каталог (40 клиентов), матчеры (parentName у
+  xray, `[]` → пусто, без ключа → дефолт, custom+override), learned, отбор (свой/чужой
+  xray, monitor/ignore, pathContains, cmdlineContains, регистр), статика конвейера и меню.
+  `docs-test` 220 → 222.
+
 ## [1.20.51] — 2026-12-15
 
 ### Исправлено (находка 20)
