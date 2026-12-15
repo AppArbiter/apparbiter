@@ -332,6 +332,7 @@ $guide2 = Read-Text 'docs/AGENT-GUIDE.md'
 Check 'guide: Status -Json'   ($guide2.Contains('-Action Status -Json'))
 Check 'guide: Action Validate' ($guide2.Contains('-Action Validate'))
 Check 'guide: отсутствие launchers.json не ошибка' ($guide2.Contains('launchers.present = false') -and $guide2.Contains('установка «только Watch»'))
+Check 'guide: Update -Silent восстанавливает трей' ($guide2.Contains('Тихий `-Action Update -Silent` восстанавливает ранее запущенный трей'))
 Check 'guide: манифест'       ($guide2.Contains('agent-manifest.json'))
 Check 'guide: метка UNKNOWN'  ($guide2.Contains('UNKNOWN:'))
 

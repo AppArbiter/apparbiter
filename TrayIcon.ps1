@@ -12,7 +12,7 @@ Add-Type -AssemblyName System.Drawing
     Write-TrayLog ("исключение UI: {0}" -f $e.Exception.Message)
 })
 
-$AppVersion      = '1.20.57'
+$AppVersion      = '1.20.58'
 $AppName         = 'AppArbiter'
 $AppTitle        = "$AppName $AppVersion"
 # Контакты и ссылки: показываются в «О программе» и совпадают с документацией.

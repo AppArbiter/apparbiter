@@ -3,6 +3,29 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.58] — 2026-12-15
+
+### Исправлено (находка 39)
+- **`-Action Update -Silent` больше не теряет трей.** Обновление всегда
+  останавливало процессы трея, а запускало его только без `-Silent`; после тихого
+  обновления значок исчезал до следующего входа, пользователь терял меню и окно
+  запросов pending-decision.
+- `AppArbiterSetup.ps1`: `Get-TrayProcesses` / `Test-TrayRunning` (выборка
+  `*TrayIcon.ps1*`, общая со `Stop-TrayProcesses`); `Invoke-Update` запоминает
+  `$trayWasRunning` до остановки и запускает трей по условию
+  `if ($trayWasRunning -or -not $Silent)`.
+- `docs/AGENT-GUIDE.md`: тихий Update восстанавливает ранее запущенный трей.
+
+### OpenSpec
+- `install-and-startup`: MODIFIED «Update» + сценарии «Silent update restores running
+  tray» и «Silent update without tray»; дельта `update-silent-restores-tray`
+  заархивирована.
+
+### Проверки
+- `tools/install-flow-test.ps1` 59 → 68: `Test-TrayRunning` (есть/нет процесса),
+  `Invoke-Update` с заглушками `Get-CimInstance`/`Start-TrayNow` — трей был/не был ×
+  `-Silent` да/нет. `docs-test` 231 → 232.
+
 ## [1.20.57] — 2026-12-15
 
 ### Исправлено (находка 38)

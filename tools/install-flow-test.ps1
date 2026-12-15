@@ -246,6 +246,42 @@ Ok 'validate: итог считается через Get-ValidateOk' ($ivSrc.Con
 Ok 'validate: JSON — код 0 при ok, 1 при ошибке' ($ivSrc.Contains('if ($ok) { exit 0 } else { exit 1 }'))
 Ok 'validate: отсутствие launchers.json — предупреждение, не ошибка' ($ivSrc.Contains("if (-not `$l.present) { Show-Warn 'launchers.json не найден — ярлыки не настроены' }"))
 
+Write-Host '--- находка 39: Update -Silent поднимает трей, если он был ---'
+foreach ($n in @('Invoke-Update', 'Get-TrayProcesses', 'Test-TrayRunning')) { . ([scriptblock]::Create((Get-FunctionText $n))) }
+$script:UpdTrayStarts = 0
+$script:UpdTrayStops = 0
+$script:UpdProcs = @()
+function Get-InstalledComponents { return 'guard' }
+function Stop-TrayProcesses { $script:UpdTrayStops++ }
+function Start-TrayNow { param([string]$Dir = '') $script:UpdTrayStarts++ }
+function Get-CimInstance { param([string]$ClassName, [string]$Filter) return $script:UpdProcs }
+function Run-UpdateCase([bool]$silent, $procs) {
+    $script:Silent = $silent
+    $script:UpdProcs = $procs
+    $script:UpdTrayStarts = 0
+    $script:UpdTrayStops = 0
+    Invoke-Update
+}
+$trayProc = [pscustomobject]@{ ProcessId = 4242; CommandLine = 'powershell.exe -File C:\ProgramData\AppArbiter\TrayIcon.ps1' }
+$noProcs = @()
+$script:UpdProcs = $trayProc
+Ok 'трей: процесс TrayIcon.ps1 распознан' (Test-TrayRunning)
+$script:UpdProcs = $noProcs
+Ok 'трей: без процессов TrayIcon.ps1 — не запущен' (-not (Test-TrayRunning))
+Run-UpdateCase $true $trayProc
+Ok 'Update -Silent: трей был → Start-TrayNow вызван' ($script:UpdTrayStarts -eq 1)
+Ok 'Update -Silent: трей был → Stop-TrayProcesses вызван' ($script:UpdTrayStops -eq 1)
+Run-UpdateCase $true $noProcs
+Ok 'Update -Silent: трея не было → Start-TrayNow не вызван' ($script:UpdTrayStarts -eq 0)
+Run-UpdateCase $false $noProcs
+Ok 'Update без -Silent: трея не было → Start-TrayNow вызван (регрессия)' ($script:UpdTrayStarts -eq 1)
+Run-UpdateCase $false $trayProc
+Ok 'Update без -Silent: трей был → Start-TrayNow вызван' ($script:UpdTrayStarts -eq 1)
+$script:Silent = $false
+$upd39 = Get-FunctionText 'Invoke-Update'
+Ok 'Update: трей запоминается до остановки' (($upd39.IndexOf('Test-TrayRunning') -ge 0) -and ($upd39.IndexOf('Test-TrayRunning') -lt $upd39.IndexOf('Stop-TrayProcesses')))
+Ok 'Update: Start-TrayNow по флагу трея или не-Silent' ($upd39.Contains('if ($trayWasRunning -or -not $Silent) { Start-TrayNow }'))
+
 Write-Host '--- лог установщика ---'
 $script:InstallLogFile = Join-Path ([System.IO.Path]::GetTempPath()) ('apparbiter-install-log-' + [guid]::NewGuid().ToString('N') + '.log')
 Write-InstallLog 'тестовая строка лога'

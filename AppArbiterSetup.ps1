@@ -36,7 +36,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.57'
+$AppVersion   = '1.20.58'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -515,13 +515,18 @@ function Stop-MonitorProcesses {
             Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
         }
 }
+function Get-TrayProcesses {
+    return @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*TrayIcon.ps1*' })
+}
+function Test-TrayRunning {
+    return (@(Get-TrayProcesses).Count -gt 0)
+}
 function Stop-TrayProcesses {
-    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
-        Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*TrayIcon.ps1*' } |
-        ForEach-Object {
-            Show-Info ("Останавливаю трей PID {0}" -f $_.ProcessId)
-            Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
-        }
+    foreach ($p in @(Get-TrayProcesses)) {
+        Show-Info ("Останавливаю трей PID {0}" -f $p.ProcessId)
+        Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+    }
 }
 function Set-DataAcl {
     if (-not (Test-Path $DataDir)) { New-Item -Path $DataDir -ItemType Directory -Force | Out-Null }
@@ -2357,6 +2362,8 @@ function Invoke-Update {
     Assert-Admin 'Update'
     Show-Info ("Обновляемые компоненты: {0}" -f (Get-ComponentsLabel $components))
     if ($wantGuard) {
+        # тихий Update не должен «терять» работавший трей: запоминаем до остановки
+        $trayWasRunning = Test-TrayRunning
         Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
         Stop-MonitorProcesses
         Stop-TrayProcesses
@@ -2414,7 +2421,7 @@ function Invoke-Update {
         Register-MonitorTask
         Start-ScheduledTask -TaskName $TaskName
         New-TrayShortcut
-        if (-not $Silent) { Start-TrayNow }
+        if ($trayWasRunning -or -not $Silent) { Start-TrayNow }
         Show-Ok 'Обновление завершено, монитор перезапущен.'
     } else {
         Show-Ok 'Обновление завершено (только проверка страны, сторож не затрагивался).'
