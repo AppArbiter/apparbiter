@@ -318,6 +318,7 @@ if ($man) {
     Check 'манифест: почта' ($man.links.email -eq $EMAIL)
     Check 'манифест: windows.statusJson' ($man.platforms.windows.actions.statusJson -match 'Status -Json')
     Check 'манифест: windows.validate' ($man.platforms.windows.actions.validate -match 'Action Validate')
+    Check 'манифест: отсутствие launchers.json не ошибка для «только Watch»' ((@($man.verification.windows) -join ' ').Contains('отсутствие launchers.json при установке только Watch — не ошибка'))
     Check 'манифест: macos guard' ($man.platforms.macos.actions.installPersonalVpnGuard -match '--guard-host')
     Check 'манифест: коды выхода описаны' ($null -ne $man.platforms.windows.exitCodes.'1')
     Check 'манифест: unknown заполнен' (@($man.unknown).Count -gt 0)
@@ -330,6 +331,7 @@ if ($man) {
 $guide2 = Read-Text 'docs/AGENT-GUIDE.md'
 Check 'guide: Status -Json'   ($guide2.Contains('-Action Status -Json'))
 Check 'guide: Action Validate' ($guide2.Contains('-Action Validate'))
+Check 'guide: отсутствие launchers.json не ошибка' ($guide2.Contains('launchers.present = false') -and $guide2.Contains('установка «только Watch»'))
 Check 'guide: манифест'       ($guide2.Contains('agent-manifest.json'))
 Check 'guide: метка UNKNOWN'  ($guide2.Contains('UNKNOWN:'))
 

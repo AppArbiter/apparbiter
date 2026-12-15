@@ -120,7 +120,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\AppArbiterSetup.ps1 -Actio
 - `ok = true` — ошибок нет;
 - `config.ok` и `config.output` — результат проверки `config.json`;
 - `launchers.issues[]` — замечания по ярлыкам. `level = "error"` — ошибка,
-  `level = "warn"` — предупреждение.
+  `level = "warn"` — предупреждение;
+- `launchers.present = false` — файла `launchers.json` нет (установка «только Watch»):
+  это не ошибка, `ok` остаётся `true`, код выхода `0`.
 
 Код выхода: `0` — ошибок нет, `1` — ошибки есть.
 
@@ -200,7 +202,7 @@ $lnk.Save()
 `monitor.log` — запуск, конфликты, службы:
 
 ```text
-2026-12-11 14:37:59.433  [arb]  AppArbiter 1.20.56 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
+2026-12-11 14:37:59.433  [arb]  AppArbiter 1.20.57 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
 2026-12-11 14:41:02.115  [arb]  conflict: victim='xray' (pid=5312) [newcomer]
 ```
 

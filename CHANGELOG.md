@@ -3,6 +3,32 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.57] — 2026-12-15
+
+### Исправлено (находка 38)
+- **`-Action Validate` больше не считает установку «только Watch» ошибкой.** При
+  отсутствии `launchers.json` (установка `-Components guard`) валидация всегда
+  возвращала `ok = false` и код 1, хотя вывод показывал лишь предупреждение «ярлыки
+  не настроены» — агент по манифесту ждал `ok = true` и переустанавливал.
+- `AppArbiterSetup.ps1`: чистая `Get-ValidateOk($ConfigOk, $Launchers)` — итог
+  `configOk -and ((-not present) -or launchers.ok)`; `Invoke-Validate` использует её.
+  `Test-LaunchersFile` для отсутствующего файла возвращает `present = false` без
+  записи `level = "error"` в `issues`; в человекочитаемом выводе остаётся
+  предупреждение.
+- `docs/agent-manifest.json`, `docs/AGENT-GUIDE.md`: отсутствие `launchers.json`
+  при установке только Watch — не ошибка (`ok = true`, `launchers.present = false`,
+  код 0).
+
+### OpenSpec
+- `install-and-startup`: MODIFIED «Single validation command» + сценарий
+  «Guard-only install without launchers file»; дельта `validate-guard-only`
+  заархивирована.
+
+### Проверки
+- `tools/install-flow-test.ps1`: 49 → 59 (нет/битый/невалидный/валидный
+  `launchers.json`, ошибка `config.json`, коды выхода и предупреждение в тексте).
+  `docs-test` 229 → 231 (манифест и AGENT-GUIDE про отсутствие `launchers.json`).
+
 ## [1.20.56] — 2026-12-15
 
 ### Исправлено (находка 36)

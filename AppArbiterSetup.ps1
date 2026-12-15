@@ -36,7 +36,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.56'
+$AppVersion   = '1.20.57'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -2550,8 +2550,8 @@ function Get-StatusReport {
 function Test-LaunchersFile([string]$Path) {
     $issues = @()
     if (-not (Test-Path -LiteralPath $Path)) {
-        $issues += [ordered]@{ level = 'error'; text = "не найден: $Path" }
-        return [ordered]@{ ok = $false; present = $false; version = $null; apps = 0; issues = $issues }
+        # отсутствие файла — не ошибка (установка «только Watch»): итог считает Get-ValidateOk
+        return [ordered]@{ ok = $false; present = $false; version = $null; apps = 0; issues = @() }
     }
     $raw = ''
     try { $raw = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 }
@@ -2624,6 +2624,13 @@ function Test-LaunchersFile([string]$Path) {
     }
 }
 
+# Итог -Action Validate: отсутствие launchers.json (установка «только Watch») — не ошибка.
+function Get-ValidateOk([bool]$ConfigOk, $Launchers) {
+    $present = [bool](Get-EntryValue $Launchers 'present')
+    $lOk = [bool](Get-EntryValue $Launchers 'ok')
+    return [bool]($ConfigOk -and ((-not $present) -or $lOk))
+}
+
 # Одна команда «проверь конфигурацию»: config.json через валидатор редактора, launchers.json локально.
 function Invoke-Validate {
     $cfgScript = Join-Path $DataDir 'AppArbiterConfig.ps1'
@@ -2639,7 +2646,7 @@ function Invoke-Validate {
         $configText = "AppArbiterConfig.ps1 не найден: $cfgScript"
     }
     $l = Test-LaunchersFile (Join-Path $DataDir 'launchers.json')
-    $ok = ($configOk -and [bool]$l.ok)
+    $ok = Get-ValidateOk $configOk $l
 
     if ($Json) {
         [ordered]@{

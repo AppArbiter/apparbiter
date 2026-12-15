@@ -215,6 +215,37 @@ Reset-ExeIndex
 $srcEnsure = Get-FunctionText 'Ensure-LauncherLists'
 Ok 'Ensure: оборачивает оба списка в @()' ($srcEnsure.Contains('@(Build-LauncherAppList') -and $srcEnsure.Contains('@(Build-PersonalLauncherList'))
 
+Write-Host '--- находка 38: -Action Validate при установке «только Watch» ---'
+foreach ($n in @('Get-EntryValue', 'Test-LaunchersFile', 'Get-ValidateOk')) { . ([scriptblock]::Create((Get-FunctionText $n))) }
+$vRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('arb-validate-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $vRoot -Force | Out-Null
+$vApp = Join-Path $vRoot 'app.exe'
+Set-Content -LiteralPath $vApp -Value 'x' -Encoding ASCII
+$vMiss = Test-LaunchersFile (Join-Path $vRoot 'absent.json')
+Ok 'validate: нет launchers.json → present=false' (-not [bool]$vMiss.present)
+Ok 'validate: нет launchers.json → ok=true (не ошибка)' ((Get-ValidateOk $true $vMiss) -eq $true)
+Ok 'validate: нет launchers.json → ошибок в issues нет' (@($vMiss.issues | Where-Object { $_.level -eq 'error' }).Count -eq 0)
+Ok 'validate: ошибка config.json → ok=false даже без launchers.json' ((Get-ValidateOk $false $vMiss) -eq $false)
+$vBroken = Join-Path $vRoot 'broken.json'
+Set-Content -LiteralPath $vBroken -Value '{ not json' -Encoding UTF8
+$vB = Test-LaunchersFile $vBroken
+Ok 'validate: битый launchers.json → ok=false' ((Get-ValidateOk $true $vB) -eq $false)
+$vBad = Join-Path $vRoot 'bad.json'
+@{ version = 3; apps = @(@{ id = 'a'; label = 'A'; exePath = $vApp; check = @{ host = @{ enabled = $true; method = 'dig'; host = 'h'; expect = 'up' }; onFail = 'block' } }) } |
+    ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $vBad -Encoding UTF8
+$vB2 = Test-LaunchersFile $vBad
+Ok 'validate: некорректная запись launchers.json → ok=false' ((Get-ValidateOk $true $vB2) -eq $false)
+$vGood = Join-Path $vRoot 'good.json'
+@{ version = 3; apps = @(@{ id = 'a'; label = 'A'; exePath = $vApp; locations = @('desktop'); check = @{ country = @{ enabled = $true; mode = 'allow'; code = 'RU' }; host = @{ enabled = $false }; onFail = 'block' } }) } |
+    ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $vGood -Encoding UTF8
+$vG = Test-LaunchersFile $vGood
+Ok 'validate: валидный launchers.json → ok=true' ((Get-ValidateOk $true $vG) -eq $true)
+Remove-Item -LiteralPath $vRoot -Recurse -Force -ErrorAction SilentlyContinue
+$ivSrc = Get-FunctionText 'Invoke-Validate'
+Ok 'validate: итог считается через Get-ValidateOk' ($ivSrc.Contains('$ok = Get-ValidateOk $configOk $l'))
+Ok 'validate: JSON — код 0 при ok, 1 при ошибке' ($ivSrc.Contains('if ($ok) { exit 0 } else { exit 1 }'))
+Ok 'validate: отсутствие launchers.json — предупреждение, не ошибка' ($ivSrc.Contains("if (-not `$l.present) { Show-Warn 'launchers.json не найден — ярлыки не настроены' }"))
+
 Write-Host '--- лог установщика ---'
 $script:InstallLogFile = Join-Path ([System.IO.Path]::GetTempPath()) ('apparbiter-install-log-' + [guid]::NewGuid().ToString('N') + '.log')
 Write-InstallLog 'тестовая строка лога'

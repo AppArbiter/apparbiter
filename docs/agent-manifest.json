@@ -52,7 +52,7 @@
       },
       "exitCodes": {
         "0": "успех; для -Action Validate — ошибок нет",
-        "1": "ошибка выполнения; для -Action Validate — есть ошибки в config.json или launchers.json"
+        "1": "ошибка выполнения; для -Action Validate — есть ошибки в config.json или launchers.json (отсутствие launchers.json не ошибка)"
       },
       "files": {
         "config": "C:\\ProgramData\\AppArbiter\\config.json",
@@ -91,7 +91,7 @@
   "verification": {
     "windows": [
       "-Action Status -Json: components.guard = true, task.state = Ready|Running, processes.monitor >= 1",
-      "-Action Validate -Json: ok = true",
+      "-Action Validate -Json: ok = true (отсутствие launchers.json при установке только Watch — не ошибка: launchers.present = false)",
       "monitor.log: строка 'AppArbiter <версия> started'",
       "launcher.log: строка '[launcher] … action=launch' после запуска ярлыка"
     ],
