@@ -3,8 +3,16 @@ $ErrorActionPreference = 'SilentlyContinue'
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
+# Находка 11: визуальные стили и обработчик необработанных исключений UI в tray.log —
+# до создания любых контролов/форм (иначе исключения в обработчиках меню невидимы).
+[System.Windows.Forms.Application]::EnableVisualStyles()
+[System.Windows.Forms.Application]::SetCompatibleTextRenderingDefault($false)
+[System.Windows.Forms.Application]::add_ThreadException({
+    param($s, $e)
+    Write-TrayLog ("исключение UI: {0}" -f $e.Exception.Message)
+})
 
-$AppVersion      = '1.20.49'
+$AppVersion      = '1.20.50'
 $AppName         = 'AppArbiter'
 $AppTitle        = "$AppName $AppVersion"
 # Контакты и ссылки: показываются в «О программе» и совпадают с документацией.
@@ -91,54 +99,80 @@ function Set-ConfigGrace([int]$sec) {
 }
 
 # ---------- обученные правила / решение по неоднозначному ядру ----------
+# Находка 11: защита от повторного входа в модальные окна из таймера (2 с). WinForms
+# Timer — это WM_TIMER, а модальный MessageBox продолжает прокачивать сообщения: без
+# флага каждый тик открывал ещё один диалог решения, и ответы в накопившихся окнах
+# дублировали правила (при разных ответах побеждал ignore). Enter-Modal возвращает
+# $false, если модальное окно уже открыто.
+$script:inModal = $false
+function Enter-Modal {
+    if ($script:inModal) { return $false }
+    $script:inModal = $true
+    return $true
+}
+function Exit-Modal { $script:inModal = $false }
+
 function Resolve-PendingDecision {
     if (-not (Test-Path $PendingPath)) { return }
     if ($script:pendingSuppressUntil -and (Get-Date) -lt $script:pendingSuppressUntil) { return }
-    try { $p = Get-Content $PendingPath -Raw -Encoding UTF8 | ConvertFrom-Json }
-    catch { Remove-Item $PendingPath -Force -ErrorAction SilentlyContinue; return }
-
-    $name = [string]$p.name
-    $path = [string]$p.path
-    $folder = [string]$p.folder
-    $parent = [string]$p.parentName
-    $msg = "Обнаружен и закрыт неоднозначный процесс:`r`n`r`n" +
-           "Имя: $name`r`nПуть: $path`r`nРодитель: $parent`r`n`r`n" +
-           "Это ядро вашего VPN-клиента — мониторить и закрывать при конфликте (Да),`r`n" +
-           "или чужой exe с таким именем — не реагировать (Нет)?`r`n`r`n" +
-           "Отмена — спросить позже."
-    $r = [System.Windows.Forms.MessageBox]::Show($msg, "$AppTitle — решение", 'YesNoCancel', 'Question')
-    if ($r -eq [System.Windows.Forms.DialogResult]::Cancel) {
-        $script:pendingSuppressUntil = (Get-Date).AddSeconds(30)
-        return
-    }
-    $action = 'ignore'
-    if ($r -eq [System.Windows.Forms.DialogResult]::Yes) { $action = 'monitor' }
-
-    $rule = [pscustomobject]@{
-        action = $action; clientId = ''; group = 'personal'
-        name = $name; pathContains = $folder; parentName = ''
-    }
+    if (-not (Enter-Modal)) { return }
     try {
-        $raw = Get-RawConfig
-        $rules = @()
-        if ($raw.PSObject.Properties.Match('learnedRules').Count -gt 0 -and $raw.learnedRules) { $rules = @($raw.learnedRules) }
-        $rules += $rule
-        $raw | Add-Member -NotePropertyName learnedRules -NotePropertyValue $rules -Force
-        $raw | ConvertTo-Json -Depth 12 | Set-Content -Path $ConfigPath -Encoding UTF8
+        try {
+            $pRaw = Get-Content $PendingPath -Raw -Encoding UTF8
+            $p = $pRaw | ConvertFrom-Json
+        } catch { Remove-Item $PendingPath -Force -ErrorAction SilentlyContinue; return }
 
-        $lines = foreach ($x in $rules) {
-            ($x.action + "`t" + $x.clientId + "`t" + $x.group + "`t" + $x.name + "`t" + $x.pathContains + "`t" + $x.parentName)
-        }
-        $lines | Set-Content -Path $LearnedPath -Encoding UTF8
+        $name = [string]$p.name
+        $path = [string]$p.path
+        $folder = [string]$p.folder
+        $parent = [string]$p.parentName
+        $msg = "Обнаружен и закрыт неоднозначный процесс:`r`n`r`n" +
+               "Имя: $name`r`nПуть: $path`r`nРодитель: $parent`r`n`r`n" +
+               "Это ядро вашего VPN-клиента — мониторить и закрывать при конфликте (Да),`r`n" +
+               "или чужой exe с таким именем — не реагировать (Нет)?`r`n`r`n" +
+               "Отмена — спросить позже."
+        # Находка 11: «прочитал — удалил»: файл убираем ДО показа диалога, чтобы
+        # повторный тик не увидел pending-decision.json, пока пользователь отвечает.
         Remove-Item $PendingPath -Force -ErrorAction SilentlyContinue
-        Write-TrayLog "learned: $action '$name' (folder=$folder)"
-        $notify.BalloonTipIcon  = [System.Windows.Forms.ToolTipIcon]::Info
-        $notify.BalloonTipTitle = $AppTitle
-        $notify.BalloonTipText  = "Правило сохранено: $action — $name (применится в течение 5 с)"
-        $notify.ShowBalloonTip(3000)
-    } catch {
-        Write-TrayLog "learned: не удалось сохранить правило ($($_.Exception.Message))"
-    }
+        $r = [System.Windows.Forms.MessageBox]::Show($msg, "$AppTitle — решение", 'YesNoCancel', 'Question')
+        if ($r -eq [System.Windows.Forms.DialogResult]::Cancel) {
+            $script:pendingSuppressUntil = (Get-Date).AddSeconds(30)
+            # вернуть вопрос: если монитор не записал новый pending, восстановим прочитанный
+            if (-not (Test-Path $PendingPath)) { Set-Content -Path $PendingPath -Value $pRaw -Encoding UTF8 -ErrorAction SilentlyContinue }
+            return
+        }
+        $action = 'ignore'
+        if ($r -eq [System.Windows.Forms.DialogResult]::Yes) { $action = 'monitor' }
+
+        $rule = [pscustomobject]@{
+            action = $action; clientId = ''; group = 'personal'
+            name = $name; pathContains = $folder; parentName = ''
+        }
+        try {
+            $raw = Get-RawConfig
+            $rules = @()
+            if ($raw.PSObject.Properties.Match('learnedRules').Count -gt 0 -and $raw.learnedRules) { $rules = @($raw.learnedRules) }
+            $rules += $rule
+            $raw | Add-Member -NotePropertyName learnedRules -NotePropertyValue $rules -Force
+            $raw | ConvertTo-Json -Depth 12 | Set-Content -Path $ConfigPath -Encoding UTF8
+
+            $lines = foreach ($x in $rules) {
+                ($x.action + "`t" + $x.clientId + "`t" + $x.group + "`t" + $x.name + "`t" + $x.pathContains + "`t" + $x.parentName)
+            }
+            $lines | Set-Content -Path $LearnedPath -Encoding UTF8
+            Remove-Item $PendingPath -Force -ErrorAction SilentlyContinue
+            Write-TrayLog "learned: $action '$name' (folder=$folder)"
+            $notify.BalloonTipIcon  = [System.Windows.Forms.ToolTipIcon]::Info
+            $notify.BalloonTipTitle = $AppTitle
+            $notify.BalloonTipText  = "Правило сохранено: $action — $name (применится в течение 5 с)"
+            $notify.ShowBalloonTip(3000)
+        } catch {
+            Write-TrayLog "learned: не удалось сохранить правило ($($_.Exception.Message))"
+            # правило не записалось — вернуть вопрос (не перетирая более свежий pending)
+            if (-not (Test-Path $PendingPath)) { Set-Content -Path $PendingPath -Value $pRaw -Encoding UTF8 -ErrorAction SilentlyContinue }
+            $script:pendingSuppressUntil = (Get-Date).AddSeconds(30)
+        }
+    } finally { Exit-Modal }
 }
 
 # Имена процессов активных клиентов (каталог + config.activeClients).

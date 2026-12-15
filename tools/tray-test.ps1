@@ -46,5 +46,34 @@ Ok 'Invoke-Elevated: Start-Process с -Verb RunAs и -ErrorAction Stop' ($invoke
 Ok 'Invoke-Elevated: отказ UAC показывается MessageBox' ($invoke.Contains('catch {') -and $invoke.Contains('MessageBox]::Show') -and $invoke.Contains('Возможно, отклонён запрос UAC'))
 Ok 'трей: старого убийства по *AppArbiter.ps1* без $PID нет' (-not $src.Contains('-like ''*AppArbiter.ps1*'' }') -and -not $src.Contains('Start-Sleep 5; Start-ScheduledTask'))
 
+Write-Host '--- находка 11: повторный вход в диалог решения, дубли правил ---'
+$fnEnter = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Enter-Modal' }, $true) | Select-Object -First 1
+$fnExit = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Exit-Modal' }, $true) | Select-Object -First 1
+Ok 'Enter-Modal/Exit-Modal найдены' ($null -ne $fnEnter -and $null -ne $fnExit)
+if ($fnEnter -and $fnExit) {
+    . ([ScriptBlock]::Create($fnEnter.Extent.Text))
+    . ([ScriptBlock]::Create($fnExit.Extent.Text))
+    $script:inModal = $false
+    Ok 'Enter-Modal: первый вход -> true' ((Enter-Modal) -eq $true)
+    Ok 'Enter-Modal: повторный (вложенный) -> false' ((Enter-Modal) -eq $false)
+    Exit-Modal
+    Ok 'после Exit-Modal: снова true' ((Enter-Modal) -eq $true)
+    Exit-Modal
+    Ok 'после Exit-Modal: снова можно войти' ((Enter-Modal) -eq $true)
+    Exit-Modal
+}
+$rpd = [regex]::Match($src, '(?s)function Resolve-PendingDecision \{.*?\n\}').Value
+Ok 'Resolve-PendingDecision найден' ($rpd.Length -gt 0)
+Ok 'Resolve-PendingDecision: вход через Enter-Modal (нет повторного окна)' ($rpd.Contains('if (-not (Enter-Modal)) { return }'))
+Ok 'Resolve-PendingDecision: выход через finally Exit-Modal' ($rpd.Contains('} finally { Exit-Modal }'))
+Ok 'pending-decision удаляется ДО показа диалога (прочитал — удалил)' ($rpd.IndexOf('Remove-Item $PendingPath -Force -ErrorAction SilentlyContinue') -ge 0 -and $rpd.IndexOf('Remove-Item $PendingPath -Force -ErrorAction SilentlyContinue') -lt $rpd.IndexOf('MessageBox]::Show'))
+Ok 'pending читается в $pRaw для восстановления' ($rpd.Contains('$pRaw = Get-Content $PendingPath -Raw -Encoding UTF8') -and $rpd.Contains('$p = $pRaw | ConvertFrom-Json'))
+Ok 'Отмена возвращает pending-decision (если нет более свежего)' ($rpd.Contains('if (-not (Test-Path $PendingPath)) { Set-Content -Path $PendingPath -Value $pRaw -Encoding UTF8 -ErrorAction SilentlyContinue }'))
+Ok 'ошибка сохранения правила возвращает pending' ($rpd -match 'catch \{[\s\S]{0,400}Set-Content -Path \$PendingPath -Value \$pRaw')
+Ok 'Enter-Modal/Exit-Modal определены до Resolve-PendingDecision' ($src.IndexOf('function Enter-Modal') -ge 0 -and $src.IndexOf('function Enter-Modal') -lt $src.IndexOf('function Resolve-PendingDecision'))
+Ok 'WinForms: EnableVisualStyles до создания контролов' ($src.Contains('[System.Windows.Forms.Application]::EnableVisualStyles()') -and $src.IndexOf('EnableVisualStyles()') -lt $src.IndexOf('New-Object System.Windows.Forms.NotifyIcon'))
+Ok 'WinForms: SetCompatibleTextRenderingDefault($false) до контролов' ($src.Contains('[System.Windows.Forms.Application]::SetCompatibleTextRenderingDefault($false)') -and $src.IndexOf('SetCompatibleTextRenderingDefault') -lt $src.IndexOf('New-Object System.Windows.Forms.NotifyIcon'))
+Ok 'UI-исключения пишутся в tray.log (ThreadException)' ($src.Contains('[System.Windows.Forms.Application]::add_ThreadException') -and $src.Contains('исключение UI:'))
+
 Write-Host "итог: $script:pass ok, $script:fail FAIL"
 if ($script:fail -gt 0) { exit 1 }

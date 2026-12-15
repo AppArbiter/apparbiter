@@ -3,6 +3,32 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.50] — 2026-12-15
+
+### Исправлено (находка 11)
+- **Диалог вопроса по неоднозначному ядру больше не множится.** `Resolve-PendingDecision`
+  вызывался из 2-секундного таймера `Update-State`; WinForms Timer (WM_TIMER) продолжает
+  тикать внутри модального MessageBox — пока пользователь читал вопрос, каждые 2 с
+  открывался новый такой же диалог, а каждый ответ дописывал правило (дубли в
+  `learnedRules`/`learned-rules.txt`, при разных ответах побеждал `ignore`).
+- `TrayIcon.ps1`: `Enter-Modal`/`Exit-Modal` (флаг `$script:inModal`) — повторный вход из
+  таймера возвращает `$false`; тело диалога обёрнуто в `try/finally { Exit-Modal }`.
+- `pending-decision.json` удаляется ДО показа («прочитал — удалил»); «Отмена» и ошибка
+  сохранения восстанавливают файл из прочитанного текста (если монитор не записал более
+  свежий) с паузой 30 с.
+- `Application.EnableVisualStyles()`, `SetCompatibleTextRenderingDefault($false)`,
+  `add_ThreadException` → `tray.log` (`исключение UI: …`) — до создания контролов.
+- `docs/ARCHITECTURE.md` §3.2, `USER_INSTRUCTIONS.md` («Общие ядра VPN»).
+
+### OpenSpec
+- `tray-ui`: ADDED «Pending decision dialog is single» (4 сценария); дельта
+  `tray-pending-dialog-single` заархивирована.
+
+### Проверки
+- `tools/tray-test.ps1` 16 → 32: `Enter-Modal`/`Exit-Modal` (первый вход true, вложенный
+  false, после Exit снова true), статика `Resolve-PendingDecision`, порядок WinForms-
+  инициализации до `NotifyIcon`, ThreadException. `docs-test` 216 → 218.
+
 ## [1.20.49] — 2026-12-15
 
 ### Исправлено (находка 09)
