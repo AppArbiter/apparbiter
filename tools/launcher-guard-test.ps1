@@ -161,8 +161,38 @@ Remove-Item -LiteralPath $script:DataDir -Recurse -Force -ErrorAction SilentlyCo
 
 Remove-Item -LiteralPath $script:DataDir -Recurse -Force -ErrorAction SilentlyContinue
 
-Write-Host '--- удаление ярлыков (замечание 1) ---'
+Write-Host '--- удаление ярлыков (замечание 1 / находка 37) ---'
 Ok 'удаление снимает ярлык конструктора' ((Get-FunctionText 'Remove-LauncherShortcuts').Contains('Конструктор ярлыков.lnk'))
+. ([scriptblock]::Create((Get-FunctionText 'Remove-LauncherShortcuts')))
+$rmRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('arb-rm-' + [guid]::NewGuid().ToString('N'))
+$rmDesktop = Join-Path $rmRoot 'desktop'
+$rmMenu = Join-Path $rmRoot 'programs/AppArbiter'
+$rmData = Join-Path $rmRoot 'data'
+New-Item -ItemType Directory -Path $rmDesktop, $rmMenu, $rmData -Force | Out-Null
+$script:DataDir = $rmData
+$script:LauncherApps = @(@{ id = 'ngate'; label = 'X' })
+Set-Content -LiteralPath (Join-Path $rmDesktop 'X (проверка VPN).lnk') -Value 'x' -Encoding UTF8
+Set-Content -LiteralPath (Join-Path $rmDesktop 'Конструктор ярлыков.lnk') -Value 'x' -Encoding UTF8
+Set-Content -LiteralPath (Join-Path $rmMenu 'X (проверка VPN).lnk') -Value 'x' -Encoding UTF8
+Set-Content -LiteralPath (Join-Path $rmMenu 'Конструктор ярлыков.lnk') -Value 'x' -Encoding UTF8
+function Get-LauncherShortcutDir([string]$location) {
+    if ($location -eq 'startmenu') { return $rmMenu }
+    return $rmDesktop
+}
+Remove-LauncherShortcuts
+Ok 'удаление: ярлык программы на столе снят' (-not (Test-Path -LiteralPath (Join-Path $rmDesktop 'X (проверка VPN).lnk')))
+Ok 'удаление: ярлык конструктора на столе снят' (-not (Test-Path -LiteralPath (Join-Path $rmDesktop 'Конструктор ярлыков.lnk')))
+Ok 'удаление: ярлык программы в Пуске снят' (-not (Test-Path -LiteralPath (Join-Path $rmMenu 'X (проверка VPN).lnk')))
+Ok 'удаление: ярлык конструктора в Пуске снят' (-not (Test-Path -LiteralPath (Join-Path $rmMenu 'Конструктор ярлыков.lnk')))
+Ok 'удаление: пустая папка Пуска удалена' (-not (Test-Path -LiteralPath $rmMenu))
+# посторонний ярлык в папке Пуска остаётся, папка не удаляется
+New-Item -ItemType Directory -Path $rmMenu -Force | Out-Null
+Set-Content -LiteralPath (Join-Path $rmMenu 'Конструктор ярлыков.lnk') -Value 'x' -Encoding UTF8
+Set-Content -LiteralPath (Join-Path $rmMenu 'Other.lnk') -Value 'x' -Encoding UTF8
+Remove-LauncherShortcuts
+Ok 'удаление: чужой ярлык не тронут' (Test-Path -LiteralPath (Join-Path $rmMenu 'Other.lnk'))
+Ok 'удаление: конструктор снят, папка с чужим ярлыком осталась' ((-not (Test-Path -LiteralPath (Join-Path $rmMenu 'Конструктор ярлыков.lnk'))) -and (Test-Path -LiteralPath $rmMenu))
+Remove-Item -LiteralPath $rmRoot -Recurse -Force -ErrorAction SilentlyContinue
 
 $ctorSrc = [System.IO.File]::ReadAllText((Join-Path $repo 'AppArbiterShortcuts.ps1'))
 Write-Host '--- карточка: радиогруппы разделены, статус формы не обрезается ---'
