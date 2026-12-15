@@ -226,6 +226,8 @@ Check 'находка 18: USER_INSTRUCTIONS — миграция состава 
 Check 'находка 18: ARCHITECTURE — Repair-ActiveClientsGroups и накопление Sync' ((Read-Text 'docs/ARCHITECTURE.md').Contains('`Repair-ActiveClientsGroups`, находка 18'))
 Check 'находка 19: USER_INSTRUCTIONS — конфликты только с наблюдаемыми программами' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('карточка проверяет конфликты только с наблюдаемыми'))
 Check 'находка 19: ARCHITECTURE — Test-ProgramConflict только Active и уточнения' ((Read-Text 'docs/ARCHITECTURE.md').Contains('`Test-ProgramConflict` | Проверка перед добавлением/правкой программы: только наблюдаемые (`Active`) записи'))
+Check 'находка 45: USER_INSTRUCTIONS — валидатор ловит пересечение процессов между группами' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('пересечение имён процессов между рабочей и личной группами (ошибка'))
+Check 'находка 45: ARCHITECTURE — Test-ConfigIssues и пересечение work↔personal' ((Read-Text 'docs/ARCHITECTURE.md').Contains('пересечение имён процессов активных клиентов'))
 Check 'харнесс индекса программ' (Test-Path (Join-Path $repo 'tools/exe-index-test.ps1'))
 Check 'CI: харнесс индекса программ' ((Read-Text '.github/workflows/docs.yml').Contains('exe-index-test.ps1'))
 Check 'харнесс хода установки' (Test-Path (Join-Path $repo 'tools/install-flow-test.ps1'))

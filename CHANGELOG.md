@@ -3,6 +3,34 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.35] — 2026-12-15
+
+### Исправлено (находка 45)
+- **Валидатор (`-Validate`) ловит пересечение имён процессов между группами.** Раньше конфиг
+  с `ngate` (work, override `match = happ`) и `happ` (personal) проходил проверку с 0
+  замечаний, а монитор получал одно имя в `workNames` и `personalNames` — рабочая ветка
+  срабатывала первой, личная проверка не выполнялась.
+- `Test-ConfigIssues`: для активных клиентов собираются владельцы имён матчеров по группам
+  (группа из `groups` → `defaultGroup` каталога → `group` своей программы; матчеры:
+  override.match → каталог/`customClients`). Имя в обеих группах — ошибка «Процесс 'X'
+  указан и в рабочей («A»), и в личной («B») группе: монитор проверит рабочую группу
+  первой — личная проверка для него не сработает». Уточнения не спасают: у рабочей группы
+  их нет.
+- Проверки дубля `id` группы (ошибка) и `activeClients` вне групп (предупреждение) — из
+  1.20.33 — остаются и покрыты тестами.
+- `USER_INSTRUCTIONS.md` (валидатор), `docs/ARCHITECTURE.md` §6.3.
+
+### OpenSpec
+- `client-configuration`: ADDED «Validator reports cross-group process overlap and group
+  bookkeeping errors» (4 сценария); дельта `validator-cross-group-processes` заархивирована.
+
+### Проверки
+- `tools/config-editor-test.ps1` 208 → 216: override ngate.match = happ + happ personal —
+  ошибка с процессом и обеими программами; валидный конфиг — без ошибки пересечения;
+  уточнённый personal xray + рабочая своя xray — ошибка; оба в рабочей — не ошибка;
+  `activeClients` вне групп — предупреждение; две `personal` — ошибка. `docs-test`
+  185 → 187.
+
 ## [1.20.34] — 2026-12-15
 
 ### Исправлено (находка 19, высоко)

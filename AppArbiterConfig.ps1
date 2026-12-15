@@ -28,7 +28,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppTitle = 'AppArbiter — редактор конфигурации'
-$AppVersion = '1.20.34'
+$AppVersion = '1.20.35'
 $MonitorTaskName = 'AppArbiterMonitor'
 
 # %ProgramData% есть только на Windows; вне Windows (проверки в ВМ) — папка скрипта.
@@ -343,6 +343,62 @@ function Test-ConfigIssues($Raw, $Catalog, [string]$ParseError) {
                 $issues += @{ Level = 'warn'; Text = "clientOverrides '$($p.Name)': пустая служба — служба клиента будет снята." }
             }
         }
+    }
+
+    # пересечение имён процессов между группами среди наблюдаемых (находка 45, как
+    # карточка Test-ProgramConflict): монитор для рабочей группы учитывает только имя и
+    # проверяет workNames ПЕРВЫМ, поэтому имя из обеих групп — ошибка (личная проверка для
+    # него не сработает). Уточнения матчеров на это не влияют: у рабочей группы их нет.
+    $workOwners = @{}; $persOwners = @{}
+    foreach ($aid in @($activeSet)) {
+        if (-not $valid.ContainsKey($aid)) { continue }
+        $grp = ''
+        if ($seen.ContainsKey($aid)) { $grp = [string]$seen[$aid] }
+        elseif ($Catalog.ContainsKey($aid)) { $grp = [string](Get-Prop $Catalog[$aid] 'defaultGroup') }
+        if ($grp -ne 'work') { $grp = 'personal' }
+        $ovOne = $null
+        if ($ov) { $ovOne = Get-Prop $ov $aid }
+        $mats = @(); $lbl = $aid
+        if ($valid[$aid] -eq 'catalog') {
+            $cc = $Catalog[$aid]
+            $mats = @(Get-List $cc 'match')
+            $l = Get-Prop $cc 'label'; if ($l) { $lbl = [string]$l }
+            if ($ovOne) {
+                $om = Get-Prop $ovOne 'match'; if ($om) { $mats = @(Get-List $ovOne 'match') }
+                $ol = Get-Prop $ovOne 'label'; if ($ol) { $lbl = [string]$ol }
+            }
+        } else {
+            foreach ($cc in Get-List $Raw 'customClients') {
+                if ([string](Get-Prop $cc 'id') -ne $aid) { continue }
+                $mats = @(Get-List $cc 'match')
+                $l = Get-Prop $cc 'label'; if ($l) { $lbl = [string]$l }
+                break
+            }
+            if ($grp -ne 'work' -and -not $seen.ContainsKey($aid)) {
+                foreach ($cc in Get-List $Raw 'customClients') {
+                    if ([string](Get-Prop $cc 'id') -ne $aid) { continue }
+                    if ((Get-Prop $cc 'group') -eq 'work') { $grp = 'work' }
+                    break
+                }
+            }
+            if ($ovOne) {
+                $om = Get-Prop $ovOne 'match'; if ($om) { $mats = @(Get-List $ovOne 'match') }
+                $ol = Get-Prop $ovOne 'label'; if ($ol) { $lbl = [string]$ol }
+            }
+        }
+        foreach ($m in $mats) {
+            if (-not $m) { continue }
+            $mn = [string](Get-Prop $m 'name')
+            if (-not $mn) { continue }
+            $k = $mn.ToLowerInvariant()
+            if ($grp -eq 'work') { if (-not $workOwners.ContainsKey($k)) { $workOwners[$k] = @{ name = $mn; label = $lbl } } }
+            elseif (-not $persOwners.ContainsKey($k)) { $persOwners[$k] = @{ name = $mn; label = $lbl } }
+        }
+    }
+    foreach ($k in @($workOwners.Keys)) {
+        if (-not $persOwners.ContainsKey($k)) { continue }
+        $w = $workOwners[$k]; $p = $persOwners[$k]
+        $issues += @{ Level = 'error'; Text = "Процесс '$($w.name)' указан и в рабочей («$($w.label)»), и в личной («$($p.label)») группе: монитор проверит рабочую группу первой — личная проверка для него не сработает." }
     }
 
     # grace period. Оба ключа сразу после ConvertFrom-Json невозможны (ключи,

@@ -500,6 +500,57 @@ Check 'редактор: members work после чистки' (@($script:Raw.gr
 Check 'редактор: повторная чистка ничего не меняет' ((Remove-EmptyIds) -eq $false)
 
 
+
+Write-Host '--- находка 45: валидатор — пересечение процессов между группами ---'
+$cfg45 = [pscustomobject]@{
+    activeClients = @('ngate','happ')
+    groups = @([pscustomobject]@{ id='work'; members=@('ngate') }, [pscustomobject]@{ id='personal'; members=@('happ') })
+    clientOverrides = [pscustomobject]@{ ngate = [pscustomobject]@{ match = @([pscustomobject]@{ name='Happ' }) } }
+}
+$i45 = Test-ConfigIssues $cfg45 $catalog $null
+Check 'пересечение work↔personal (override match): ошибка' ((HasText $i45 'указан и в рабочей') -and (Test-HasErrors $i45))
+Check 'пересечение: сообщение называет процесс и обе программы' ((HasText $i45 "'Happ'") -and (HasText $i45 '«NGate»') -and (HasText $i45 '«Happ»'))
+Check 'пересечение: объясняет приоритет рабочей группы' (HasText $i45 'монитор проверит рабочую группу первой')
+
+$cfg45b = [pscustomobject]@{
+    activeClients = @('ngate','happ')
+    groups = @([pscustomobject]@{ id='work'; members=@('ngate') }, [pscustomobject]@{ id='personal'; members=@('happ') })
+}
+$i45 = Test-ConfigIssues $cfg45b $catalog $null
+Check 'регрессия: валидный конфиг — без ошибок пересечения' (-not (HasText $i45 'указан и в рабочей'))
+
+# уточнённый personal-матчер (Happ → xray parentName) и «голый» xray в рабочей своей программы
+$cfg45c = [pscustomobject]@{
+    activeClients = @('happ','workx')
+    groups = @([pscustomobject]@{ id='work'; members=@('workx') }, [pscustomobject]@{ id='personal'; members=@('happ') })
+    customClients = @([pscustomobject]@{ id='workx'; label='Рабочая X'; group='work'; match=@([pscustomobject]@{ name='xray' }) })
+}
+$i45 = Test-ConfigIssues $cfg45c $catalog $null
+Check 'пересечение с уточнённым ядром personal: тоже ошибка' ((HasText $i45 "'xray'") -and (HasText $i45 'указан и в рабочей') -and (Test-HasErrors $i45))
+
+# обе программы в рабочей группе с одним именем — не пересечение групп
+$cfg45d = [pscustomobject]@{
+    activeClients = @('ngate','iva')
+    groups = @([pscustomobject]@{ id='work'; members=@('ngate','iva') }, [pscustomobject]@{ id='personal'; members=@() })
+    clientOverrides = [pscustomobject]@{ iva = [pscustomobject]@{ match = @([pscustomobject]@{ name='ngateclient' }) } }
+}
+$i45 = Test-ConfigIssues $cfg45d $catalog $null
+Check 'обе в рабочей с общим процессом: не ошибка пересечения' (-not (HasText $i45 'указан и в рабочей'))
+
+# activeClients вне групп и дубль группы (находка 18) — на месте
+$cfg45e = [pscustomobject]@{
+    activeClients = @('ngate','iva')
+    groups = @([pscustomobject]@{ id='work'; members=@('ngate') })
+}
+$i45 = Test-ConfigIssues $cfg45e $catalog $null
+Check 'activeClients вне групп: предупреждение с текстом «не входит ни в одну группу»' (HasText $i45 "'iva' не входит ни в одну группу")
+$cfg45f = [pscustomobject]@{
+    activeClients = @('ngate','happ')
+    groups = @([pscustomobject]@{ id='personal'; members=@('happ') }, [pscustomobject]@{ id='personal'; members=@('ngate') })
+}
+$i45 = Test-ConfigIssues $cfg45f $catalog $null
+Check 'две группы personal: ошибка' ((HasText $i45 "группа 'personal' указана дважды") -and (Test-HasErrors $i45))
+
 Write-Host '--- находка 19: конфликты только с наблюдаемыми (Active), уточнения матчеров ---'
 $effEmpty = Eff ([pscustomobject]@{})
 $c19 = Test-ProgramConflict 'My' @('xray') 'personal' '' $effEmpty
