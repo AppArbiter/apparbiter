@@ -28,7 +28,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppTitle = 'AppArbiter — редактор конфигурации'
-$AppVersion = '1.20.35'
+$AppVersion = '1.20.36'
 $MonitorTaskName = 'AppArbiterMonitor'
 
 # %ProgramData% есть только на Windows; вне Windows (проверки в ВМ) — папка скрипта.
@@ -230,7 +230,15 @@ function Test-ConfigIssues($Raw, $Catalog, [string]$ParseError) {
             continue
         }
         $names = @()
-        foreach ($m in Get-List $cc 'match') { if ($m -and (Get-Prop $m 'name')) { $names += [string](Get-Prop $m 'name') } }
+        foreach ($m in Get-List $cc 'match') {
+            if ($m -and (Get-Prop $m 'name')) {
+                $names += [string](Get-Prop $m 'name')
+                $mnExe = [string](Get-Prop $m 'name')
+                if ($mnExe.Trim().ToLowerInvariant().EndsWith('.exe')) {
+                    $issues += @{ Level = 'warn'; Text = "customClients '$cid': имя процесса '$mnExe' с расширением .exe — монитор сравнивает имена без .exe, правило не сработает." }
+                }
+            }
+        }
         if (-not $names) {
             $issues += @{ Level = 'error'; Text = "customClients '$cid': в match нет ни одного имени процесса — запись будет пропущена." }
             continue
@@ -334,7 +342,15 @@ function Test-ConfigIssues($Raw, $Catalog, [string]$ParseError) {
             if ($null -eq $o) { $issues += @{ Level = 'error'; Text = "clientOverrides '$($p.Name)': пустая правка." }; continue }
             if ($o.PSObject.Properties.Match('match').Count -gt 0) {
                 $names = @()
-                foreach ($m in Get-List $o 'match') { if ($m -and (Get-Prop $m 'name')) { $names += 1 } }
+                foreach ($m in Get-List $o 'match') {
+                    if ($m -and (Get-Prop $m 'name')) {
+                        $names += 1
+                        $mnExe = [string](Get-Prop $m 'name')
+                        if ($mnExe.Trim().ToLowerInvariant().EndsWith('.exe')) {
+                            $issues += @{ Level = 'warn'; Text = "clientOverrides '$($p.Name)': имя процесса '$mnExe' с расширением .exe — монитор сравнивает имена без .exe, правило не сработает." }
+                        }
+                    }
+                }
                 if (-not $names) {
                     $issues += @{ Level = 'warn'; Text = "clientOverrides '$($p.Name)': пустой match — монитор оставит имена из каталога." }
                 }
@@ -871,6 +887,27 @@ function Remove-CustomClient([string]$Id) {
 
 # ---------- программы: проверка конфликтов и запись ----------
 
+# Находка 46: имя процесса — без расширения .exe. Монитор сравнивает имя процесса уже
+# без него (GetBaseName), поэтому сохранённое «happ.exe» не совпало бы никогда.
+# Срезаем завершающий .exe (регистр не важен) и пробелы; регистр букв не меняем.
+function Normalize-ProcessName([string]$Name) {
+    $s = ([string]$Name).Trim()
+    if ($s.Length -ge 4 -and $s.ToLowerInvariant().EndsWith('.exe')) { $s = $s.Substring(0, $s.Length - 4).Trim() }
+    return $s
+}
+
+# Нормализованный список имён без пустых и дублей (регистр не важен, первый вариант остаётся).
+function Get-NormalizedProcesses($Processes) {
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    $out = @()
+    foreach ($p in @($Processes)) {
+        $n = Normalize-ProcessName ([string]$p)
+        if (-not $n) { continue }
+        if ($seen.Add($n)) { $out += $n }
+    }
+    return $out
+}
+
 # Чистая проверка перед добавлением/изменением программы (покрыта харнессом).
 # Возвращает @{ Errors = @(); Warnings = @() }.
 function Test-ProgramConflict([string]$Label, [string[]]$Processes, [string]$Group, [string]$ExcludeId, $Effective) {
@@ -883,7 +920,7 @@ function Test-ProgramConflict([string]$Label, [string[]]$Processes, [string]$Gro
     $errors = @(); $warnings = @()
     $lbl = ([string]$Label).Trim()
     if (-not $lbl) { $errors += 'Название не заполнено.' }
-    $procs = @($Processes | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ } | Select-Object -Unique)
+    $procs = @(Get-NormalizedProcesses $Processes)
     if (@($procs).Count -eq 0) { $errors += 'Не указан ни один процесс.' }
     $lblKey = $lbl.ToLowerInvariant()
     $grpRu = 'личном'
@@ -1104,7 +1141,9 @@ function Get-EffectiveMatchers([string]$Id) {
 
 function Set-Program([string]$Id, [string]$Label, [string[]]$Processes, [string[]]$Services, [string]$Group) {
     if (-not $Id) { $Id = 'custom-' + ([guid]::NewGuid().ToString('N').Substring(0, 8)) }
-    $wanted = @($Processes | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ } | Select-Object -Unique)
+    # Находка 46: имена нормализуются (без .exe, без пробелов, дубли по регистру) — иначе
+    # «happ.exe» не совпало бы с именем процесса без расширения.
+    $wanted = @(Get-NormalizedProcesses $Processes)
     # Уточнения (parentName/pathContains/cmdlineContains) прежних матчеров сохраняются,
     # новые имена получают простой матчер по имени (находка 05).
     $match = @(Merge-ProgramMatchers @(Get-EffectiveMatchers $Id) $wanted)
@@ -1424,6 +1463,13 @@ function Show-ProgramCard($Client, [bool]$IsNew, [string]$Group) {
     $tProc.ScrollBars = 'Vertical'
     $tProc.Location = New-Object System.Drawing.Point 12, 82
     $tProc.Size = New-Object System.Drawing.Size 600, 120
+    # Находка 46: при уходе фокуса убираем .exe и пробелы, чтобы «happ.exe» из диспетчера
+    # задач превращался в «happ» (иначе правило не совпадёт с именем процесса).
+    $tProc.add_Leave({
+        $norm = @(Get-NormalizedProcesses ($tProc.Text -split "\r?\n"))
+        $txt = ($norm -join "`r`n")
+        if ($txt -ne $tProc.Text) { $tProc.Text = $txt }
+    })
     $dlg.Controls.Add($tProc)
 
     $l3 = New-Object System.Windows.Forms.Label
@@ -1480,7 +1526,7 @@ function Show-ProgramCard($Client, [bool]$IsNew, [string]$Group) {
     }
 
     $btnFind.add_Click({
-        $procs = @($tProc.Text -split "\r?\n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        $procs = @(Get-NormalizedProcesses ($tProc.Text -split "\r?\n"))
         if (@($procs).Count -eq 0) { $lblMsg.ForeColor = [System.Drawing.Color]::Firebrick; $lblMsg.Text = 'Сначала укажите процессы.'; return }
         $found = @(Find-ServicesForProcesses $procs)
         if (@($found).Count -eq 0) {
@@ -1495,7 +1541,7 @@ function Show-ProgramCard($Client, [bool]$IsNew, [string]$Group) {
     })
 
     $ok.add_Click({
-        $procs = @($tProc.Text -split "\r?\n" | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
+        $procs = @(Get-NormalizedProcesses ($tProc.Text -split "\r?\n"))
         $svcs = @($tSvc.Text -split "\r?\n" | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
         $exId = ''
         if ($Client) { $exId = [string]$Client.Id }

@@ -3,6 +3,32 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.36] — 2026-12-15
+
+### Исправлено (находка 46)
+- **Имена процессов в редакторе нормализуются: `.exe` срезается.** Подсказка карточки
+  требует имена без `.exe`, но ввод не нормализовался; монитор сравнивает имя процесса без
+  расширения (`GetBaseName`), поэтому сохранённое `happ.exe` (имя скопировано из диспетчера
+  задач) не совпало бы никогда — программа молча не наблюдалась.
+- `Normalize-ProcessName` (`Trim()`, срез завершающего `.exe` без учёта регистра) и
+  `Get-NormalizedProcesses` (плюс дедупликация без учёта регистра) применяются в
+  `Set-Program`, `Test-ProgramConflict` и в карточке: разбор поля («Найти службы», «OK») и
+  `add_Leave` (нормализация поля при уходе фокуса).
+- Валидатор: предупреждение об именах с `.exe` в `customClients[].match` и
+  `clientOverrides.<id>.match` («монитор сравнивает имена без .exe, правило не сработает»).
+- `USER_INSTRUCTIONS.md`, `docs/ARCHITECTURE.md` §6.3.
+
+### OpenSpec
+- `client-configuration`: ADDED «Process names are normalized without .exe» (5 сценариев);
+  дельта `process-names-without-exe` заархивирована.
+
+### Проверки
+- `tools/config-editor-test.ps1` 216 → 232: `Normalize-ProcessName` (`Happ.EXE`, `' foo.exe '`,
+  `.exe`, `my.exe.tool`); `Set-Program` с `happ.exe`/`Happ.EXE`/` foo ` → `match` = `foo,happ`;
+  `Test-ProgramConflict` с `xray.exe` (в т.ч. ловит уточнённое ядро Happ); валидатор —
+  предупреждения про `.exe` в override и customClients; статика карточки и `Set-Program`.
+  `docs-test` 187 → 189.
+
 ## [1.20.35] — 2026-12-15
 
 ### Исправлено (находка 45)

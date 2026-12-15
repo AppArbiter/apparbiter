@@ -228,6 +228,8 @@ Check 'находка 19: USER_INSTRUCTIONS — конфликты только 
 Check 'находка 19: ARCHITECTURE — Test-ProgramConflict только Active и уточнения' ((Read-Text 'docs/ARCHITECTURE.md').Contains('`Test-ProgramConflict` | Проверка перед добавлением/правкой программы: только наблюдаемые (`Active`) записи'))
 Check 'находка 45: USER_INSTRUCTIONS — валидатор ловит пересечение процессов между группами' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('пересечение имён процессов между рабочей и личной группами (ошибка'))
 Check 'находка 45: ARCHITECTURE — Test-ConfigIssues и пересечение work↔personal' ((Read-Text 'docs/ARCHITECTURE.md').Contains('пересечение имён процессов активных клиентов'))
+Check 'находка 46: USER_INSTRUCTIONS — редактор сам срезает .exe' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('Редактор и карточка программы сами срезают `.exe` и пробелы'))
+Check 'находка 46: ARCHITECTURE — нормализация имён процессов' ((Read-Text 'docs/ARCHITECTURE.md').Contains('имена процессов в редакторе нормализуются (`Normalize-ProcessName`'))
 Check 'харнесс индекса программ' (Test-Path (Join-Path $repo 'tools/exe-index-test.ps1'))
 Check 'CI: харнесс индекса программ' ((Read-Text '.github/workflows/docs.yml').Contains('exe-index-test.ps1'))
 Check 'харнесс хода установки' (Test-Path (Join-Path $repo 'tools/install-flow-test.ps1'))

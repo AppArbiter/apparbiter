@@ -11,7 +11,7 @@ $want = @('Read-ConfigRaw','Get-CatalogMap','Get-Prop','Get-List','Get-Effective
           'Format-IssueReport','Test-HasErrors','Save-ConfigAtomic','Set-RawProp','Set-ClientActive',
           'Remove-FromGroups','Set-ClientGroup','Remove-CustomClient','Reset-Override','Remove-EmptyIds',
           'Test-ProgramConflict','Sync-ActiveClients','Set-Program','Remove-Program','Get-ClientPolicy','Get-ServicePolicyRu','Set-ClientServicePolicy',
-          'Test-MatcherRefined','Get-MatcherKey','Test-MatchersSame','Merge-ProgramMatchers','Get-DroppedRefinedMatchers','Get-EffectiveMatchers','Repair-ActiveClientsGroups')
+          'Test-MatcherRefined','Get-MatcherKey','Test-MatchersSame','Merge-ProgramMatchers','Get-DroppedRefinedMatchers','Get-EffectiveMatchers','Repair-ActiveClientsGroups','Normalize-ProcessName','Get-NormalizedProcesses')
 $defs = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)
 foreach ($name in $want) {
     $f = $defs | Where-Object { $_.Name -eq $name }
@@ -500,6 +500,52 @@ Check 'редактор: members work после чистки' (@($script:Raw.gr
 Check 'редактор: повторная чистка ничего не меняет' ((Remove-EmptyIds) -eq $false)
 
 
+
+
+Write-Host '--- находка 46: имена процессов без .exe ---'
+Check 'нормализация: .exe срезан (регистр не важен)' ((Normalize-ProcessName 'Happ.EXE') -ceq 'Happ')
+Check 'нормализация: пробелы убраны' ((Normalize-ProcessName ' foo.exe ') -ceq 'foo')
+Check 'нормализация: без .exe — как есть' ((Normalize-ProcessName 'xray') -ceq 'xray')
+Check 'нормализация: .exe не в конце не трогаем' ((Normalize-ProcessName 'my.exe.tool') -ceq 'my.exe.tool')
+Check 'нормализация: одно «.exe» — пусто' ((Normalize-ProcessName '.exe') -ceq '')
+$n46 = @(Get-NormalizedProcesses @('happ.exe','Happ.EXE',' foo ','','.exe'))
+Check 'список: .exe снят, дубль по регистру, пустые убраны' ((@($n46) -join ',') -eq 'happ,foo')
+
+$script:Catalog = $catalog
+$script:Raw = [pscustomobject]@{
+    schemaVersion = 2; activeClients = @()
+    groups = @([pscustomobject]@{ id='work'; members=@() }, [pscustomobject]@{ id='personal'; members=@() })
+    customClients = @()
+}
+$id46 = Set-Program '' 'Моя утилита' @('happ.exe','Happ.EXE',' foo ') @() 'personal'
+$cc46 = @(Get-Prop $script:Raw 'customClients' | Where-Object { (Get-Prop $_ 'id') -eq $id46 })[0]
+$m46 = @(Get-Prop $cc46 'match' | ForEach-Object { [string](Get-Prop $_ 'name') })
+Check 'Set-Program: match = foo, happ (нормализовано, дубль снят)' (((@($m46) | Sort-Object) -join ',') -eq 'foo,happ')
+
+$effTok = Eff ([pscustomobject]@{})
+$c46 = Test-ProgramConflict 'Моя' @('xray.exe') 'personal' '' $effTok
+Check 'Test-ProgramConflict: xray.exe нормализуется и не конфликтует' ((@($c46.Errors).Count -eq 0) -and (@($c46.Warnings).Count -eq 0))
+$cfgTok = [pscustomobject]@{ activeClients = @('happ'); groups = @([pscustomobject]@{ id='work'; members=@() }, [pscustomobject]@{ id='personal'; members=@('happ') }) }
+$effTok = Eff $cfgTok
+$c46 = Test-ProgramConflict 'Моя' @('xray.exe') 'personal' '' $effTok
+Check 'Test-ProgramConflict: xray.exe ловит уточнённое ядро Happ' ((@($c46.Errors).Count -eq 0) -and (($c46.Warnings -join ' ') -match 'ядро с уточнением'))
+
+$cfg46 = [pscustomobject]@{
+    activeClients = @('happ')
+    groups = @([pscustomobject]@{ id='work'; members=@() }, [pscustomobject]@{ id='personal'; members=@('happ') })
+    customClients = @([pscustomobject]@{ id='myvpn'; label='MyVPN'; group='personal'; match=@([pscustomobject]@{ name='happ.exe' }) })
+    clientOverrides = [pscustomobject]@{ xray = [pscustomobject]@{ match = @([pscustomobject]@{ name='xray.exe' }) } }
+}
+$i46 = Test-ConfigIssues $cfg46 $catalog $null
+Check 'валидатор: xray.exe в override — предупреждение' ((HasText $i46 "clientOverrides 'xray'") -and (HasText $i46 'с расширением .exe'))
+Check 'валидатор: happ.exe в customClients — предупреждение' ((HasText $i46 "customClients 'myvpn'") -and (HasText $i46 'с расширением .exe'))
+Check 'валидатор: это предупреждения, не ошибки' ((ErrCount $i46) -eq 0)
+$i46 = Test-ConfigIssues $cfg45b $catalog $null
+Check 'валидатор: чистые имена — без предупреждений про .exe' (-not (HasText $i46 'с расширением .exe'))
+
+Check 'карточка: разбор процессов нормализует .exe (оба места)' (([regex]::Matches($src, 'Get-NormalizedProcesses \(\$tProc\.Text -split')).Count -ge 2)
+Check 'карточка: add_Leave нормализует поле процессов' ($src.Contains('$tProc.add_Leave({') -and $src.Contains('$norm = @(Get-NormalizedProcesses ($tProc.Text -split'))
+Check 'Edit: Set-Program использует Get-NormalizedProcesses' ($src.Contains('$wanted = @(Get-NormalizedProcesses $Processes)'))
 
 Write-Host '--- находка 45: валидатор — пересечение процессов между группами ---'
 $cfg45 = [pscustomobject]@{
