@@ -282,6 +282,61 @@ $upd39 = Get-FunctionText 'Invoke-Update'
 Ok 'Update: трей запоминается до остановки' (($upd39.IndexOf('Test-TrayRunning') -ge 0) -and ($upd39.IndexOf('Test-TrayRunning') -lt $upd39.IndexOf('Stop-TrayProcesses')))
 Ok 'Update: Start-TrayNow по флагу трея или не-Silent' ($upd39.Contains('if ($trayWasRunning -or -not $Silent) { Start-TrayNow }'))
 
+Write-Host '--- находка 40: отмена в GUI — не «WinForms недоступен» ---'
+foreach ($n in @('Test-GuiCancelled', 'Select-Clients', 'Select-ClientsConsole', 'Select-Components', 'Select-ComponentsConsole')) {
+    . ([scriptblock]::Create((Get-FunctionText $n)))
+}
+$script:GuiClientsResult = $null
+$script:GuiComponentsResult = $null
+$script:ReadHostCalls = 0
+$script:ReadHostAnswer = ''
+function Select-ClientsGui($clients, [string]$title, [string[]]$preselect, [bool]$ShowNote = $true) { return $script:GuiClientsResult }
+function Select-ComponentsGui { return $script:GuiComponentsResult }
+function Read-Host { param([string]$Prompt) $script:ReadHostCalls++; return $script:ReadHostAnswer }
+$cliTest = @([pscustomobject]@{ id = 'happ'; label = 'Happ'; defaultGroup = 'personal' })
+Ok 'отмена: сигнал @{cancelled} распознан' (Test-GuiCancelled @{ cancelled = $true })
+Ok 'отмена: $null — не отмена (GUI недоступен)' (-not (Test-GuiCancelled $null))
+Ok 'отмена: выбор — не отмена' (-not (Test-GuiCancelled @('happ')))
+$script:GuiClientsResult = @{ cancelled = $true }
+$script:ReadHostCalls = 0
+$threw = $false; $ex = $null
+try { [void](Select-Clients $cliTest 'T' @('happ') $true) } catch { $threw = $true; $ex = $_.Exception }
+Ok 'Clients: отмена GUI бросает OperationCanceledException' ($threw -and ($ex -is [System.OperationCanceledException]) -and ($ex.Message -match 'Установка отменена'))
+Ok 'Clients: при отмене GUI Read-Host не вызывается' ($script:ReadHostCalls -eq 0)
+$script:GuiClientsResult = $null
+$script:ReadHostCalls = 0
+$script:ReadHostAnswer = 'all'
+$rCli = Select-Clients $cliTest 'T' @() $true
+Ok 'Clients: GUI=$null → консольный fallback (Read-Host вызван)' ($script:ReadHostCalls -eq 1)
+Ok 'Clients: fallback вернул выбор' (@($rCli) -contains 'happ')
+$script:GuiClientsResult = @('happ')
+$script:ReadHostCalls = 0
+$rCli2 = Select-Clients $cliTest 'T' @() $true
+Ok 'Clients: выбор из GUI возвращён' (@($rCli2) -contains 'happ')
+Ok 'Clients: при выборе GUI Read-Host не вызывается' ($script:ReadHostCalls -eq 0)
+$script:GuiComponentsResult = @{ cancelled = $true }
+$script:ReadHostCalls = 0
+$threw = $false; $ex = $null
+try { [void](Select-Components $true) } catch { $threw = $true; $ex = $_.Exception }
+Ok 'Components: отмена GUI бросает OperationCanceledException' ($threw -and ($ex -is [System.OperationCanceledException]) -and ($ex.Message -match 'Установка отменена'))
+Ok 'Components: при отмене GUI Read-Host не вызывается' ($script:ReadHostCalls -eq 0)
+$script:GuiComponentsResult = $null
+$script:ReadHostCalls = 0
+$script:ReadHostAnswer = '2'
+$rComp = Select-Components $true
+Ok 'Components: GUI=$null → консольный fallback (Read-Host вызван)' ($script:ReadHostCalls -eq 1)
+Ok 'Components: fallback вернул выбор' ($rComp -eq 'guard')
+$script:GuiComponentsResult = 'launcher'
+$script:ReadHostCalls = 0
+$rComp2 = Select-Components $true
+Ok 'Components: выбор из GUI возвращён' ($rComp2 -eq 'launcher')
+Ok 'Components: при выборе GUI Read-Host не вызывается' ($script:ReadHostCalls -eq 0)
+$scg = Get-FunctionText 'Select-ClientsGui'
+Ok 'ClientsGui: отмена — отдельный сигнал' ($scg.Contains('return @{ cancelled = $true }'))
+$scg2 = Get-FunctionText 'Select-ComponentsGui'
+Ok 'ComponentsGui: отмена — отдельный сигнал' ($scg2.Contains('return @{ cancelled = $true }'))
+Ok 'верхний catch: отмена — «Установка отменена.», код 0' ($src.Contains('} catch [System.OperationCanceledException] {') -and $src.Contains("Show-Info 'Установка отменена.'`r`n    exit 0"))
+
 Write-Host '--- лог установщика ---'
 $script:InstallLogFile = Join-Path ([System.IO.Path]::GetTempPath()) ('apparbiter-install-log-' + [guid]::NewGuid().ToString('N') + '.log')
 Write-InstallLog 'тестовая строка лога'

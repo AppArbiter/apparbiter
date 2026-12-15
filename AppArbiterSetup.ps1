@@ -36,7 +36,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.58'
+$AppVersion   = '1.20.59'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -306,7 +306,7 @@ function Select-ClientsGui($clients, [string]$title, [string[]]$preselect, [bool
     $all.Checked = ($list.Items.Count -gt 0 -and $cnt -eq $list.Items.Count)
     $script:AllSync = $false
     $res = $form.ShowDialog()
-    if ($res -ne [System.Windows.Forms.DialogResult]::OK) { $form.Dispose(); return $null }
+    if ($res -ne [System.Windows.Forms.DialogResult]::OK) { $form.Dispose(); return @{ cancelled = $true } }
     $picked = @()
     for ($i = 0; $i -lt $list.Items.Count; $i++) {
         if ($list.GetItemChecked($i)) { $picked += $clients[$i].id }
@@ -349,9 +349,16 @@ function Select-ClientsConsole($clients, [string]$title, [string[]]$preselect, [
     return ,@($picked | Select-Object -Unique)
 }
 
+# Отмена в GUI — отдельный сигнал @{ cancelled = $true }; $null значит только «WinForms недоступен».
+function Test-GuiCancelled($value) {
+    if ($null -eq $value) { return $false }
+    if ($value -is [System.Collections.IDictionary]) { return [bool]$value['cancelled'] }
+    return $false
+}
 function Select-Clients($clients, [string]$title, [string[]]$preselect, [bool]$useGui, [bool]$ShowNote = $true) {
     if ($useGui) {
         $g = Select-ClientsGui $clients $title $preselect $ShowNote
+        if (Test-GuiCancelled $g) { throw (New-Object System.OperationCanceledException 'Установка отменена.') }
         if ($null -ne $g) { return ,$g }
         Show-Warn 'GUI недоступен — переключаюсь на консольный выбор.'
     }
@@ -1161,10 +1168,9 @@ function Select-ComponentsGui {
     $form.ClientSize = New-Object System.Drawing.Size(716, ($y + 56))
 
     $res = $form.ShowDialog()
-    $key = $null
-    if ($res -eq [System.Windows.Forms.DialogResult]::OK) {
-        foreach ($rb in $radios) { if ($rb.Checked) { $key = [string]$rb.Tag } }
-    }
+    if ($res -ne [System.Windows.Forms.DialogResult]::OK) { $form.Dispose(); return @{ cancelled = $true } }
+    $key = 'all'
+    foreach ($rb in $radios) { if ($rb.Checked) { $key = [string]$rb.Tag } }
     $form.Dispose()
     return $key
 }
@@ -1187,6 +1193,7 @@ function Select-ComponentsConsole {
 function Select-Components([bool]$useGui) {
     if ($useGui) {
         $r = Select-ComponentsGui
+        if (Test-GuiCancelled $r) { throw (New-Object System.OperationCanceledException 'Установка отменена.') }
         if ($null -ne $r -and $r -ne '') { return $r }
         Show-Warn 'GUI недоступен — переключаюсь на консольный выбор.'
     }
@@ -2799,6 +2806,9 @@ try {
             'Configure' { Invoke-Configure }
         }
     }
+} catch [System.OperationCanceledException] {
+    Show-Info 'Установка отменена.'
+    exit 0
 } catch {
     Show-Err $_.Exception.Message
     exit 1

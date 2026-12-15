@@ -3,6 +3,32 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.59] — 2026-12-15
+
+### Исправлено (находка 40)
+- **«Отмена» в окне выбора состава или клиентов больше не превращается в консольный
+  вопрос.** GUI-функции возвращали `$null` и при недоступном WinForms, и при
+  «Отмена»/Esc/крестике; `Select-Clients` и `Select-Components` трактовали `$null` как
+  «GUI недоступен» и уходили в `Read-Host` (при скрытой консоли установка зависала).
+- `AppArbiterSetup.ps1`: `Select-ClientsGui` и `Select-ComponentsGui` при не-OK
+  результате `ShowDialog` возвращают `@{ cancelled = $true }`, `$null` — только
+  недоступный WinForms; `Test-GuiCancelled` распознаёт сигнал; `Select-Clients` и
+  `Select-Components` при отмене бросают `System.OperationCanceledException` без
+  консольного fallback; верхний `catch` печатает «Установка отменена.» и выходит с
+  кодом 0. `Select-ComponentsGui` без отмеченного варианта возвращает `all`.
+- `docs/ARCHITECTURE.md` (regression checklist), `USER_INSTRUCTIONS.md`: отмена в окне
+  выбора прерывает установку.
+
+### OpenSpec
+- `install-and-startup`: ADDED «GUI cancel stops selection» (3 сценария); дельта
+  `gui-cancel-stops-selection` заархивирована.
+
+### Проверки
+- `tools/install-flow-test.ps1` 68 → 86: `Test-GuiCancelled`; для `Select-Clients` и
+  `Select-Components` — отмена GUI (исключение, `Read-Host` не вызывается), `$null`
+  (консольный fallback), выбор из GUI; статические проверки сигналов и верхнего
+  `catch`. `docs-test` 232 → 234.
+
 ## [1.20.58] — 2026-12-15
 
 ### Исправлено (находка 39)
