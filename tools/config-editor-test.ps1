@@ -631,6 +631,11 @@ Check 'валидный конфиг: проблемных записей нет
 Check 'UI: кнопка «Проблемные» и обработчик с Remove-ProblemRecord' ($src.Contains('$btnProblems.add_Click({') -and $src.Contains('Remove-ProblemRecord $script:Raw $prob[$i]'))
 Check 'UI: Refresh-Ui обновляет кнопку проблемных' ($src.Contains('$btnProblems.Enabled = (@($prob).Count -gt 0)'))
 
+Write-Host '--- находка 25: пустой activeClients — предупреждение о режиме ожидания ---'
+$e25 = Test-ConfigIssues ([pscustomobject]@{ activeClients = @(); groups = @([pscustomobject]@{ id='work'; members=@() }, [pscustomobject]@{ id='personal'; members=@() }) }) $catalog $null
+Check 'валидатор: пустой activeClients — предупреждение «режим ожидания»' (@($e25 | Where-Object { $_.Text -like '*режим ожидания*' }).Count -eq 1)
+Check 'валидатор: старого текста про «состав по умолчанию» нет' (@($e25 | Where-Object { $_.Text -like '*состав по умолчанию*' }).Count -eq 0)
+
 Write-Host '--- находка 47: вопрос о несохранённых изменениях при закрытии ---'
 $script:Raw = [pscustomobject]@{
     schemaVersion = 2; activeClients = @('happ')

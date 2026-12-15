@@ -249,6 +249,8 @@ Check 'находка 10: AGENT-GUIDE — перезапуск не нужен' 
 Check 'находка 26: ARCHITECTURE — CheckInitialState после каждой переподписки' ((Read-Text 'docs/ARCHITECTURE.md').Contains('После каждой (пере)подписки `RestartWatcher` сам вызывает `CheckInitialState()`'))
 Check 'находка 27: ARCHITECTURE — _lock только состояние, операции служб вне lock' ((Read-Text 'docs/ARCHITECTURE.md').Contains('**Блокировка (находка 27):** `_lock` защищает только состояние правил'))
 Check 'находка 27: ARCHITECTURE — StartupGraceSec не пауза перед остановкой' ((Read-Text 'docs/ARCHITECTURE.md').Contains('`StartupGraceSec` — только стартовый grace, не пауза перед остановкой после выхода GUI'))
+Check 'находка 25: ARCHITECTURE — явный пустой activeClients = режим ожидания' ((Read-Text 'docs/ARCHITECTURE.md').Contains('Явный `[]` — «ничего не наблюдать»: монитор в режиме ожидания'))
+Check 'находка 25: USER_INSTRUCTIONS — пустой список = режим ожидания' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('Пустой список `[]` — осознанное «ничего не наблюдать»'))
 Check 'харнесс индекса программ' (Test-Path (Join-Path $repo 'tools/exe-index-test.ps1'))
 Check 'CI: харнесс индекса программ' ((Read-Text '.github/workflows/docs.yml').Contains('exe-index-test.ps1'))
 Check 'харнесс хода установки' (Test-Path (Join-Path $repo 'tools/install-flow-test.ps1'))

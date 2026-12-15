@@ -372,6 +372,19 @@ Check 'Get-ClientServices: собирает владельцев службы (o
 Check 'Get-ClientServices: владельцы из каталога, custom и override' (($gcsFn33 -match "Properties\.Name -contains 'clientOverrides'") -and ($gcsFn33 -match "Properties\.Name -contains 'customClients'") -and ($gcsFn33 -match "Properties\.Name -contains 'services'"))
 
 
+Write-Host '--- находка 25: пустой activeClients — режим ожидания ---'
+$c = WithConfig ([pscustomobject]@{ activeClients = @() })
+Check 'activeClients: [] -> нет наблюдаемых' ((@($c.WorkNames).Count -eq 0) -and (@($c.PersonalNames).Count -eq 0) -and (@($c.ServiceNames).Count -eq 0))
+Check 'activeClients: [] -> строка про режим ожидания' (HasLog $c 'режиме ожидания')
+$c = WithConfig ([pscustomobject]@{ activeClients = @($null, '', '   ') })
+Check 'activeClients: пустые значения -> как пустой список' ((@($c.WorkNames).Count -eq 0) -and (HasLog $c 'режиме ожидания'))
+$c = WithConfig ([pscustomobject]@{ serviceCheckSec = 30 })
+Check 'без ключа activeClients -> состав по умолчанию' ((@($c.WorkNames) -contains 'ngateclient') -and (@($c.PersonalNames) -contains 'Happ'))
+$c = WithConfig ([pscustomobject]@{ activeClients = @('ngate') })
+Check 'activeClients [ngate] -> только ngate' ((@($c.WorkNames) -contains 'ngateclient') -and (@($c.PersonalNames).Count -eq 0))
+$c = WithConfig $null
+Check 'нет файла конфига -> состав по умолчанию' ((@($c.WorkNames) -contains 'ngateclient') -and (@($c.PersonalNames) -contains 'Happ'))
+
 Write-Host '--- находка 07: customClients[].services[] — службы своих программ ---'
 $c = WithConfig ([pscustomobject]@{
     activeClients = @('myvpn')

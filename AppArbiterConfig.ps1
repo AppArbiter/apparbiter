@@ -28,7 +28,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppTitle = 'AppArbiter — редактор конфигурации'
-$AppVersion = '1.20.46'
+$AppVersion = '1.20.47'
 $MonitorTaskName = 'AppArbiterMonitor'
 
 # %ProgramData% есть только на Windows; вне Windows (проверки в ВМ) — папка скрипта.
@@ -269,7 +269,7 @@ function Test-ConfigIssues($Raw, $Catalog, [string]$ParseError) {
         }
     }
     if (-not $activeSet.Count) {
-        $issues += @{ Level = 'warn'; Text = 'activeClients пуст — монитор возьмёт состав по умолчанию.' }
+        $issues += @{ Level = 'warn'; Text = 'activeClients пуст — монитор не будет наблюдать ни одной программы (режим ожидания).' }
     }
 
     # имена служб: они не могут быть членами групп

@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.0
 $ErrorActionPreference = 'SilentlyContinue'
 
-$AppVersion = '1.20.46'
+$AppVersion = '1.20.47'
 
 # Один экземпляр монитора (имя совпадает с проверкой в TrayIcon.ps1)
 $mutex = New-Object System.Threading.Mutex($false, 'Global\AppArbiterMonitor_v1')
@@ -137,12 +137,19 @@ function Resolve-AppConfig {
     }
     $result.GraceSec = $grace
 
-    # активные клиенты
-    $active = $null
-    if ($user -and $user.PSObject.Properties.Match('activeClients').Count -gt 0 -and $user.activeClients) {
-        $active = @($user.activeClients)
+    # активные клиенты (находка 25): явный пустой массив — «ничего не наблюдать»
+    # (режим ожидания), состав по умолчанию — только если ключа activeClients нет вовсе
+    # (старый конфиг) или конфига нет/не читается.
+    $active = @()
+    $hasActiveProp = $false
+    if ($user -and $user.PSObject.Properties.Match('activeClients').Count -gt 0) {
+        $hasActiveProp = $true
+        foreach ($aid in @($user.activeClients)) { if ($aid -and ([string]$aid).Trim()) { $active += [string]$aid } }
     }
-    if (-not $active) { $active = $DefaultActive }
+    if (-not $hasActiveProp) { $active = @($DefaultActive) }
+    if ($active.Count -eq 0) {
+        $result.Logs += 'config: наблюдаемых клиентов нет (activeClients пуст) — монитор в режиме ожидания'
+    }
 
     # карта групп из config.groups
     $groupMap = @{}
