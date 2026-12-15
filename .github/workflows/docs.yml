@@ -29,6 +29,9 @@ jobs:
         shell: pwsh
         run: ./tools/docs-test.ps1
 
+      - name: Fallback catalog sync check
+        run: python3 tools/sync-fallback.py --check
+
       - name: Линтер PowerShell 5.1
         shell: pwsh
         run: ./tools/check-ps.ps1

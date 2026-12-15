@@ -3,6 +3,33 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.48] — 2026-12-15
+
+### Исправлено (находка 30)
+- **Встроенный fallback-каталог больше не отстаёт от `clients.catalog.json`.** При
+  отсутствии каталога монитор брал ручной список из 6 клиентов: терялись `v2rayn` (из
+  дефолтного набора — лог «неизвестный клиент 'v2rayn' пропущен»), `incy` и остальные
+  33 записи.
+- Встроенная копия каталога (все 40 записей с матчерами, уточнениями и службами)
+  генерируется в `AppArbiter.ps1` между маркерами `fallback-catalog` скриптом
+  `tools/sync-fallback.py` (`--check` — синхрон; шаг в CI и проверка в `docs-test`).
+- **Уточнения матчеров (`pathContains`/`parentName`/`cmdlineContains`) действуют и для
+  рабочей группы.** `Resolve-AppConfig` передаёт work-матчеры в `MatcherSpecs` с группой
+  `work`; C# `ProcessGuard`: `Matcher.Group`, `GroupMatchersMatch`/`WorkProcessMatches`,
+  `WorkRunning()` учитывает уточнения, `Attribute()` пропускает work-матчеры,
+  `OnProcessStart` для work проверяет уточнения (не совпал и не личный → лог «не совпал с
+  уточнениями рабочего матчера»), общее с personal имя уходит в личную ветку; для старых
+  `matcherSpecs` без work-записей `Start()` синтезирует голые work-матчеры.
+- `docs/ARCHITECTURE.md` §3.1/§3.2/§9.2.1а, `USER_INSTRUCTIONS.md` («Общие ядра VPN»).
+
+### OpenSpec
+- `process-conflict-guard`: ADDED «Work group matchers honor refinements» (5 сценариев);
+  `client-configuration`: ADDED «Fallback catalog equals shipped catalog» (3 сценария);
+  дельта `work-matchers-and-fallback-catalog` заархивирована.
+
+### Проверки
+- `monitor-guard-test` 54 → 63, `service-policy-test` 157 → 164, `docs-test` 210 → 214.
+
 ## [1.20.47] — 2026-12-15
 
 ### Исправлено (находка 25)

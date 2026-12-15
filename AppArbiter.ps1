@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.0
 $ErrorActionPreference = 'SilentlyContinue'
 
-$AppVersion = '1.20.47'
+$AppVersion = '1.20.48'
 
 # Один экземпляр монитора (имя совпадает с проверкой в TrayIcon.ps1)
 $mutex = New-Object System.Threading.Mutex($false, 'Global\AppArbiterMonitor_v1')
@@ -56,15 +56,659 @@ function Resolve-AppConfig {
         catch { $result.Logs += "config: не удалось прочитать каталог $CatalogPath ($($_.Exception.Message))" }
     }
     if (-not $catalog) {
-        $result.Logs += 'config: каталог недоступен, использую встроенный дефолтный набор'
-        $catalog = @(
-            [pscustomobject]@{ id='ngate'; label='NGate'; defaultGroup='work'; service='ngatetunservice'; match=@([pscustomobject]@{name='ngateclient'}) },
-            [pscustomobject]@{ id='iva'; label='IVA Connect'; defaultGroup='work'; service=$null; match=@([pscustomobject]@{name='IVA Connect'}) },
-            [pscustomobject]@{ id='onyx'; label='Onyx'; defaultGroup='work'; service=$null; match=@([pscustomobject]@{name='Onyx'}) },
-            [pscustomobject]@{ id='citrix'; label='Citrix Workspace'; defaultGroup='work'; service=$null; match=@([pscustomobject]@{name='Citrix.DesktopViewer.App'},[pscustomobject]@{name='Citrix.EngineUI.App'}) },
-            [pscustomobject]@{ id='happ'; label='Happ'; defaultGroup='personal'; service='HappService'; match=@([pscustomobject]@{name='Happ'},[pscustomobject]@{name='happd'},[pscustomobject]@{name='xray';parentName='Happ'}) },
-            [pscustomobject]@{ id='flclash'; label='FlClash'; defaultGroup='personal'; service='FlClashHelperService'; match=@([pscustomobject]@{name='FlClashX'},[pscustomobject]@{name='FlClash'},[pscustomobject]@{name='FlClashCore'}) }
-        )
+        $result.Logs += 'config: каталог недоступен, использую встроенный дефолтный набор (копия clients.catalog.json)'
+        # Находка 30: встроенный набор — полная копия clients.catalog.json (генерируется
+        # tools/sync-fallback.py; docs-test проверяет совпадение). Раньше здесь был ручной
+        # список из 6 клиентов, отставший от каталога (v2rayn, incy и др. терялись).
+        # >>> fallback-catalog
+$fallbackJson = @'
+[
+ {
+  "id": "ngate",
+  "label": "NGate",
+  "category": "work",
+  "defaultGroup": "work",
+  "confidence": "verified",
+  "match": [
+   {
+    "name": "ngateclient"
+   }
+  ],
+  "service": "ngatetunservice"
+ },
+ {
+  "id": "iva",
+  "label": "IVA Connect",
+  "category": "work",
+  "defaultGroup": "work",
+  "confidence": "verified",
+  "match": [
+   {
+    "name": "IVA Connect"
+   }
+  ],
+  "service": null
+ },
+ {
+  "id": "onyx",
+  "label": "Onyx",
+  "category": "work",
+  "defaultGroup": "work",
+  "confidence": "verified",
+  "match": [
+   {
+    "name": "Onyx"
+   }
+  ],
+  "service": null
+ },
+ {
+  "id": "citrix",
+  "label": "Citrix Workspace",
+  "category": "work",
+  "defaultGroup": "work",
+  "confidence": "verified",
+  "match": [
+   {
+    "name": "Citrix.DesktopViewer.App"
+   },
+   {
+    "name": "Citrix.EngineUI.App"
+   }
+  ],
+  "service": null
+ },
+ {
+  "id": "happ",
+  "label": "Happ",
+  "category": "proxy",
+  "defaultGroup": "personal",
+  "confidence": "verified",
+  "match": [
+   {
+    "name": "Happ"
+   },
+   {
+    "name": "happd"
+   },
+   {
+    "name": "xray",
+    "parentName": "Happ"
+   }
+  ],
+  "service": "HappService"
+ },
+ {
+  "id": "incy",
+  "label": "INCY",
+  "category": "proxy",
+  "defaultGroup": "personal",
+  "confidence": "check",
+  "match": [
+   {
+    "name": "incy"
+   },
+   {
+    "name": "incy-worker"
+   }
+  ],
+  "service": null
+ },
+ {
+  "id": "flclash",
+  "label": "FlClash",
+  "category": "proxy",
+  "defaultGroup": "personal",
+  "confidence": "verified",
+  "match": [
+   {
+    "name": "FlClashX"
+   },
+   {
+    "name": "FlClash"
+   },
+   {
+    "name": "FlClashCore"
+   }
+  ],
+  "service": "FlClashHelperService"
+ },
+ {
+  "id": "v2rayn",
+  "label": "v2rayN",
+  "category": "proxy",
+  "defaultGroup": "personal",
+  "confidence": "check",
+  "match": [
+   {
+    "name": "v2rayN"
+   },
+   {
+    "name": "xray",
+    "parentName": "v2rayN"
+   },
+   {
+    "name": "v2ray",
+    "parentName": "v2rayN"
+   },
+   {
+    "name": "sing-box",
+    "parentName": "v2rayN"
+   },
+   {
+    "name": "mihomo",
+    "parentName": "v2rayN"
+   }
+  ],
+  "service": null
+ },
+ {
+  "id": "clash-verge",
+  "label": "Clash Verge Rev",
+  "category": "proxy",
+  "defaultGroup": "personal",
+  "confidence": "verified",
+  "match": [
+   {
+    "name": "clash-verge"
+   },
+   {
+    "name": "verge-mihomo"
+   }
+  ],
+  "service": "clash_verge_service"
+ },
+ {
+  "id": "hiddify",
+  "label": "Hiddify",
+  "category": "proxy",
+  "defaultGroup": "personal",
+  "confidence": "check",
+  "match": [
+   {
+    "name": "Hiddify"
+   },
+   {
+    "name": "HiddifyCli"
+   }
+  ],
+  "service": null
+ },
+ {
+  "id": "throne",
+  "label": "Throne (Nekoray)",
+  "category": "proxy",
+  "defaultGroup": "personal",
+  "confidence": "check",
+  "match": [
+   {
+    "name": "throne"
+   },
+   {
+    "name": "nekoray"
+   },
+   {
+    "name": "sing-box",
+    "parentName": "throne"
+   },
+   {
+    "name": "xray",
+    "parentName": "throne"
+   }
+  ],
+  "service": null
+ },
+ {
+  "id": "nekobox",
+  "label": "NekoBox",
+  "category": "proxy",
+  "defaultGroup": "personal",
+  "confidence": "check",
+  "match": [
+   {
+    "name": "nekobox"
+   },
+   {
+    "name": "nekobox_core"
+   }
+  ],
+  "service": null
+ },
+ {
+  "id": "karing",
+  "label": "Karing",
+  "category": "proxy",
+  "defaultGroup": "personal",
+  "confidence": "check",
+  "match": [
+   {
+    "name": "karing"
+   },
+   {
+    "name": "sing-box",
+    "parentName": "karing"
+   }
+  ],
+  "service": null
+ },
+ {
+  "id": "singbox",
+  "label": "sing-box CLI",
+  "category": "proxy",
+  "defaultGroup": "personal",
+  "confidence": "verified",
+  "noLauncher": true,
+  "match": [
+   {
+    "name": "sing-box"
+   }
+  ],
+  "service": null
+ },
+ {
+  "id": "xray",
+  "label": "Xray-core CLI",
+  "category": "proxy",
+  "defaultGroup": "personal",
+  "confidence": "verified",
+  "noLauncher": true,
+  "match": [
+   {
+    "name": "xray"
+   }
+  ],
+  "service": null
+ },
+ {
+  "id": "shadowsocks",
+  "label": "Shadowsocks",
+  "category": "proxy",
+  "defaultGroup": "personal",
+  "confidence": "check",
+  "match": [
+   {
+    "name": "Shadowsocks"
+   },
+   {
+    "name": "ss-local"
+   }
+  ],
+  "service": null
+ },
+ {
+  "id": "mihomo-party",
+  "label": "Mihomo Party",
+  "category": "proxy",
+  "defaultGroup": "personal",
+  "confidence": "check",
+  "match": [
+   {
+    "name": "mihomo-party"
+   },
+   {
+    "name": "mihomo",
+    "parentName": "mihomo-party"
+   }
+  ],
+  "service": null
+ },
+ {
+  "id": "gui-for-clash",
+  "label": "GUI.for.Clash",
+  "category": "proxy",
+  "defaultGroup": "personal",
+  "confidence": "check",
+  "match": [
+   {
+    "name": "GUI.for.Clash"
+   },
+   {
+    "name": "mihomo",
+    "parentName": "GUI.for.Clash"
+   }
+  ],
+  "service": null
+ },
+ {
+  "id": "v2raya",
+  "label": "v2rayA",
+  "category": "proxy",
+  "defaultGroup": "personal",
+  "confidence": "check",
+  "match": [
+   {
+    "name": "v2rayA"
+   }
+  ],
+  "service": "v2rayA"
+ },
+ {
+  "id": "trojan-qt5",
+  "label": "Trojan-Qt5",
+  "category": "proxy",
+  "defaultGroup": "personal",
+  "confidence": "check",
+  "match": [
+   {
+    "name": "trojan-qt5"
+   },
+   {
+    "name": "trojan"
+   }
+  ],
+  "service": null
+ },
+ {
+  "id": "qv2ray",
+  "label": "Qv2ray",
+  "category": "proxy",
+  "defaultGroup": "personal",
+  "confidence": "check",
+  "match": [
+   {
+    "name": "qv2ray"
+   },
+   {
+    "name": "xray",
+    "parentName": "qv2ray"
+   },
+   {
+    "name": "v2ray",
+    "parentName": "qv2ray"
+   }
+  ],
+  "service": null
+ },
+ {
+  "id": "onexray",
+  "label": "OneXray",
+  "category": "proxy",
+  "defaultGroup": "personal",
+  "confidence": "varies",
+  "match": [
+   {
+    "name": "OneXray"
+   },
+   {
+    "name": "xray",
+    "parentName": "OneXray"
+   }
+  ],
+  "service": null
+ },
+ {
+  "id": "wireguard",
+  "label": "WireGuard",
+  "category": "vpn",
+  "defaultGroup": "personal",
+  "confidence": "verified",
+  "match": [
+   {
+    "name": "wireguard"
+   }
+  ],
+  "service": "WireGuardManager"
+ },
+ {
+  "id": "openvpn-gui",
+  "label": "OpenVPN GUI",
+  "category": "vpn",
+  "defaultGroup": "personal",
+  "confidence": "check",
+  "match": [
+   {
+    "name": "openvpn-gui"
+   },
+   {
+    "name": "openvpn",
+    "parentName": "openvpn-gui"
+   }
+  ],
+  "service": "OpenVPNServiceInteractive"
+ },
+ {
+  "id": "tailscale",
+  "label": "Tailscale",
+  "category": "vpn",
+  "defaultGroup": "personal",
+  "confidence": "verified",
+  "match": [
+   {
+    "name": "tailscale-ipn"
+   },
+   {
+    "name": "tailscaled"
+   }
+  ],
+  "service": "Tailscale"
+ },
+ {
+  "id": "netbird",
+  "label": "NetBird",
+  "category": "vpn",
+  "defaultGroup": "personal",
+  "confidence": "check",
+  "match": [
+   {
+    "name": "netbird"
+   }
+  ],
+  "service": "NetBird"
+ },
+ {
+  "id": "mullvad",
+  "label": "Mullvad VPN",
+  "category": "vpn",
+  "defaultGroup": "personal",
+  "confidence": "check",
+  "match": [
+   {
+    "name": "mullvad-gui"
+   },
+   {
+    "name": "mullvad-daemon"
+   }
+  ],
+  "service": "MullvadVPN"
+ },
+ {
+  "id": "protonvpn",
+  "label": "Proton VPN",
+  "category": "vpn",
+  "defaultGroup": "personal",
+  "confidence": "check",
+  "match": [
+   {
+    "name": "ProtonVPN.Client"
+   }
+  ],
+  "service": "ProtonVPNService"
+ },
+ {
+  "id": "ivpn",
+  "label": "IVPN",
+  "category": "vpn",
+  "defaultGroup": "personal",
+  "confidence": "check",
+  "match": [
+   {
+    "name": "ivpn"
+   },
+   {
+    "name": "ivpn-service"
+   }
+  ],
+  "service": "IVPN"
+ },
+ {
+  "id": "softether",
+  "label": "SoftEther VPN Client",
+  "category": "vpn",
+  "defaultGroup": "personal",
+  "confidence": "check",
+  "match": [
+   {
+    "name": "vpncmgr"
+   },
+   {
+    "name": "vpnclient"
+   }
+  ],
+  "service": "SEVPNCLIENT"
+ },
+ {
+  "id": "amnezia",
+  "label": "AmneziaVPN",
+  "category": "vpn",
+  "defaultGroup": "personal",
+  "confidence": "varies",
+  "match": [
+   {
+    "name": "AmneziaVPN"
+   },
+   {
+    "name": "openvpn",
+    "parentName": "AmneziaVPN"
+   },
+   {
+    "name": "wireguard",
+    "parentName": "AmneziaVPN"
+   }
+  ],
+  "service": "AmneziaVPN-service"
+ },
+ {
+  "id": "outline",
+  "label": "Outline",
+  "category": "vpn",
+  "defaultGroup": "personal",
+  "confidence": "varies",
+  "match": [
+   {
+    "name": "Outline"
+   },
+   {
+    "name": "tun2socks"
+   }
+  ],
+  "service": "OutlineService"
+ },
+ {
+  "id": "pritunl",
+  "label": "Pritunl Client",
+  "category": "vpn",
+  "defaultGroup": "personal",
+  "confidence": "check",
+  "match": [
+   {
+    "name": "pritunl-client"
+   }
+  ],
+  "service": "pritunl-client-service"
+ },
+ {
+  "id": "eduvpn",
+  "label": "eduVPN",
+  "category": "vpn",
+  "defaultGroup": "personal",
+  "confidence": "check",
+  "match": [
+   {
+    "name": "eduVPN"
+   },
+   {
+    "name": "openvpn",
+    "parentName": "eduVPN"
+   }
+  ],
+  "service": null
+ },
+ {
+  "id": "windscribe",
+  "label": "Windscribe",
+  "category": "vpn",
+  "defaultGroup": "personal",
+  "confidence": "check",
+  "match": [
+   {
+    "name": "Windscribe"
+   }
+  ],
+  "service": "WindscribeService"
+ },
+ {
+  "id": "eddie",
+  "label": "Eddie (AirVPN)",
+  "category": "vpn",
+  "defaultGroup": "personal",
+  "confidence": "check",
+  "match": [
+   {
+    "name": "Eddie"
+   },
+   {
+    "name": "openvpn",
+    "parentName": "Eddie"
+   }
+  ],
+  "service": null
+ },
+ {
+  "id": "zerotier",
+  "label": "ZeroTier One",
+  "category": "vpn",
+  "defaultGroup": "personal",
+  "confidence": "check",
+  "match": [
+   {
+    "name": "zerotier-one_x64"
+   }
+  ],
+  "service": "ZeroTierOneService"
+ },
+ {
+  "id": "tinc",
+  "label": "tinc",
+  "category": "vpn",
+  "defaultGroup": "personal",
+  "confidence": "check",
+  "match": [
+   {
+    "name": "tincd"
+   }
+  ],
+  "service": null
+ },
+ {
+  "id": "freelan",
+  "label": "Freelan",
+  "category": "vpn",
+  "defaultGroup": "personal",
+  "confidence": "check",
+  "match": [
+   {
+    "name": "freelan"
+   }
+  ],
+  "service": "freelan"
+ },
+ {
+  "id": "amneziawg",
+  "label": "AmneziaWG",
+  "category": "vpn",
+  "defaultGroup": "personal",
+  "confidence": "varies",
+  "match": [
+   {
+    "name": "AmneziaWG"
+   }
+  ],
+  "service": null
+ }
+]
+'@
+        # <<< fallback-catalog
+        $catalog = @($fallbackJson | ConvertFrom-Json)
     }
     $byId = @{}
     foreach ($c in $catalog) { $byId[$c.id] = $c }
@@ -205,8 +849,12 @@ function Resolve-AppConfig {
             if ($m.PSObject.Properties.Match('pathContains').Count -gt 0 -and $m.pathContains) { $pc = $m.pathContains }
             if ($m.PSObject.Properties.Match('parentName').Count -gt 0 -and $m.parentName) { $pn = $m.parentName }
             if ($m.PSObject.Properties.Match('cmdlineContains').Count -gt 0 -and $m.cmdlineContains) { $cc = $m.cmdlineContains }
-            if ($group -eq 'work') { [void]$workNames.Add($nm) }
-            else {
+            # Находка 30: уточнения матчеров (pathContains/parentName/cmdlineContains)
+            # действуют для обеих групп — work-матчеры тоже передаются в монитор.
+            if ($group -eq 'work') {
+                [void]$workNames.Add($nm)
+                $matcherSpecs += ($id + "`t" + 'work' + "`t" + $nm + "`t" + $pc + "`t" + $pn + "`t" + $cc)
+            } else {
                 [void]$personalNames.Add($nm)
                 $matcherSpecs += ($id + "`t" + 'personal' + "`t" + $nm + "`t" + $pc + "`t" + $pn + "`t" + $cc)
             }
@@ -453,7 +1101,7 @@ using System.ServiceProcess;
 
 public static class ProcessGuard
 {
-    private class Matcher { public string ClientId, Name, PathContains, ParentName, CmdlineContains; }
+    private class Matcher { public string Group, ClientId, Name, PathContains, ParentName, CmdlineContains; }
     private class Learned { public string Action, ClientId, Group, Name, PathContains, ParentName; }
 
     private static HashSet<string> _workNames;
@@ -567,7 +1215,21 @@ public static class ProcessGuard
             {
                 var p = s.Split('\t');
                 if (p.Length < 6) continue;
-                _matchers.Add(new Matcher { ClientId = p[0], Name = p[2], PathContains = p[3], ParentName = p[4], CmdlineContains = p[5] });
+                _matchers.Add(new Matcher { Group = p[1], ClientId = p[0], Name = p[2], PathContains = p[3], ParentName = p[4], CmdlineContains = p[5] });
+            }
+        }
+        // Находка 30: у рабочих имён без матчеров (старый формат matcherSpecs) синтезируем
+        // голый матчер — имя без уточнений совпадает с процессом при любом пути.
+        if (workNames != null)
+        {
+            foreach (var wn in workNames)
+            {
+                bool hasWork = false;
+                foreach (var m in _matchers)
+                {
+                    if (string.Equals(m.Group, "work", StringComparison.OrdinalIgnoreCase) && string.Equals(m.Name, wn, StringComparison.OrdinalIgnoreCase)) { hasWork = true; break; }
+                }
+                if (!hasWork) _matchers.Add(new Matcher { Group = "work", ClientId = "", Name = wn, PathContains = "", ParentName = "", CmdlineContains = "" });
             }
         }
 
@@ -736,7 +1398,7 @@ public static class ProcessGuard
         ResolveProcess(pid, out path, out parentName, out cmdline);
         foreach (var r in _learned) if (r.Action == "ignore" && LearnedMatches(r, name, path, parentName)) return "ignore";
         foreach (var r in _learned) if (r.Action == "monitor" && LearnedMatches(r, name, path, parentName)) return "personal";
-        foreach (var m in _matchers) if (MatcherMatches(m, name, path, parentName, cmdline)) return "personal";
+        foreach (var m in _matchers) if (!string.Equals(m.Group, "work", StringComparison.OrdinalIgnoreCase) && MatcherMatches(m, name, path, parentName, cmdline)) return "personal";
         return "ambiguous";
     }
 
@@ -746,9 +1408,38 @@ public static class ProcessGuard
         catch { return false; }
     }
 
+    // Находка 30: процесс считается рабочим, только если подходит под work-матчер
+    // (имя + уточнения); голое имя без уточнений совпадает с любым путём.
+    private static bool GroupMatchersMatch(string group, string name, string path, string parentName, string cmdline)
+    {
+        foreach (var m in _matchers)
+        {
+            if (!string.Equals(m.Group, group, StringComparison.OrdinalIgnoreCase)) continue;
+            if (MatcherMatches(m, name, path, parentName, cmdline)) return true;
+        }
+        return false;
+    }
+
+    private static bool WorkProcessMatches(int pid, string name)
+    {
+        string path, parentName, cmdline;
+        ResolveProcess(pid, out path, out parentName, out cmdline);
+        return GroupMatchersMatch("work", name, path, parentName, cmdline);
+    }
+
     private static bool WorkRunning()
     {
-        foreach (var n in _workNames) if (IsRunning(n)) return true;
+        foreach (var n in _workNames)
+        {
+            Process[] procs;
+            try { procs = Process.GetProcessesByName(n); } catch { continue; }
+            foreach (var proc in procs)
+            {
+                int pid = proc.Id;
+                proc.Dispose();
+                if (WorkProcessMatches(pid, n)) return true;
+            }
+        }
         return false;
     }
 
@@ -761,12 +1452,21 @@ public static class ProcessGuard
 
             if (_workNames.Contains(name))
             {
-                Log("start: " + name + " (pid=" + pid + ")");
-                // Новичок — жертва: если личная группа уже работает, закрываем рабочий
-                // запуск, а не гасим уже работающий личный VPN (приоритет у запущенной группы).
-                if (PersonalRunning()) { KillNewcomer(pid, name); return; }
-                CheckInitialState();
-                return;
+                // Находка 30: для work уточнения матчера тоже обязательны.
+                if (WorkProcessMatches(pid, name))
+                {
+                    Log("start: " + name + " (pid=" + pid + ")");
+                    // Новичок — жертва: если личная группа уже работает, закрываем рабочий запуск, а не гасим уже работающий личный VPN (приоритет у запущенной группы).
+                    if (PersonalRunning()) { KillNewcomer(pid, name); return; }
+                    CheckInitialState();
+                    return;
+                }
+                if (!_personalNames.Contains(name))
+                {
+                    Log("start: " + name + " (pid=" + pid + ") — не совпал с уточнениями рабочего матчера");
+                    CheckInitialState();
+                    return;
+                }
             }
             if (_personalNames.Contains(name))
             {

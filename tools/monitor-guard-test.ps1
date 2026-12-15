@@ -162,5 +162,17 @@ Ok 'ReconcileIdle: стартовый grace от _startedAt (не по LastChang
 Ok 'ReconcileIdle: окно после перехода — _stopDelaySec, не _graceSec' ($reconcile27 -match '\(DateTime\.Now - rule\.LastChangeTime\)\.TotalSeconds < _stopDelaySec' -and -not ($reconcile27 -match 'LastChangeTime\)\.TotalSeconds < _graceSec'))
 Ok 'ReconcileIdle: повторная проверка клиента вне lock' ($reconcile27.Contains('// повторная проверка вне блокировки'))
 
+Write-Host '--- находка 30: уточнения матчеров для work; встроенный fallback-каталог ---'
+Ok 'Matcher: поле Group' ($src.Contains('private class Matcher { public string Group, ClientId, Name, PathContains, ParentName, CmdlineContains; }'))
+Ok 'Start: группа матчера из p[1]' ($src.Contains('new Matcher { Group = p[1], ClientId = p[0], Name = p[2], PathContains = p[3], ParentName = p[4], CmdlineContains = p[5] }'))
+Ok 'Start: для work-имён без матчеров синтезируется голый матчер' ($src.Contains('if (!hasWork) _matchers.Add(new Matcher { Group = "work", ClientId = "", Name = wn'))
+Ok 'Attribute: личные матчеры пропускают Group=work' ($src.Contains('if (!string.Equals(m.Group, "work", StringComparison.OrdinalIgnoreCase) && MatcherMatches(m, name, path, parentName, cmdline)) return "personal";'))
+Ok 'GroupMatchersMatch + WorkProcessMatches есть' ($src.Contains('private static bool GroupMatchersMatch(string group, string name, string path, string parentName, string cmdline)') -and $src.Contains('private static bool WorkProcessMatches(int pid, string name)'))
+$workRun30 = [regex]::Match($src, '(?s)private static bool WorkRunning\(\).*?\n    \}').Value
+Ok 'WorkRunning учитывает уточнения (WorkProcessMatches)' ($workRun30.Contains('if (WorkProcessMatches(pid, n)) return true;'))
+Ok 'OnProcessStart: work-старт проверяется по уточнениям' ($onStart.Contains('if (WorkProcessMatches(pid, name))'))
+Ok 'OnProcessStart: несовпадение — лог «не совпал с уточнениями рабочего матчера»' ($onStart.Contains('не совпал с уточнениями рабочего матчера'))
+Ok 'OnProcessStart: общее имя с personal → обработка как личного' ($onStart -match 'if \(!_personalNames\.Contains\(name\)\)[\s\S]{0,500}if \(_personalNames\.Contains\(name\)\)')
+
 Write-Host "итог: $script:pass ok, $script:fail FAIL"
 if ($script:fail -gt 0) { exit 1 }

@@ -385,6 +385,25 @@ Check 'activeClients [ngate] -> только ngate' ((@($c.WorkNames) -contains 
 $c = WithConfig $null
 Check 'нет файла конфига -> состав по умолчанию' ((@($c.WorkNames) -contains 'ngateclient') -and (@($c.PersonalNames) -contains 'Happ'))
 
+Write-Host '--- находка 30: встроенный fallback-каталог; work-матчеры с уточнениями ---'
+$realCatalog30 = $CatalogPath
+$CatalogPath = Join-Path $tmpDir 'missing-catalog.json'
+$c = WithConfig ([pscustomobject]@{ activeClients = @('v2rayn', 'incy') })
+Check 'fallback: v2rayn наблюдается (без «неизвестный клиент»)' (-not (HasLog $c "неизвестный клиент 'v2rayn'") -and (@($c.PersonalNames) -contains 'xray'))
+Check 'fallback: incy наблюдается' (@($c.PersonalNames) -contains 'incy')
+Check 'fallback: лог про встроенный набор' (HasLog $c 'встроенный дефолтный набор')
+$c = WithConfig ([pscustomobject]@{ activeClients = @('happ') })
+Check 'fallback: уточнение Happ xray parentName сохранено' (@($c.MatcherSpecs | Where-Object { $_ -like "*`tpersonal`txray`t`tHapp`t*" }).Count -eq 1)
+$CatalogPath = $realCatalog30
+$c = WithConfig ([pscustomobject]@{
+    activeClients = @('mycorp')
+    customClients = @([pscustomobject]@{ id='mycorp'; label='MyCorp'; group='work'; match=@([pscustomobject]@{ name='generic'; pathContains='CorpApp' }); services=@() })
+})
+Check 'work-матчер передан в MatcherSpecs с группой work' (@($c.MatcherSpecs | Where-Object { $_ -like "mycorp`twork`tgeneric`tCorpApp`t`t" }).Count -eq 1)
+Check 'work-имя осталось в WorkNames' (@($c.WorkNames) -contains 'generic')
+$c = WithConfig ([pscustomobject]@{ activeClients = @('ngate') })
+Check 'каталожный work-матчер тоже в MatcherSpecs (work)' (@($c.MatcherSpecs | Where-Object { $_ -like "ngate`twork`tngateclient`t*" }).Count -eq 1)
+
 Write-Host '--- находка 07: customClients[].services[] — службы своих программ ---'
 $c = WithConfig ([pscustomobject]@{
     activeClients = @('myvpn')

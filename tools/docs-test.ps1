@@ -251,6 +251,16 @@ Check 'находка 27: ARCHITECTURE — _lock только состояние
 Check 'находка 27: ARCHITECTURE — StartupGraceSec не пауза перед остановкой' ((Read-Text 'docs/ARCHITECTURE.md').Contains('`StartupGraceSec` — только стартовый grace, не пауза перед остановкой после выхода GUI'))
 Check 'находка 25: ARCHITECTURE — явный пустой activeClients = режим ожидания' ((Read-Text 'docs/ARCHITECTURE.md').Contains('Явный `[]` — «ничего не наблюдать»: монитор в режиме ожидания'))
 Check 'находка 25: USER_INSTRUCTIONS — пустой список = режим ожидания' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('Пустой список `[]` — осознанное «ничего не наблюдать»'))
+$arb30 = Read-Text 'AppArbiter.ps1'
+$fbMatch30 = [regex]::Match($arb30, "(?s)# >>> fallback-catalog.*?@'\r?\n(.*?)\r?\n'@")
+$fbClients30 = @()
+if ($fbMatch30.Success) { $fbClients30 = @($fbMatch30.Groups[1].Value | ConvertFrom-Json) }
+$catClients30 = @((Read-Text 'clients.catalog.json' | ConvertFrom-Json).clients)
+Check 'находка 30: встроенный fallback-каталог совпадает с clients.catalog.json' (($fbClients30.Count -gt 0) -and (($fbClients30 | ConvertTo-Json -Depth 10 -Compress) -eq ($catClients30 | ConvertTo-Json -Depth 10 -Compress)))
+$fbIds30 = @($fbClients30 | ForEach-Object { $_.id })
+Check 'находка 30: дефолтный набор ⊆ встроенного каталога' (@(@('ngate','iva','onyx','citrix','happ','flclash','v2rayn') | Where-Object { $fbIds30 -notcontains $_ }).Count -eq 0)
+Check 'находка 30: ARCHITECTURE — work-матчеры с уточнениями' ((Read-Text 'docs/ARCHITECTURE.md').Contains('Уточнения матчеров'))
+Check 'находка 30: USER_INSTRUCTIONS — уточнения действуют для обеих групп' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('Уточнения действуют для обеих групп: рабочая') -and (Read-Text 'USER_INSTRUCTIONS.md').Contains('процесс с тем же именем из другой папки рабочим не считается (находка 30)'))
 Check 'харнесс индекса программ' (Test-Path (Join-Path $repo 'tools/exe-index-test.ps1'))
 Check 'CI: харнесс индекса программ' ((Read-Text '.github/workflows/docs.yml').Contains('exe-index-test.ps1'))
 Check 'харнесс хода установки' (Test-Path (Join-Path $repo 'tools/install-flow-test.ps1'))
