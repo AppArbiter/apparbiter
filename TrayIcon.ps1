@@ -12,7 +12,7 @@ Add-Type -AssemblyName System.Drawing
     Write-TrayLog ("исключение UI: {0}" -f $e.Exception.Message)
 })
 
-$AppVersion      = '1.20.50'
+$AppVersion      = '1.20.51'
 $AppName         = 'AppArbiter'
 $AppTitle        = "$AppName $AppVersion"
 # Контакты и ссылки: показываются в «О программе» и совпадают с документацией.
@@ -58,20 +58,52 @@ function Write-TrayLog([string]$Message) {
 }
 
 # Полный пользовательский конфиг (чтобы не затирать activeClients/groups/learnedRules).
+# Находка 20: «файла нет» (пустой объект — можно создавать) и «файл не разобран» ($null)
+# различаются. Раньше битый JSON давал ту же заглушку, и следующее сохранение затирало
+# config.json (customClients, groups, clientOverrides, serviceStartupOriginal) — молча.
 function Get-RawConfig {
     if (Test-Path $ConfigPath) {
         try { return (Get-Content $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json) }
-        catch { Write-TrayLog "config: не удалось прочитать $ConfigPath ($($_.Exception.Message))" }
+        catch {
+            Write-TrayLog "config: не удалось прочитать $ConfigPath ($($_.Exception.Message))"
+            return $null
+        }
     }
     return [pscustomobject]@{ StartupGraceSec = 10 }
+}
+
+# Находка 20: атомарная запись config.json — .tmp, затем File.Replace с .bak (если файл
+# уже есть) или Move-Item. При $null (конфиг не прочитан) ничего не пишем: возвращаем $false.
+function Save-RawConfig($Raw) {
+    if ($null -eq $Raw) {
+        Write-TrayLog 'config: правка не сохранена (config.json не прочитан)'
+        return $false
+    }
+    $tmp = "$ConfigPath.tmp"
+    try {
+        $Raw | ConvertTo-Json -Depth 12 | Set-Content -Path $tmp -Encoding UTF8
+        if (Test-Path $ConfigPath) {
+            # атомарная замена на Windows; предыдущая версия остаётся в config.json.bak
+            [System.IO.File]::Replace($tmp, $ConfigPath, "$ConfigPath.bak")
+        } else {
+            Move-Item -Path $tmp -Destination $ConfigPath -Force
+        }
+        return $true
+    } catch {
+        Write-TrayLog "config: не удалось записать $ConfigPath ($($_.Exception.Message))"
+        Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+        return $false
+    }
 }
 
 function Get-Config {
     $raw = Get-RawConfig
     $g = 10
-    if ($raw.PSObject.Properties.Match('startupGraceSec').Count -gt 0) { $g = [int]$raw.startupGraceSec }
-    elseif ($raw.PSObject.Properties.Match('StartupGraceSec').Count -gt 0) { $g = [int]$raw.StartupGraceSec }
-    if ($g -lt 0 -or $g -gt 600) { $g = 10 }
+    if ($null -ne $raw) {
+        if ($raw.PSObject.Properties.Match('startupGraceSec').Count -gt 0) { $g = [int]$raw.startupGraceSec }
+        elseif ($raw.PSObject.Properties.Match('StartupGraceSec').Count -gt 0) { $g = [int]$raw.StartupGraceSec }
+        if ($g -lt 0 -or $g -gt 600) { $g = 10 }
+    }
     return [pscustomobject]@{ StartupGraceSec = $g }
 }
 
@@ -79,8 +111,15 @@ function Set-ConfigGrace([int]$sec) {
     try {
         if (-not (Test-Path $LogDir)) { New-Item -Path $LogDir -ItemType Directory -Force | Out-Null }
         $raw = Get-RawConfig
+        # Находка 20: битый config.json не перезаписываем заглушкой
+        if ($null -eq $raw) {
+            [System.Windows.Forms.MessageBox]::Show(
+                "config.json не разобран (ошибка в JSON). Настройка не сохранена — исправьте файл вручную.`r`n`r`nПодробности в tray.log.",
+                $AppTitle, 'OK', 'Error') | Out-Null
+            return
+        }
         $raw | Add-Member -NotePropertyName startupGraceSec -NotePropertyValue $sec -Force
-        $raw | ConvertTo-Json -Depth 12 | Set-Content -Path $ConfigPath -Encoding UTF8
+        if (-not (Save-RawConfig $raw)) { throw 'config.json не записан' }
     } catch {
         [System.Windows.Forms.MessageBox]::Show(
             "Не удалось сохранить настройку: $($_.Exception.Message)",
@@ -150,11 +189,14 @@ function Resolve-PendingDecision {
         }
         try {
             $raw = Get-RawConfig
+            # Находка 20: битый config.json не перезаписываем — throw уходит в catch ниже
+            # (pending восстанавливается, пауза 30 с)
+            if ($null -eq $raw) { throw 'config.json не прочитан' }
             $rules = @()
             if ($raw.PSObject.Properties.Match('learnedRules').Count -gt 0 -and $raw.learnedRules) { $rules = @($raw.learnedRules) }
             $rules += $rule
             $raw | Add-Member -NotePropertyName learnedRules -NotePropertyValue $rules -Force
-            $raw | ConvertTo-Json -Depth 12 | Set-Content -Path $ConfigPath -Encoding UTF8
+            if (-not (Save-RawConfig $raw)) { throw 'config.json не записан' }
 
             $lines = foreach ($x in $rules) {
                 ($x.action + "`t" + $x.clientId + "`t" + $x.group + "`t" + $x.name + "`t" + $x.pathContains + "`t" + $x.parentName)
@@ -184,6 +226,7 @@ function Get-ActiveProcessNames {
         try { $catalog = (Get-Content $catPath -Raw -Encoding UTF8 | ConvertFrom-Json).clients } catch { $catalog = $null }
     }
     $raw = Get-RawConfig
+    if ($null -eq $raw) { $raw = [pscustomobject]@{ StartupGraceSec = 10 } }
     $active = $null
     if ($raw.PSObject.Properties.Match('activeClients').Count -gt 0 -and $raw.activeClients) { $active = @($raw.activeClients) }
     # дефолт: рабочая группа + личный VPN раздельно (группы определяются каталогом)

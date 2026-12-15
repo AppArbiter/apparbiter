@@ -75,5 +75,53 @@ Ok 'WinForms: EnableVisualStyles до создания контролов' ($src
 Ok 'WinForms: SetCompatibleTextRenderingDefault($false) до контролов' ($src.Contains('[System.Windows.Forms.Application]::SetCompatibleTextRenderingDefault($false)') -and $src.IndexOf('SetCompatibleTextRenderingDefault') -lt $src.IndexOf('New-Object System.Windows.Forms.NotifyIcon'))
 Ok 'UI-исключения пишутся в tray.log (ThreadException)' ($src.Contains('[System.Windows.Forms.Application]::add_ThreadException') -and $src.Contains('исключение UI:'))
 
+Write-Host '--- находка 20: битый config.json не затирается заглушкой ---'
+$script:trayLog = @()
+function Write-TrayLog([string]$Message) { $script:trayLog += $Message }
+$tmp20 = Join-Path ([System.IO.Path]::GetTempPath()) ("apparbiter-tray-" + [guid]::NewGuid().ToString('N'))
+New-Item -Path $tmp20 -ItemType Directory -Force | Out-Null
+$ConfigPath = Join-Path $tmp20 'config.json'
+$fnRaw = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-RawConfig' }, $true) | Select-Object -First 1
+$fnSave = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Save-RawConfig' }, $true) | Select-Object -First 1
+Ok 'Get-RawConfig/Save-RawConfig найдены' ($null -ne $fnRaw -and $null -ne $fnSave)
+if ($fnRaw) { . ([ScriptBlock]::Create($fnRaw.Extent.Text)) }
+if ($fnSave) { . ([ScriptBlock]::Create($fnSave.Extent.Text)) }
+$raw = Get-RawConfig
+Ok 'нет файла -> объект (не null, StartupGraceSec=10)' ($null -ne $raw -and [int]$raw.StartupGraceSec -eq 10)
+Set-Content -Path $ConfigPath -Value '{"bad": ' -Encoding UTF8
+$script:trayLog = @()
+$raw = Get-RawConfig
+Ok 'битый JSON -> null' ($null -eq $raw)
+Ok 'битый JSON -> строка в лог «не удалось прочитать»' (@($script:trayLog | Where-Object { $_ -like '*не удалось прочитать*' }).Count -eq 1)
+$before = (Get-FileHash -Path $ConfigPath).Hash
+Ok 'Save-RawConfig $null -> false' ((Save-RawConfig $null) -eq $false)
+Ok 'битый файл не тронут после отказа' ((Get-FileHash -Path $ConfigPath).Hash -eq $before -and (Get-Content $ConfigPath -Raw).Contains('"bad"'))
+$script:trayLog = @()
+$raw = Get-RawConfig
+$good = '{"startupGraceSec": 10, "activeClients": ["happ"], "groups": [{"id":"work","members":[]},{"id":"personal","members":["happ"]}], "customClients": [{"id":"myvpn"}], "learnedRules": [], "unknownKey": 1}'
+Set-Content -Path $ConfigPath -Value $good -Encoding UTF8
+$origText = Get-Content $ConfigPath -Raw
+$raw = Get-RawConfig
+$raw | Add-Member -NotePropertyName startupGraceSec -NotePropertyValue 20 -Force
+Ok 'валидный: Save-RawConfig -> true' ((Save-RawConfig $raw) -eq $true)
+$after = Get-Content $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
+Ok 'все ключи на месте, startupGraceSec = 20' ([int]$after.startupGraceSec -eq 20 -and (@($after.activeClients) -contains 'happ') -and $after.customClients[0].id -eq 'myvpn' -and (@($after.PSObject.Properties.Name) -contains 'unknownKey') -and @($after.groups).Count -eq 2)
+Ok 'создан config.json.bak с прежним содержимым' ((Test-Path "$ConfigPath.bak") -and ((Get-Content "$ConfigPath.bak" -Raw) -eq $origText))
+Ok '.tmp не остался после записи' (-not (Test-Path "$ConfigPath.tmp"))
+Remove-Item $ConfigPath, "$ConfigPath.bak" -Force -ErrorAction SilentlyContinue
+$raw2 = Get-RawConfig
+$raw2 | Add-Member -NotePropertyName startupGraceSec -NotePropertyValue 15 -Force
+Ok 'нет файла: Save создаёт config.json' ((Save-RawConfig $raw2) -eq $true -and (Test-Path $ConfigPath))
+Remove-Item $tmp20 -Recurse -Force -ErrorAction SilentlyContinue
+
+$scg = [regex]::Match($src, '(?s)function Set-ConfigGrace\(\[int\]\$sec\) \{.*?\n\}').Value
+Ok 'Set-ConfigGrace: при null — сообщение и без записи' ($scg.Contains('if ($null -eq $raw)') -and $scg.Contains('Настройка не сохранена') -and $scg.IndexOf('if ($null -eq $raw)') -lt $scg.IndexOf('Save-RawConfig $raw'))
+Ok 'Set-ConfigGrace: пишет через Save-RawConfig (атомарно)' ($scg.Contains('if (-not (Save-RawConfig $raw))'))
+Ok 'Resolve-PendingDecision: null -> throw (pending вернётся), запись через Save-RawConfig' ($rpd.Contains("if (`$null -eq `$raw) { throw 'config.json не прочитан' }") -and $rpd.Contains('if (-not (Save-RawConfig $raw))'))
+Ok 'трей больше не пишет config.json напрямую Set-Content' (-not $src.Contains('Set-Content -Path $ConfigPath'))
+Ok 'Save-RawConfig: атомарная замена File.Replace с .bak' ($src.Contains('[System.IO.File]::Replace($tmp, $ConfigPath, "$ConfigPath.bak")'))
+Ok 'Get-Config: guard на null (не падает на битом конфиге)' ($src -match 'function Get-Config \{[\s\S]{0,400}if \(\$null -ne \$raw\)')
+Ok 'Get-ActiveProcessNames: guard на null' ($src.Contains('if ($null -eq $raw) { $raw = [pscustomobject]@{ StartupGraceSec = 10 } }'))
+
 Write-Host "итог: $script:pass ok, $script:fail FAIL"
 if ($script:fail -gt 0) { exit 1 }

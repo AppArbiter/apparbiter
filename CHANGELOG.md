@@ -3,6 +3,33 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.51] — 2026-12-15
+
+### Исправлено (находка 20)
+- **Трей больше не затирает битый `config.json`.** `Get-RawConfig` при ошибке разбора
+  возвращал ту же заглушку `{ StartupGraceSec = 10 }`, что и при отсутствии файла, —
+  следующее сохранение (ответ на pending-decision, смена grace) писало её поверх конфига:
+  `customClients`, `groups`, `clientOverrides`, `serviceStartupOriginal` терялись
+  безвозвратно, а трей рапортовал «Настройка сохранена». Запись была неатомарной.
+- `TrayIcon.ps1`: `Get-RawConfig` различает «файла нет» (пустой объект) и «не разобран»
+  (`$null` + строка в `tray.log`). Новый `Save-RawConfig`: при `$null` отказ без записи;
+  иначе `.tmp` → `File.Replace(tmp, config.json, config.json.bak)` (или `Move-Item`, если
+  файла нет). `Set-ConfigGrace` при `$null` показывает MessageBox «config.json не разобран…»;
+  `Resolve-PendingDecision` не сохраняет правило, возвращает `pending-decision.json`, пауза
+  30 с; `Get-Config`/`Get-ActiveProcessNames` — guard на `$null`.
+- `docs/ARCHITECTURE.md` §3.4, `USER_INSTRUCTIONS.md` (трей/UAC).
+
+### OpenSpec
+- `tray-ui`: ADDED «Corrupt config is never overwritten by tray» (5 сценариев); дельта
+  `tray-corrupt-config-safe` заархивирована.
+
+### Проверки
+- `tools/tray-test.ps1` 32 → 50: `Get-RawConfig`/`Save-RawConfig` на временном файле (нет
+  файла → объект; битый → `$null` + лог; `Save $null` → false, байты файла те же; валидный
+  save сохраняет все ключи, создаёт `.bak`, `.tmp` не остаётся; создание файла с нуля),
+  статика `Set-ConfigGrace`/`Resolve-PendingDecision` и отсутствие прямого
+  `Set-Content -Path $ConfigPath`. `docs-test` 218 → 220.
+
 ## [1.20.50] — 2026-12-15
 
 ### Исправлено (находка 11)

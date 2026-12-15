@@ -265,6 +265,8 @@ Check 'находка 09: ARCHITECTURE — Get-ElevatedCommand и ожидани
 Check 'находка 09: USER_INSTRUCTIONS — помощник останавливает только задачу' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('Повышенный помощник останавливает только процесс задачи монитора (не сам себя)'))
 Check 'находка 11: ARCHITECTURE — Enter-Modal и «прочитал — удалил»' ((Read-Text 'docs/ARCHITECTURE.md').Contains('`Enter-Modal`/`Exit-Modal` (находка 11) не дают 2-секундному таймеру открыть второй диалог'))
 Check 'находка 11: USER_INSTRUCTIONS — окно вопроса одно' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('Окно вопроса одно (повторные тики'))
+Check 'находка 20: ARCHITECTURE — Get-RawConfig null и Save-RawConfig File.Replace' ((Read-Text 'docs/ARCHITECTURE.md').Contains('`Get-RawConfig` различает «файла нет»') -and (Read-Text 'docs/ARCHITECTURE.md').Contains('`Save-RawConfig`: `.tmp` → `File.Replace'))
+Check 'находка 20: USER_INSTRUCTIONS — битый config не затирается' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('трей не сохраняет настройки поверх него'))
 Check 'харнесс индекса программ' (Test-Path (Join-Path $repo 'tools/exe-index-test.ps1'))
 Check 'CI: харнесс индекса программ' ((Read-Text '.github/workflows/docs.yml').Contains('exe-index-test.ps1'))
 Check 'харнесс хода установки' (Test-Path (Join-Path $repo 'tools/install-flow-test.ps1'))
