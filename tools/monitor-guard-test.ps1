@@ -81,5 +81,36 @@ Ok 'стоп после закрытия ждёт только _stopDelaySec' (
 Ok 'Start запоминает время старта' (
     $src.Contains('_startedAt = DateTime.UtcNow'))
 
+Write-Host '--- находка 10: живое перечитывание learned-rules.txt ---'
+$ast10 = [System.Management.Automation.Language.Parser]::ParseInput($src, [ref]$null, [ref]$null)
+$fn10 = $ast10.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Test-LearnedFileChanged' }, $true) | Select-Object -First 1
+if (-not $fn10) { Ok 'Test-LearnedFileChanged найден' $false } else {
+    . ([ScriptBlock]::Create($fn10.Extent.Text))
+}
+$tmp10 = Join-Path ([System.IO.Path]::GetTempPath()) ("apparbiter-learned-" + [guid]::NewGuid().ToString('N') + '.txt')
+Set-Content -LiteralPath $tmp10 -Value "monitor`tmyvpn`tpersonal`txray`tD:\vpn`t`t" -Encoding UTF8
+$stamp10 = (Get-Item -LiteralPath $tmp10).LastWriteTimeUtc
+Ok 'файл не менялся -> false' (-not (Test-LearnedFileChanged $tmp10 $stamp10))
+Start-Sleep -Milliseconds 30
+Set-Content -LiteralPath $tmp10 -Value "ignore`tmyvpn`tpersonal`txray`tD:\vpn`t`t" -Encoding UTF8
+Ok 'файл переписан -> true' (Test-LearnedFileChanged $tmp10 $stamp10)
+$stamp10b = (Get-Item -LiteralPath $tmp10).LastWriteTimeUtc
+Ok 'штамп обновлён -> false' (-not (Test-LearnedFileChanged $tmp10 $stamp10b))
+Ok 'нет файла -> false' (-not (Test-LearnedFileChanged (Join-Path $tmp10 'nope.txt') $stamp10))
+Ok 'пустой путь -> false' (-not (Test-LearnedFileChanged '' $stamp10))
+Remove-Item -LiteralPath $tmp10 -Force -ErrorAction SilentlyContinue
+
+$load10 = [regex]::Match($src, 'private static int LoadLearned\(\)[\s\S]*?\n    \}').Value
+Ok 'LoadLearned: замена ссылки под _learnedLock' ($load10.Contains('lock (_learnedLock) { _learned = list; }'))
+Ok 'LoadLearned: повтор чтения при смене штампа' ($load10.Contains('File.GetLastWriteTimeUtc(_learnedPath) == before'))
+Ok 'ReloadLearned: публичный метод вызывает LoadLearned' ($src -match 'public static int ReloadLearned\(\)\s*\{\s*return LoadLearned\(\);')
+Ok '_learnedLock объявлен' ($src.Contains('private static readonly object _learnedLock = new object();'))
+$wd10 = [regex]::Match($src, '(?s)while \(\$true\) \{.*?finally \{').Value
+Ok 'watchdog: Update-LearnedRules в 5-секундном цикле' ($wd10.Contains('[void](Update-LearnedRules)'))
+Ok 'штамп снимается после Start' ($src.Contains('if (Test-Path -LiteralPath $LearnedPath) { $script:LearnedStamp = (Get-Item -LiteralPath $LearnedPath).LastWriteTimeUtc }'))
+Ok 'Update-LearnedRules пишет строку в лог' ($src.Contains('learned rules reloaded: $n'))
+$tray10 = [System.IO.File]::ReadAllText((Join-Path $repo 'TrayIcon.ps1'))
+Ok 'трей: балун сообщает про применение в течение 5 с' ($tray10.Contains('(применится в течение 5 с)'))
+
 Write-Host "итог: $script:pass ok, $script:fail FAIL"
 if ($script:fail -gt 0) { exit 1 }

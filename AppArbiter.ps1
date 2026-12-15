@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.0
 $ErrorActionPreference = 'SilentlyContinue'
 
-$AppVersion = '1.20.43'
+$AppVersion = '1.20.44'
 
 # Один экземпляр монитора (имя совпадает с проверкой в TrayIcon.ps1)
 $mutex = New-Object System.Threading.Mutex($false, 'Global\AppArbiterMonitor_v1')
@@ -407,6 +407,25 @@ function Invoke-ServicePolicySweep {
     [void][ServiceManager]::ReconcileIdle()
 }
 
+# Находка 10: изменился ли файл обученных правил относительно сохранённого штампа.
+function Test-LearnedFileChanged([string]$Path, [DateTime]$CachedStamp) {
+    if (-not $Path) { return $false }
+    if (-not (Test-Path -LiteralPath $Path)) { return $false }
+    try { $stamp = (Get-Item -LiteralPath $Path).LastWriteTimeUtc } catch { return $false }
+    return ($stamp -ne $CachedStamp)
+}
+
+# Находка 10: живое перечитывание learned-rules.txt (трей обновляет файл при ответе на
+# диалог «неоднозначное ядро»). Вызывается из watchdog-цикла каждые 5 секунд.
+$script:LearnedStamp = [DateTime]::MinValue
+function Update-LearnedRules {
+    if (-not (Test-LearnedFileChanged $LearnedPath $script:LearnedStamp)) { return $false }
+    try { $script:LearnedStamp = (Get-Item -LiteralPath $LearnedPath).LastWriteTimeUtc } catch { return $false }
+    $n = [ProcessGuard]::ReloadLearned()
+    [ProcessGuard]::Log("learned rules reloaded: $n")
+    return $true
+}
+
 $cfg = Resolve-AppConfig
 $ConfigGraceSec = $cfg.GraceSec
 # кэш обученных правил для живого перечитывания монитором (трей обновляет его при ответе)
@@ -440,6 +459,7 @@ public static class ProcessGuard
     private static readonly object _watcherLock = new object();
     private static bool _powerHooked;
     private static readonly object _logLock = new object();
+    private static readonly object _learnedLock = new object();
     private static readonly object _fileLock = new object();
     private static HashSet<int> _reportInProgress = new HashSet<int>();
 
@@ -487,25 +507,43 @@ public static class ProcessGuard
             ? fileName.Substring(0, fileName.Length - 4) : fileName;
     }
 
-    // Живое перечитывание обученных правил (трей обновляет файл при ответе пользователя).
-    private static void LoadLearned()
+    // Перечитывание обученных правил из learned-rules.txt (находка 10): вызывается при
+    // старте и живо из watchdog-цикла, когда трей дописал файл после ответа пользователя.
+    // Ссылка _learned заменяется под _learnedLock; читатели (события WMI) видят либо
+    // старый, либо новый неизменяемый список — без гонок.
+    private static int LoadLearned()
     {
         var list = new List<Learned>();
         try
         {
             if (File.Exists(_learnedPath))
             {
-                foreach (var line in File.ReadAllLines(_learnedPath))
+                DateTime before = File.GetLastWriteTimeUtc(_learnedPath);
+                for (int attempt = 0; attempt < 3; attempt++)
                 {
-                    if (string.IsNullOrWhiteSpace(line)) continue;
-                    var p = line.Split('\t');
-                    if (p.Length < 6) continue;
-                    list.Add(new Learned { Action = p[0], ClientId = p[1], Group = p[2], Name = p[3], PathContains = p[4], ParentName = p[5] });
+                    list.Clear();
+                    foreach (var line in File.ReadAllLines(_learnedPath))
+                    {
+                        if (string.IsNullOrWhiteSpace(line)) continue;
+                        var p = line.Split('\t');
+                        if (p.Length < 6) continue;
+                        list.Add(new Learned { Action = p[0], ClientId = p[1], Group = p[2], Name = p[3], PathContains = p[4], ParentName = p[5] });
+                    }
+                    // файл могли дописывать во время чтения — перечитаем, если штамп сменился
+                    if (!File.Exists(_learnedPath) || File.GetLastWriteTimeUtc(_learnedPath) == before) break;
+                    before = File.GetLastWriteTimeUtc(_learnedPath);
                 }
             }
         }
         catch { }
-        _learned = list;
+        lock (_learnedLock) { _learned = list; }
+        return list.Count;
+    }
+
+    // Живое перечитывание по запросу (watchdog-цикл PS-части). Возвращает число правил.
+    public static int ReloadLearned()
+    {
+        return LoadLearned();
     }
 
     public static void Start(string[] workNames, string[] personalNames, string[] matcherSpecs, string[] learnedSpecs, string pendingPath, string learnedPath)
@@ -1181,6 +1219,7 @@ public static class ServiceManager
 foreach ($m in $cfg.Logs) { [ProcessGuard]::Log($m) }
 
 [ProcessGuard]::Start([string[]]$cfg.WorkNames, [string[]]$cfg.PersonalNames, [string[]]$cfg.MatcherSpecs, [string[]]$cfg.LearnedSpecs, $PendingPath, $LearnedPath)
+if (Test-Path -LiteralPath $LearnedPath) { $script:LearnedStamp = (Get-Item -LiteralPath $LearnedPath).LastWriteTimeUtc }
 [ServiceManager]::Start([string[]]$cfg.ServiceApps, [string[]]$cfg.ServiceNames, $ConfigGraceSec, 2, 1)
 $manualServices = @()
 for ($i = 0; $i -lt @($cfg.ServiceNames).Count; $i++) {
@@ -1213,6 +1252,7 @@ try {
         while ($slept -lt $tickSec) {
             Start-Sleep -Seconds ([Math]::Min(5, $tickSec - $slept))
             $slept += 5
+            [void](Update-LearnedRules)
             if ([ServiceManager]::TakeIdleCheckRequest()) { $requested = $true; break }
         }
         if (((Get-Date) - $lastWatcher).TotalSeconds -ge 60) {

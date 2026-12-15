@@ -200,7 +200,7 @@ $lnk.Save()
 `monitor.log` — запуск, конфликты, службы:
 
 ```text
-2026-12-11 14:37:59.433  [arb]  AppArbiter 1.20.43 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
+2026-12-11 14:37:59.433  [arb]  AppArbiter 1.20.44 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
 2026-12-11 14:41:02.115  [arb]  conflict: victim='xray' (pid=5312) [newcomer]
 ```
 
@@ -237,8 +237,9 @@ $lnk.Save()
     любой не-`ignore`) считается «личная группа работает»;
   - рабочая группа не запущена → старт ничего не делает, только `start: xray (pid=…)`.
 - Ответ трея — в `config.json.learnedRules` и `learned-rules.txt` (`name` + `pathContains`
-  = папка exe; `ignore` — не трогать, `monitor` — считать личным). Монитор читает файл
-  при старте: правило действует после перезапуска монитора.
+  = папка exe; `ignore` — не трогать, `monitor` — считать личным). Монитор перечитывает
+  файл на ходу (watchdog каждые 5 с, `learned rules reloaded: N`), перезапуск не нужен
+  (находка 10).
 - «Статус приложений» (трей) — `Get-Process` по именам процессов активных клиентов, без
   атрибуции: чужой `xray` там виден, уточнения и `learnedRules` не учитываются.
 - Записи каталога «Xray-core CLI» и «sing-box CLI» — голые матчеры по имени, в

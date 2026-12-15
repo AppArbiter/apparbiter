@@ -3,6 +3,35 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.44] — 2026-12-15
+
+### Исправлено (находка 10)
+- **Монитор перечитывает `learned-rules.txt` на ходу.** `LoadLearned()` вызывался только
+  при старте: ответ на диалог «неоднозначное ядро» сохранялся в файл, трей показывал
+  «Правило сохранено», а монитор продолжал считать ядро ambiguous — kill-first и новый
+  вопрос при каждом запуске до перезапуска.
+- C# `ProcessGuard`: `LoadLearned()` возвращает число правил, перечитывает с повтором при
+  смене штампа (файл дописывают во время чтения), заменяет `_learned` под
+  `lock (_learnedLock)`; новый публичный `ReloadLearned()`.
+- PowerShell: `Test-LearnedFileChanged($Path, $CachedStamp)` по `LastWriteTimeUtc`;
+  `Update-LearnedRules` (штамп → `ReloadLearned` → `learned rules reloaded: N` в
+  `monitor.log`); штамп снимается после `[ProcessGuard]::Start`; watchdog-цикл
+  (5-секундные шаги) вызывает `Update-LearnedRules`.
+- `TrayIcon.ps1`: балун «Правило сохранено: … (применится в течение 5 с)».
+- `docs/ARCHITECTURE.md` §3.2, `USER_INSTRUCTIONS.md` («Общие ядра VPN»),
+  `docs/AGENT-GUIDE.md`.
+
+### OpenSpec
+- `process-conflict-guard`: ADDED «Monitor reloads learned rules live» (5 сценариев);
+  дельта `learned-rules-live-reload` заархивирована.
+
+### Проверки
+- `tools/monitor-guard-test.ps1` 18 → 31: `Test-LearnedFileChanged` на реальном временном
+  файле (не менялся → false; переписан → true; штамп обновлён → false; нет файла/пустой
+  путь → false); статика — `lock (_learnedLock)`, повтор чтения, `ReloadLearned`,
+  `_learnedLock`, `Update-LearnedRules` в watchdog-цикле, штамп после Start, строка лога,
+  балун трея. `docs-test` 202 → 205.
+
 ## [1.20.43] — 2026-12-15
 
 ### Исправлено (находка 08)

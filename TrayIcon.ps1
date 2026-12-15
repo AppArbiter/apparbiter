@@ -4,7 +4,7 @@ $ErrorActionPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
-$AppVersion      = '1.20.43'
+$AppVersion      = '1.20.44'
 $AppName         = 'AppArbiter'
 $AppTitle        = "$AppName $AppVersion"
 # Контакты и ссылки: показываются в «О программе» и совпадают с документацией.
@@ -134,7 +134,7 @@ function Resolve-PendingDecision {
         Write-TrayLog "learned: $action '$name' (folder=$folder)"
         $notify.BalloonTipIcon  = [System.Windows.Forms.ToolTipIcon]::Info
         $notify.BalloonTipTitle = $AppTitle
-        $notify.BalloonTipText  = "Правило сохранено: $action — $name"
+        $notify.BalloonTipText  = "Правило сохранено: $action — $name (применится в течение 5 с)"
         $notify.ShowBalloonTip(3000)
     } catch {
         Write-TrayLog "learned: не удалось сохранить правило ($($_.Exception.Message))"
