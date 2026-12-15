@@ -246,6 +246,7 @@ Check 'находка 08: USER_INSTRUCTIONS — свои программы со
 Check 'находка 10: ARCHITECTURE — живое перечитывание learned-rules' ((Read-Text 'docs/ARCHITECTURE.md').Contains('`Test-LearnedFileChanged` → `[ProcessGuard]::ReloadLearned`'))
 Check 'находка 10: USER_INSTRUCTIONS — перечитывание в течение 5 секунд' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('в течение 5 секунд после ответа (в `monitor.log` строка'))
 Check 'находка 10: AGENT-GUIDE — перезапуск не нужен' ((Read-Text 'docs/AGENT-GUIDE.md').Contains('файл на ходу (watchdog каждые 5 с, `learned rules reloaded: N`), перезапуск не нужен'))
+Check 'находка 26: ARCHITECTURE — CheckInitialState после каждой переподписки' ((Read-Text 'docs/ARCHITECTURE.md').Contains('После каждой (пере)подписки `RestartWatcher` сам вызывает `CheckInitialState()`'))
 Check 'харнесс индекса программ' (Test-Path (Join-Path $repo 'tools/exe-index-test.ps1'))
 Check 'CI: харнесс индекса программ' ((Read-Text '.github/workflows/docs.yml').Contains('exe-index-test.ps1'))
 Check 'харнесс хода установки' (Test-Path (Join-Path $repo 'tools/install-flow-test.ps1'))

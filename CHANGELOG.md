@@ -3,6 +3,30 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.45] — 2026-12-15
+
+### Исправлено (находка 26)
+- **После каждой переподписки WMI монитор сверяет текущее состояние.** Watchdog раз в 60 с
+  и обработчик `Stopped` пересоздавали подписку без `CheckInitialState()` — старты
+  процессов в «мёртвом» окне (до 60 с) не проверялись: личный VPN, запущенный при
+  работающей рабочей программе, выживал неопределённо долго.
+- `ProcessGuard.RestartWatcher`: после `w.Start(); _watcher = w;` вызывается
+  `CheckInitialState()`; для причин кроме штатного `watchdog` — строка
+  `watchdog: resubscribed (<reason>), initial check done`.
+- `Start()` и `OnPowerModeChanged` больше не вызывают `CheckInitialState` отдельно
+  (он внутри `RestartWatcher`, без дублей).
+- `docs/ARCHITECTURE.md` §3.2 (устойчивость подписки).
+
+### OpenSpec
+- `process-conflict-guard`: ADDED «Watcher resubscription checks current state»
+  (3 сценария); дельта `watcher-resubscribe-check` заархивирована.
+
+### Проверки
+- `tools/monitor-guard-test.ps1` 31 → 40: `RestartWatcher` содержит `CheckInitialState()`
+  после `_watcher = w`, строку лога и условие `reason != "watchdog"`; `Start` и
+  `OnPowerModeChanged` без отдельного `CheckInitialState`; `stopped-event` и watchdog PS
+  вызывают `RestartWatcher`. `docs-test` 205 → 206.
+
 ## [1.20.44] — 2026-12-15
 
 ### Исправлено (находка 10)

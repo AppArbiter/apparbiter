@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.0
 $ErrorActionPreference = 'SilentlyContinue'
 
-$AppVersion = '1.20.44'
+$AppVersion = '1.20.45'
 
 # Один экземпляр монитора (имя совпадает с проверкой в TrayIcon.ps1)
 $mutex = New-Object System.Threading.Mutex($false, 'Global\AppArbiterMonitor_v1')
@@ -576,8 +576,9 @@ public static class ProcessGuard
         }
 
         HookPowerEvents();
+        // CheckInitialState вызывается внутри RestartWatcher после каждой (пере)подписки
+        // (находка 26: старты в «мёртвом» окне подписки не проверялись).
         RestartWatcher("start");
-        CheckInitialState();
     }
 
     // Пересоздание WMI-подписки из текущих активных имён.
@@ -619,6 +620,12 @@ public static class ProcessGuard
                 // вытесняет конфликты из 100-строчного окна, которое читает трей.
                 if (reason != "watchdog" || !hadWatcher)
                     Log("WMI subscription active (" + all.Count + " process names; reason=" + reason + ")");
+                // Находка 26: между смертью подписки и пересозданием (watchdog — до 60 с)
+                // события старта терялись; после пересоздания сверяем текущее состояние,
+                // иначе запущенный в этом окне личный VPN выживал неопределённо долго.
+                CheckInitialState();
+                if (reason != "watchdog")
+                    Log("watchdog: resubscribed (" + reason + "), initial check done");
             }
             catch (Exception ex) { Log("ERROR: WMI subscription failed (" + reason + "): " + ex.Message); }
         }
@@ -652,7 +659,6 @@ public static class ProcessGuard
             if (e.Mode != Microsoft.Win32.PowerModes.Resume) return;
             Log("power: resume detected, rebuilding WMI subscription");
             RestartWatcher("resume");
-            CheckInitialState();
         }
         catch (Exception ex) { Log("ERROR in resume handler: " + ex.Message); }
     }

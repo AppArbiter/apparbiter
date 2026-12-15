@@ -112,5 +112,21 @@ Ok 'Update-LearnedRules пишет строку в лог' ($src.Contains('learn
 $tray10 = [System.IO.File]::ReadAllText((Join-Path $repo 'TrayIcon.ps1'))
 Ok 'трей: балун сообщает про применение в течение 5 с' ($tray10.Contains('(применится в течение 5 с)'))
 
+Write-Host '--- находка 26: стартовая проверка после переподписки WMI ---'
+$restart26 = [regex]::Match($src, '(?s)public static void RestartWatcher\(string reason\).*?\n    \}').Value
+Ok 'RestartWatcher: тело найдено' ($restart26.Length -gt 0)
+Ok 'RestartWatcher: CheckInitialState после пересоздания подписки' ($restart26.Contains('CheckInitialState();'))
+Ok 'RestartWatcher: CheckInitialState стоит после _watcher = w' ($restart26.IndexOf('_watcher = w;') -ge 0 -and $restart26.IndexOf('_watcher = w;') -lt $restart26.IndexOf('CheckInitialState();'))
+Ok 'RestartWatcher: строка лога resubscribed, initial check done' ($restart26.Contains('watchdog: resubscribed ('))
+Ok 'RestartWatcher: в штатном watchdog-тике без лишнего лога' ($restart26.Contains('if (reason != "watchdog")') -and $restart26.Contains('if (reason != "watchdog" || !hadWatcher)'))
+$start26 = [regex]::Match($src, '(?s)public static void Start\(string\[\] workNames.*?\n    \}').Value
+Ok 'Start: не дублирует CheckInitialState (он в RestartWatcher)' ($start26.Length -gt 0 -and -not ($start26 -match '(?m)^\s*CheckInitialState\(\);'))
+$resume26 = [regex]::Match($src, '(?s)private static void OnPowerModeChanged.*?\n    \}').Value
+Ok 'resume: CheckInitialState не дублируется (внутри RestartWatcher)' ($resume26.Length -gt 0 -and -not $resume26.Contains('CheckInitialState') -and $resume26.Contains('RestartWatcher("resume")'))
+$stopped26 = [regex]::Match($src, '(?s)private static void OnWatcherStopped.*?\n    \}').Value
+Ok 'stopped-event: RestartWatcher вызывается (проверка внутри)' ($stopped26.Contains('RestartWatcher("stopped-event")'))
+$wd26 = [regex]::Match($src, '(?s)while \(\$true\) \{.*?finally \{').Value
+Ok 'watchdog PS: RestartWatcher("watchdog") без отдельного CheckInitialState' ($wd26.Contains("RestartWatcher('watchdog')") -and -not $wd26.Contains('CheckInitialState'))
+
 Write-Host "итог: $script:pass ok, $script:fail FAIL"
 if ($script:fail -gt 0) { exit 1 }
