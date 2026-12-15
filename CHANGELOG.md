@@ -3,6 +3,33 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.38] — 2026-12-15
+
+### Исправлено (находка 48)
+- **Удалён мёртвый код редактора.** `Show-ClientDialog`, `Set-ClientEdit`, `Set-ClientActive`,
+  `Remove-FromGroups`, `Remove-CustomClient`, `Reset-Override` не вызывались ни из одного
+  обработчика (живые пути — `Show-ProgramCard`/`Set-Program`/`Remove-Program`), но харнесс
+  проверял именно их — ложное покрытие; мёртвый диалог был единственным местом с полями
+  `pathContains/parentName`.
+- При переносе тестов на живые функции найден баг `Remove-Program`: после
+  `Sync-ActiveClients` удалённый id возвращался в `activeClients` как «вне групп» (находка
+  18). Теперь id убирается из `activeClients` до `Sync`.
+- `tools/config-editor-test.ps1`: блок «правки групп и состава» переписан на живые
+  `Set-ClientGroup`/`Sync-ActiveClients`/`Remove-Program`/`Set-Program`; добавлена проверка
+  отсутствия мёртвых определений.
+- `docs/ARCHITECTURE.md` §6.3: строки таблицы про функции редактора переведены на живые
+  (`Set-ClientGroup`/`Sync-ActiveClients`, `Set-Program`/`Remove-Program`).
+
+### OpenSpec
+- `client-configuration`: ADDED «Editor uses live program-card paths only» (4 сценария);
+  дельта `editor-no-dead-code` заархивирована.
+
+### Проверки
+- `tools/config-editor-test.ps1` 232 → 243: перевод в группу/из группы через
+  `Set-ClientGroup` + Sync; удаление через `Remove-Program` (группы, `activeClients`,
+  custom, override); `Set-Program` снимает `match` из override при возврате каталожных
+  процессов; статика — мёртвых определений нет. `docs-test` 191 → 192.
+
 ## [1.20.37] — 2026-12-15
 
 ### Исправлено (находка 47)

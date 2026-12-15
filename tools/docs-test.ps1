@@ -232,6 +232,7 @@ Check 'находка 46: USER_INSTRUCTIONS — редактор сам срез
 Check 'находка 46: ARCHITECTURE — нормализация имён процессов' ((Read-Text 'docs/ARCHITECTURE.md').Contains('имена процессов в редакторе нормализуются (`Normalize-ProcessName`'))
 Check 'находка 47: USER_INSTRUCTIONS — вопрос при закрытии с несохранёнными изменениями' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('Сохранить изменения в config.json перед закрытием?'))
 Check 'находка 47: ARCHITECTURE — Test-Dirty и FormClosing' ((Read-Text 'docs/ARCHITECTURE.md').Contains('`Test-Dirty` | Несохранённые изменения'))
+Check 'находка 48: ARCHITECTURE — мёртвые функции удалены, таблица на живых путях' ((Read-Text 'docs/ARCHITECTURE.md').Contains('| `Set-Program` / `Remove-Program` | Живые пути карточки') -and -not (Read-Text 'docs/ARCHITECTURE.md').Contains('`Set-ClientActive` / `Set-ClientGroup`'))
 Check 'харнесс индекса программ' (Test-Path (Join-Path $repo 'tools/exe-index-test.ps1'))
 Check 'CI: харнесс индекса программ' ((Read-Text '.github/workflows/docs.yml').Contains('exe-index-test.ps1'))
 Check 'харнесс хода установки' (Test-Path (Join-Path $repo 'tools/install-flow-test.ps1'))

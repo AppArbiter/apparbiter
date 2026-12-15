@@ -8,8 +8,7 @@ $ast = [System.Management.Automation.Language.Parser]::ParseInput($src, [ref]$to
 if ($perr.Count) { throw "синтаксис: $($perr[0].Message)" }
 
 $want = @('Read-ConfigRaw','Get-CatalogMap','Get-Prop','Get-List','Get-EffectiveClients','Test-ConfigIssues',
-          'Format-IssueReport','Test-HasErrors','Save-ConfigAtomic','Set-RawProp','Set-ClientActive',
-          'Remove-FromGroups','Set-ClientGroup','Remove-CustomClient','Reset-Override','Remove-EmptyIds',
+          'Format-IssueReport','Test-HasErrors','Save-ConfigAtomic','Set-RawProp','Set-ClientGroup','Remove-EmptyIds',
           'Test-ProgramConflict','Sync-ActiveClients','Set-Program','Remove-Program','Get-ClientPolicy','Get-ServicePolicyRu','Set-ClientServicePolicy',
           'Test-MatcherRefined','Get-MatcherKey','Test-MatchersSame','Merge-ProgramMatchers','Get-DroppedRefinedMatchers','Get-EffectiveMatchers','Repair-ActiveClientsGroups','Normalize-ProcessName','Get-NormalizedProcesses','Test-Dirty')
 $defs = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)
@@ -283,31 +282,42 @@ Check 'activeClients вне групп: предупреждение' ((HasText 
 
 Check 'миграция вызывается при загрузке до снимка OriginalJson' ($src.IndexOf('Repair-ActiveClientsGroups $script:Raw $script:Catalog') -lt $src.IndexOf('OriginalJson = ($script:Raw'))
 
-Write-Host '--- правки групп и состава ---'
+Write-Host '--- правки групп и состава (живые Set-Program / Remove-Program / Set-ClientGroup) ---'
+$script:Catalog = $catalog
 $script:Raw = [pscustomobject]@{
-    activeClients = @('ngate')
+    schemaVersion = 2; activeClients = @('ngate')
     groups = @([pscustomobject]@{ id='work'; members=@('ngate') }, [pscustomobject]@{ id='personal'; members=@() })
     customClients = @([pscustomobject]@{ id='myapp'; label='Моя'; group='personal'; match=@([pscustomobject]@{ name='myapp' }) })
     clientOverrides = [pscustomobject]@{ myapp=[pscustomobject]@{ label='x' } }
 }
-Set-ClientActive 'iva' $true
-Check 'добавление в наблюдаемые' (@(Get-Prop $script:Raw 'activeClients') -contains 'iva')
 Set-ClientGroup 'iva' 'work'
+Sync-ActiveClients
 $gw = @(); foreach ($g in @(Get-Prop $script:Raw 'groups')) { if ($g.id -eq 'work') { $gw = @($g.members) } }
-Check 'перевод в рабочую группу' ($gw -contains 'iva')
+Check 'перевод в рабочую группу (и в activeClients)' (($gw -contains 'iva') -and (@(Get-Prop $script:Raw 'activeClients') -contains 'iva'))
 Set-ClientGroup 'iva' 'personal'
+Sync-ActiveClients
 $gp = @(); $gw2 = @()
 foreach ($g in @(Get-Prop $script:Raw 'groups')) { if ($g.id -eq 'personal') { $gp = @($g.members) } else { $gw2 = @($g.members) } }
 Check 'перевод в личную убирает из рабочей' (($gp -contains 'iva') -and ($gw2 -notcontains 'iva'))
-Set-ClientActive 'iva' $false
+Remove-Program 'iva'
 $all = @(); foreach ($g in @(Get-Prop $script:Raw 'groups')) { $all += @($g.members) }
-Check 'снятие наблюдения убирает из групп' (($all -notcontains 'iva') -and (@(Get-Prop $script:Raw 'activeClients') -notcontains 'iva'))
-Remove-CustomClient 'myapp'
+Check 'удаление программы убирает из групп' ($all -notcontains 'iva')
+Check 'удаление программы убирает из activeClients' (@(Get-Prop $script:Raw 'activeClients') -notcontains 'iva')
+Remove-Program 'myapp'
 Check 'удаление своей программы' (@(Get-Prop $script:Raw 'customClients').Count -eq 0)
 Check 'удаление своей чистит clientOverrides' ((Get-Prop $script:Raw 'clientOverrides').PSObject.Properties.Match('myapp').Count -eq 0)
-$script:Raw | Add-Member -NotePropertyName clientOverrides -NotePropertyValue ([pscustomobject]@{ ngate=[pscustomobject]@{ label='y' } }) -Force
-Reset-Override 'ngate'
-Check 'сброс правок каталожной программы' ((Get-Prop $script:Raw 'clientOverrides').PSObject.Properties.Match('ngate').Count -eq 0)
+# вместо мёртвого Reset-Override — живой Set-Program: возврат каталожных процессов снимает match
+$script:Raw = [pscustomobject]@{
+    schemaVersion = 2; activeClients = @('ngate')
+    groups = @([pscustomobject]@{ id='work'; members=@('ngate') }, [pscustomobject]@{ id='personal'; members=@() })
+    customClients = @()
+    clientOverrides = [pscustomobject]@{ ngate=[pscustomobject]@{ match=@([pscustomobject]@{ name='other' }) } }
+}
+Set-Program 'ngate' 'NGate' @('ngateclient') @('ngatetunservice') 'work'
+$ovLive = Get-Prop (Get-Prop $script:Raw 'clientOverrides') 'ngate'
+Check 'Set-Program: каталожные процессы снимают match из override' (-not ($ovLive.PSObject.Properties.Name -contains 'match'))
+Check 'Set-Program: override не исчез целиком (label/services записаны)' ($null -ne $ovLive)
+Check 'мёртвые функции удалены (Show-ClientDialog/Set-ClientEdit/Set-ClientActive/Remove-FromGroups/Remove-CustomClient/Reset-Override)' (-not ($src -match 'function (Show-ClientDialog|Set-ClientEdit|Set-ClientActive|Remove-FromGroups|Remove-CustomClient|Reset-Override)'))
 
 Write-Host '--- находка 04: карточка не включает политику служб; «не трогать» не оставляет пустой override ---'
 $spDef = $defs | Where-Object { $_.Name -eq 'Set-Program' }

@@ -28,7 +28,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppTitle = 'AppArbiter — редактор конфигурации'
-$AppVersion = '1.20.37'
+$AppVersion = '1.20.38'
 $MonitorTaskName = 'AppArbiterMonitor'
 
 # %ProgramData% есть только на Windows; вне Windows (проверки в ВМ) — папка скрипта.
@@ -611,148 +611,6 @@ function Set-RawProp([string]$Name, $Value) {
 
 function Get-Effective { return Get-EffectiveClients $script:Raw $script:Catalog }
 
-# Диалог программы. Для каталожной программы id менять нельзя.
-function Show-ClientDialog($Client, [bool]$IsNew) {
-    $dlg = New-Object System.Windows.Forms.Form
-    $dlg.Text = 'Программа'
-    $dlg.FormBorderStyle = 'FixedDialog'
-    $dlg.MaximizeBox = $false; $dlg.MinimizeBox = $false
-    $dlg.StartPosition = 'CenterParent'
-    $dlg.ClientSize = New-Object System.Drawing.Size 640, 420
-
-    $mkLabel = {
-        param($text, $x, $y)
-        $l = New-Object System.Windows.Forms.Label
-        $l.Text = $text; $l.Location = New-Object System.Drawing.Point $x, $y
-        $l.AutoSize = $true
-        $dlg.Controls.Add($l)
-    }
-    & $mkLabel 'Код (id):' 12 15
-    & $mkLabel 'Название:' 240 15
-    & $mkLabel 'Группа:' 470 15
-
-    $txtId = New-Object System.Windows.Forms.TextBox
-    $txtId.Location = New-Object System.Drawing.Point 12, 34
-    $txtId.Size = New-Object System.Drawing.Size 210, 24
-    $txtId.Enabled = $IsNew
-    $dlg.Controls.Add($txtId)
-
-    $txtLabel = New-Object System.Windows.Forms.TextBox
-    $txtLabel.Location = New-Object System.Drawing.Point 240, 34
-    $txtLabel.Size = New-Object System.Drawing.Size 210, 24
-    $dlg.Controls.Add($txtLabel)
-
-    $cmbGroup = New-Object System.Windows.Forms.ComboBox
-    $cmbGroup.DropDownStyle = 'DropDownList'
-    $cmbGroup.Location = New-Object System.Drawing.Point 470, 34
-    $cmbGroup.Size = New-Object System.Drawing.Size 150, 24
-    [void]$cmbGroup.Items.Add('личная')
-    [void]$cmbGroup.Items.Add('рабочая')
-    $cmbGroup.SelectedIndex = 0
-    $dlg.Controls.Add($cmbGroup)
-
-    & $mkLabel 'Служба Windows (необязательно):' 12 70
-    $txtService = New-Object System.Windows.Forms.TextBox
-    $txtService.Location = New-Object System.Drawing.Point 12, 89
-    $txtService.Size = New-Object System.Drawing.Size 300, 24
-    $dlg.Controls.Add($txtService)
-
-    $lblSvc = New-Object System.Windows.Forms.Label
-    $lblSvc.Text = 'Службой управляет ServiceManager. В группы её включать нельзя.'
-    $lblSvc.Location = New-Object System.Drawing.Point 324, 92
-    $lblSvc.Size = New-Object System.Drawing.Size 165, 40
-    $dlg.Controls.Add($lblSvc)
-
-    & $mkLabel 'Тип запуска службы:' 500 70
-    $cmbPolicy = New-Object System.Windows.Forms.ComboBox
-    $cmbPolicy.DropDownStyle = 'DropDownList'
-    $cmbPolicy.Location = New-Object System.Drawing.Point 500, 89
-    $cmbPolicy.Size = New-Object System.Drawing.Size 120, 24
-    [void]$cmbPolicy.Items.Add('не трогать')
-    [void]$cmbPolicy.Items.Add('вручную')
-    [void]$cmbPolicy.Items.Add('авто')
-    $curPolicy = 'none'
-    $ovDlg = Get-Prop $script:Raw 'clientOverrides'
-    if ($ovDlg -and $Client -and $Client.Id) {
-        $oDlg = Get-Prop $ovDlg $Client.Id
-        if ($oDlg) { $spDlg = Get-Prop $oDlg 'serviceStartup'; if ($spDlg) { $curPolicy = [string]$spDlg } }
-    }
-    $cmbPolicy.SelectedIndex = 0
-    if ($curPolicy -eq 'manual') { $cmbPolicy.SelectedIndex = 1 }
-    elseif ($curPolicy -eq 'auto') { $cmbPolicy.SelectedIndex = 2 }
-    $dlg.Controls.Add($cmbPolicy)
-
-    & $mkLabel 'Имена процессов и уточнения (имя обязательно, остальное — по необходимости):' 12 125
-
-    $grid = New-Object System.Windows.Forms.DataGridView
-    $grid.Location = New-Object System.Drawing.Point 12, 145
-    $grid.Size = New-Object System.Drawing.Size 608, 210
-    $grid.AllowUserToResizeRows = $false
-    $grid.RowHeadersVisible = $false
-    $grid.AutoSizeColumnsMode = 'Fill'
-    $grid.SelectionMode = 'FullRowSelect'
-    foreach ($col in @('name', 'pathContains', 'parentName', 'cmdlineContains')) {
-        $c = New-Object System.Windows.Forms.DataGridViewTextBoxColumn
-        $c.Name = $col; $c.HeaderText = $col
-        [void]$grid.Columns.Add($c)
-    }
-    $dlg.Controls.Add($grid)
-
-    if ($Client) {
-        $txtId.Text = $Client.Id
-        $txtLabel.Text = $Client.Label
-        $txtService.Text = $Client.Service
-        if ($Client.Group -eq 'work') { $cmbGroup.SelectedIndex = 1 }
-        foreach ($m in $Client.Matchers) {
-            [void]$grid.Rows.Add(
-                [string](Get-Prop $m 'name'),
-                [string](Get-Prop $m 'pathContains'),
-                [string](Get-Prop $m 'parentName'),
-                [string](Get-Prop $m 'cmdlineContains'))
-        }
-    }
-    if ($IsNew) { [void]$grid.Rows.Add('', '', '', '') }
-
-    $btnOk = New-Object System.Windows.Forms.Button
-    $btnOk.Text = 'ОК'; $btnOk.DialogResult = 'OK'
-    $btnOk.Location = New-Object System.Drawing.Point 444, 372
-    $btnOk.Size = New-Object System.Drawing.Size 85, 30
-    $dlg.Controls.Add($btnOk)
-    $btnCancel = New-Object System.Windows.Forms.Button
-    $btnCancel.Text = 'Отмена'; $btnCancel.DialogResult = 'Cancel'
-    $btnCancel.Location = New-Object System.Drawing.Point 535, 372
-    $btnCancel.Size = New-Object System.Drawing.Size 85, 30
-    $dlg.Controls.Add($btnCancel)
-    $dlg.AcceptButton = $btnOk; $dlg.CancelButton = $btnCancel
-
-    if ($dlg.ShowDialog() -ne 'OK') { $dlg.Dispose(); return $null }
-
-    $match = @()
-    foreach ($row in $grid.Rows) {
-        if ($row.IsNewRow) { continue }
-        $nm = [string]$row.Cells['name'].Value
-        if (-not $nm -or -not $nm.Trim()) { continue }
-        $m = [ordered]@{ name = $nm.Trim() }
-        foreach ($k in @('pathContains', 'parentName', 'cmdlineContains')) {
-            $v = [string]$row.Cells[$k].Value
-            if ($v -and $v.Trim()) { $m[$k] = $v.Trim() }
-        }
-        $match += [pscustomobject]$m
-    }
-    $grp = 'personal'
-    if ($cmbGroup.SelectedIndex -eq 1) { $grp = 'work' }
-    $res = [pscustomobject]@{
-        Id      = $txtId.Text.Trim()
-        Label   = $txtLabel.Text.Trim()
-        Group   = $grp
-        Service = $txtService.Text.Trim()
-        Match   = $match
-        ServiceStartup = @('none', 'manual', 'auto')[$cmbPolicy.SelectedIndex]
-    }
-    $dlg.Dispose()
-    return $res
-}
-
 # Применяет правку программы к конфигу: свои — в customClients, каталожные — в clientOverrides.
 # Политика типа запуска службы хранится в clientOverrides и для каталожных, и для своих программ.
 # Это единственное место (кроме установщика), где появляется serviceStartup (находка 04).
@@ -777,94 +635,6 @@ function Set-ClientServicePolicy([string]$Id, [string]$Policy) {
     Set-RawProp 'clientOverrides' $ov
 }
 
-function Set-ClientEdit($Edit, [bool]$IsNew) {
-    if (-not $Edit.Match -or $Edit.Match.Count -eq 0) {
-        [System.Windows.Forms.MessageBox]::Show('Нужно хотя бы одно имя процесса.', $AppTitle) | Out-Null
-        return $false
-    }
-    $custom = Get-List $script:Raw 'customClients'
-    if ($IsNew) {
-        if (-not $Edit.Id -or $Edit.Id -notmatch '^[a-z0-9][a-z0-9-]{0,31}$') {
-            [System.Windows.Forms.MessageBox]::Show('Код программы: a-z, 0-9 и дефис, до 32 символов, начинается с буквы или цифры.', $AppTitle) | Out-Null
-            return $false
-        }
-        if ($script:Catalog.ContainsKey($Edit.Id)) {
-            [System.Windows.Forms.MessageBox]::Show('Такой код уже есть в каталоге. Откройте эту программу в списке и нажмите «Изменить».', $AppTitle) | Out-Null
-            return $false
-        }
-        foreach ($c in $custom) { if ((Get-Prop $c 'id') -eq $Edit.Id) {
-            [System.Windows.Forms.MessageBox]::Show('Своя программа с таким кодом уже есть.', $AppTitle) | Out-Null
-            return $false } }
-        $lbl = $Edit.Label; if (-not $lbl) { $lbl = $Edit.Id }
-        $entry = [pscustomobject]@{ id = $Edit.Id; label = $lbl; group = $Edit.Group; match = $Edit.Match }
-        if ($Edit.Service) { $entry | Add-Member -NotePropertyName service -NotePropertyValue $Edit.Service -Force }
-        Set-RawProp 'customClients' @($custom + $entry)
-        # новая программа сразу становится наблюдаемой и попадает в выбранную группу
-        Set-ClientActive $Edit.Id $true
-        Set-ClientGroup $Edit.Id $Edit.Group
-        Set-ClientServicePolicy $Edit.Id $Edit.ServiceStartup
-        return $true
-    }
-
-    $isCustom = $false
-    foreach ($c in $custom) { if ((Get-Prop $c 'id') -eq $Edit.Id) { $isCustom = $true } }
-    if ($isCustom) {
-        $updated = @()
-        foreach ($c in $custom) {
-            if ((Get-Prop $c 'id') -eq $Edit.Id) {
-                $lbl = $Edit.Label; if (-not $lbl) { $lbl = $Edit.Id }
-                $entry = [pscustomobject]@{ id = $Edit.Id; label = $lbl; group = $Edit.Group; match = $Edit.Match }
-                if ($Edit.Service) { $entry | Add-Member -NotePropertyName service -NotePropertyValue $Edit.Service -Force }
-                $updated += $entry
-            } else { $updated += $c }
-        }
-        Set-RawProp 'customClients' $updated
-        Set-ClientGroup $Edit.Id $Edit.Group
-        Set-ClientServicePolicy $Edit.Id $Edit.ServiceStartup
-        return $true
-    }
-
-    # каталожная программа: правки только через clientOverrides
-    $ov = Get-Prop $script:Raw 'clientOverrides'
-    if (-not $ov) { $ov = [pscustomobject]@{} }
-    $patch = [pscustomobject]@{ match = $Edit.Match }
-    # прочие ключи override (например serviceStartup от установщика) не теряем при правке
-    $oldOv = Get-Prop $ov $Edit.Id
-    if ($oldOv) {
-        foreach ($k in $oldOv.PSObject.Properties.Name) {
-            if ($k -eq 'match' -or $k -eq 'service' -or $k -eq 'label') { continue }
-            $patch | Add-Member -NotePropertyName $k -NotePropertyValue $oldOv.$k -Force
-        }
-    }
-    if ($Edit.Service) { $patch | Add-Member -NotePropertyName service -NotePropertyValue $Edit.Service -Force }
-    else { $patch | Add-Member -NotePropertyName service -NotePropertyValue '' -Force }
-    if ($Edit.Label) { $patch | Add-Member -NotePropertyName label -NotePropertyValue $Edit.Label -Force }
-    $ov | Add-Member -NotePropertyName $Edit.Id -NotePropertyValue $patch -Force
-    Set-RawProp 'clientOverrides' $ov
-    Set-ClientGroup $Edit.Id $Edit.Group
-    Set-ClientServicePolicy $Edit.Id $Edit.ServiceStartup
-    return $true
-}
-
-function Set-ClientActive([string]$Id, [bool]$On) {
-    $list = @()
-    foreach ($a in Get-List $script:Raw 'activeClients') { if ($a -and $a -ne $Id) { $list += [string]$a } }
-    if ($On) { $list += $Id }
-    Set-RawProp 'activeClients' $list
-    if (-not $On) { Remove-FromGroups $Id }
-}
-
-function Remove-FromGroups([string]$Id) {
-    $groups = @()
-    foreach ($g in Get-List $script:Raw 'groups') {
-        if (-not $g) { continue }
-        $members = @()
-        foreach ($m in Get-List $g 'members') { if ($m -and $m -ne $Id) { $members += [string]$m } }
-        $groups += [pscustomobject]@{ id = [string](Get-Prop $g 'id'); members = $members }
-    }
-    Set-RawProp 'groups' $groups
-}
-
 function Set-ClientGroup([string]$Id, [string]$Group) {
     $work = @(); $personal = @()
     foreach ($g in Get-List $script:Raw 'groups') {
@@ -880,15 +650,6 @@ function Set-ClientGroup([string]$Id, [string]$Group) {
         [pscustomobject]@{ id = 'work'; members = $work },
         [pscustomobject]@{ id = 'personal'; members = $personal }
     )
-}
-
-function Remove-CustomClient([string]$Id) {
-    $custom = @()
-    foreach ($c in Get-List $script:Raw 'customClients') { if ((Get-Prop $c 'id') -ne $Id) { $custom += $c } }
-    Set-RawProp 'customClients' $custom
-    $ov = Get-Prop $script:Raw 'clientOverrides'
-    if ($ov -and $ov.PSObject.Properties.Match($Id).Count -gt 0) { $ov.PSObject.Properties.Remove($Id) }
-    Set-ClientActive $Id $false
 }
 
 # ---------- программы: проверка конфликтов и запись ----------
@@ -1209,6 +970,10 @@ function Remove-Program([string]$Id) {
         $ov.PSObject.Properties.Remove($Id)
         Set-RawProp 'clientOverrides' $ov
     }
+    # Удаляем и из activeClients до Sync: Sync сохраняет id вне групп (находка 18), и без
+    # этого удалённая программа вернулась бы в состав как «вне групп» (находка 48).
+    $act = @(Get-List $script:Raw 'activeClients' | Where-Object { $_ -and [string]$_ -ne $Id })
+    Set-RawProp 'activeClients' $act
     Sync-ActiveClients
 }
 
@@ -1227,14 +992,6 @@ function Get-ServicePolicyRu([string]$Policy) {
         'manual' { return 'Вручную' }
         'auto'   { return 'Автоматически' }
         default  { return 'не трогать' }
-    }
-}
-
-function Reset-Override([string]$Id) {
-    $ov = Get-Prop $script:Raw 'clientOverrides'
-    if ($ov -and $ov.PSObject.Properties.Match($Id).Count -gt 0) {
-        $ov.PSObject.Properties.Remove($Id)
-        Set-RawProp 'clientOverrides' $ov
     }
 }
 
