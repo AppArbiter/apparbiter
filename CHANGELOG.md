@@ -3,6 +3,32 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.41] — 2026-12-15
+
+### Исправлено (находка 28)
+- **Политика `serviceStartup: "auto"` теперь применяется монитором.** Редактор и установщик
+  значение принимали, `Resolve-AppConfig` пробрасывал его в `ServicePolicies`, но
+  `Invoke-ServicePolicySweep` проверял только `manual` — `auto` не делал ничего, хотя
+  документация обещала «разрешить автозапуск».
+- `Get-ServicePolicyTarget(Policy, CurrentType)` — чистая таблица решений: `manual` →
+  `Manual`; `auto` → `Automatic` (`AutomaticDelayed` принимается как есть, `Missing` —
+  ничего); `none`/прочее — ничего.
+- Sweep обрабатывает `manual` и `auto`, пишет `service-policy: <name> тип запуска <type> ->
+  <target>`, антифлап и предупреждение — общие; исправлена опечатка `$target:` → `${target}:`
+  в строке ошибки. `SetIdlePolicy` по-прежнему только `manual` — служба с `auto` без
+  клиента не гасится.
+- `docs/ARCHITECTURE.md` §3.4 (`serviceStartup`), `USER_INSTRUCTIONS.md` (вкладка «Службы»).
+
+### OpenSpec
+- `service-sync`: MODIFIED «Service startup type policy» (новый сценарий Policy auto already
+  enabled); дельта `policy-auto-applied` заархивирована.
+
+### Проверки
+- `tools/service-policy-test.ps1` 128 → 142: таблица `Get-ServicePolicyTarget`
+  (manual/auto/none × Manual/Automatic/AutomaticDelayed/Disabled/Missing), статика sweep
+  (manual+auto, `Get-ServicePolicyTarget`, `Set-Service` по `$target`) и `SetIdlePolicy`
+  только для manual. `docs-test` 196 → 198.
+
 ## [1.20.40] — 2026-12-15
 
 ### Исправлено (находка 52)

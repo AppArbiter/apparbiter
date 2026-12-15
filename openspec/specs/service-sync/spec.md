@@ -109,7 +109,7 @@
 
 ### Requirement: Service startup type policy
 
-Монитор SHALL применять политику типа запуска службы из `clientOverrides.<id>.serviceStartup` со значениями `manual`, `auto`, `none`. Для `manual` тип запуска SHALL быть `Manual` (в реестре `Start=3`); для `auto` и `none` тип запуска SHALL NOT изменяться. Политика `none` дополнительно SHALL NOT останавливать службу, работающую без клиента. Политика по умолчанию для службы, обработанной установщиком, — `manual`.
+Монитор SHALL применять политику `clientOverrides.<id>.serviceStartup`: `manual` — тип `Manual` (реестр `Start=3`) и остановка без клиента; `auto` — тип `Automatic` (`AutomaticDelayed` принимается как есть), idle-политика к `auto` SHALL NOT применяться; `none` — тип не меняется, служба без клиента не останавливается. При сбросе типа клиентом сверка SHALL возвращать целевой тип с антифлапом. По умолчанию для служб установщика — `manual`.
 
 #### Scenario: Client update resets startup type
 
@@ -123,8 +123,13 @@
 
 #### Scenario: Policy auto
 
-- **WHEN** для службы задана политика `auto`
-- **THEN** тип запуска не меняется; зеркалирование жизненного цикла клиента (старт/стоп по фронту) продолжает работать
+- **WHEN** для службы задана политика `auto`, а тип запуска «Вручную» или «Отключена»
+- **THEN** монитор возвращает тип «Автоматически» (строка `service-policy: ... -> Automatic`); `AutomaticDelayed` не меняется; служба без клиента не гасится (`SetIdlePolicy` включает только `manual`)
+
+#### Scenario: Policy auto already enabled
+
+- **WHEN** у службы с политикой `auto` тип запуска уже «Автоматически»
+- **THEN** `Get-ServicePolicyTarget` возвращает пустое значение — `Set-Service` не вызывается
 
 ### Requirement: Periodic service reconciliation
 

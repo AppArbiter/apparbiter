@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.0
 $ErrorActionPreference = 'SilentlyContinue'
 
-$AppVersion = '1.20.40'
+$AppVersion = '1.20.41'
 
 # Один экземпляр монитора (имя совпадает с проверкой в TrayIcon.ps1)
 $mutex = New-Object System.Threading.Mutex($false, 'Global\AppArbiterMonitor_v1')
@@ -333,7 +333,27 @@ function Update-DataFileAcl {
 $script:SvcAttempts = @{}
 $script:SvcWarned = @{}
 
-# Сверка типа запуска и состояния служб с политикой manual.
+# Чистое решение по службе (находка 28): какой тип запуска держать при политике.
+#   manual — держать «Вручную» (и гасить без клиента: idle-политика);
+#   auto   — держать «Автоматически» (AutomaticDelayed тоже считается автозапуском;
+#            idle-политика к auto НЕ применяется — служба стартует с системой);
+#   none / прочее — не трогать.
+# Возвращает '' (ничего не делать) или целевой тип: 'Manual' | 'Automatic'.
+function Get-ServicePolicyTarget {
+    param([string]$Policy, [string]$CurrentType)
+    if ($CurrentType -eq 'Missing') { return '' }
+    if ($Policy -eq 'manual') {
+        if ($CurrentType -eq 'Manual') { return '' }
+        return 'Manual'
+    }
+    if ($Policy -eq 'auto') {
+        if ($CurrentType -eq 'Automatic' -or $CurrentType -eq 'AutomaticDelayed') { return '' }
+        return 'Automatic'
+    }
+    return ''
+}
+
+# Сверка типа запуска служб с политикой (manual и auto; none не трогает).
 function Invoke-ServicePolicySweep {
     $names = @($cfg.ServiceNames)
     $policies = @($cfg.ServicePolicies)
@@ -341,26 +361,29 @@ function Invoke-ServicePolicySweep {
         $name = $names[$i]
         $policy = 'none'
         if ($i -lt $policies.Count) { $policy = $policies[$i] }
-        if ($policy -ne 'manual') { continue }
+        if ($policy -ne 'manual' -and $policy -ne 'auto') { continue }
         $type = Get-ServiceStartupType -Name $name
-        if ($type -eq 'Missing' -or $type -eq 'Manual') { continue }
+        $target = Get-ServicePolicyTarget $policy $type
+        if (-not $target) { continue }
+        $wantRu = '«Вручную»'
+        if ($target -eq 'Automatic') { $wantRu = '«Автоматически»' }
         if (-not $script:SvcAttempts.ContainsKey($name)) { $script:SvcAttempts[$name] = New-Object 'System.Collections.Generic.List[double]' }
         $now = [double](Get-Date -UFormat %s)
         $chk = Test-ServiceAttemptAllowed -Attempts @($script:SvcAttempts[$name]) -Now $now
         if (-not $chk.Allowed) {
             if (-not $script:SvcWarned.ContainsKey($name)) {
                 $script:SvcWarned[$name] = $true
-                [ProcessGuard]::Log("service-policy: не удалось удержать тип «Вручную» для $name (клиент сбрасывает его), пауза $($chk.RetryAfterSec) с")
+                [ProcessGuard]::Log("service-policy: не удалось удержать тип $wantRu для $name (клиент сбрасывает его), пауза $($chk.RetryAfterSec) с")
             }
             continue
         }
         $script:SvcAttempts[$name].Add($now)
         [void]$script:SvcWarned.Remove($name)
         try {
-            Set-Service -Name $name -StartupType Manual -ErrorAction Stop
-            [ProcessGuard]::Log("service-policy: $name тип запуска $type -> Manual")
+            Set-Service -Name $name -StartupType $target -ErrorAction Stop
+            [ProcessGuard]::Log("service-policy: $name тип запуска $type -> $target")
         } catch {
-            [ProcessGuard]::Log("ERROR: service-policy $name не удалось задать Manual: $($_.Exception.Message)")
+            [ProcessGuard]::Log("ERROR: service-policy $name не удалось задать ${target}: $($_.Exception.Message)")
         }
     }
     [void][ServiceManager]::ReconcileIdle()

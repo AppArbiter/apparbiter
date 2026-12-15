@@ -18,7 +18,7 @@ function Get-FunctionText([string]$File, [string[]]$Names) {
     return ,$out
 }
 
-foreach ($t in (Get-FunctionText 'AppArbiter.ps1' @('Convert-ServiceStartValue','Test-ServiceAttemptAllowed','Resolve-AppConfig'))) {
+foreach ($t in (Get-FunctionText 'AppArbiter.ps1' @('Convert-ServiceStartValue','Test-ServiceAttemptAllowed','Resolve-AppConfig','Get-ServicePolicyTarget'))) {
     . ([ScriptBlock]::Create($t))
 }
 foreach ($t in (Get-FunctionText 'AppArbiterSetup.ps1' @('Build-Config','Get-SelectionValue','Get-StartTypeRu'))) {
@@ -370,6 +370,25 @@ Check 'Apply-ServiceStartup: проверяет guis (владельцев), fal
 Check 'Apply-ServiceStartup: не останавливает, если занят любой владелец' ($applyFn33 -match 'клиент запущен — служба не останавливается')
 Check 'Get-ClientServices: собирает владельцев службы (owners)' (($gcsFn33 -match '\$owners = @\{\}') -and ($gcsFn33 -match '\$guis = @\(\$owners\['))
 Check 'Get-ClientServices: владельцы из каталога, custom и override' (($gcsFn33 -match "Properties\.Name -contains 'clientOverrides'") -and ($gcsFn33 -match "Properties\.Name -contains 'customClients'") -and ($gcsFn33 -match "Properties\.Name -contains 'services'"))
+
+
+Write-Host '--- находка 28: политика auto применяется монитором ---'
+Check 'manual + Manual -> ничего' ((Get-ServicePolicyTarget 'manual' 'Manual') -eq '')
+Check 'manual + Automatic -> Manual' ((Get-ServicePolicyTarget 'manual' 'Automatic') -eq 'Manual')
+Check 'manual + AutomaticDelayed -> Manual' ((Get-ServicePolicyTarget 'manual' 'AutomaticDelayed') -eq 'Manual')
+Check 'manual + Disabled -> Manual' ((Get-ServicePolicyTarget 'manual' 'Disabled') -eq 'Manual')
+Check 'auto + Manual -> Automatic' ((Get-ServicePolicyTarget 'auto' 'Manual') -eq 'Automatic')
+Check 'auto + Automatic -> ничего' ((Get-ServicePolicyTarget 'auto' 'Automatic') -eq '')
+Check 'auto + AutomaticDelayed -> ничего' ((Get-ServicePolicyTarget 'auto' 'AutomaticDelayed') -eq '')
+Check 'auto + Disabled -> Automatic' ((Get-ServicePolicyTarget 'auto' 'Disabled') -eq 'Automatic')
+Check 'none + Manual -> ничего' ((Get-ServicePolicyTarget 'none' 'Manual') -eq '')
+Check 'Missing -> ничего (любая политика)' (((Get-ServicePolicyTarget 'manual' 'Missing') -eq '') -and ((Get-ServicePolicyTarget 'auto' 'Missing') -eq ''))
+$monSrc28 = [IO.File]::ReadAllText((Join-Path $repo 'AppArbiter.ps1'))
+Check 'sweep: обрабатывает manual и auto' ($monSrc28.Contains("if (`$policy -ne 'manual' -and `$policy -ne 'auto') { continue }"))
+Check 'sweep: целевой тип из Get-ServicePolicyTarget' ($monSrc28.Contains('$target = Get-ServicePolicyTarget $policy $type'))
+Check 'sweep: Set-Service по $target' ($monSrc28.Contains('Set-Service -Name $name -StartupType $target -ErrorAction Stop'))
+Check 'idle-политика (SetIdlePolicy) — только manual' ($monSrc28.Contains("if (@(`$cfg.ServicePolicies)[`$i] -eq 'manual') { `$manualServices += @(`$cfg.ServiceNames)[`$i] }"))
+
 
 Remove-Item $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host ''

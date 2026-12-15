@@ -237,6 +237,8 @@ Check 'находка 49: USER_INSTRUCTIONS — кнопка «Проблемн�
 Check 'находка 49: ARCHITECTURE — Get-ProblemRecords / Remove-ProblemRecord' ((Read-Text 'docs/ARCHITECTURE.md').Contains('`Get-ProblemRecords` / `Remove-ProblemRecord` | Записи, которые валидатор считает ошибкой'))
 Check 'находка 52: USER_INSTRUCTIONS — label групп сохраняется редактором' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('Подпись группы `label` (установщик пишет «Рабочие»/«Личные») редактор сохраняет'))
 Check 'находка 52: ARCHITECTURE — New-GroupsCanonical и label' ((Read-Text 'docs/ARCHITECTURE.md').Contains('`New-GroupsCanonical`/`Get-GroupLabel`/`New-GroupCanonical` (находка 52)'))
+Check 'находка 28: USER_INSTRUCTIONS — auto держит «Автоматически»' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('`auto` — держать «Автоматически»'))
+Check 'находка 28: ARCHITECTURE — auto применяется монитором' ((Read-Text 'docs/ARCHITECTURE.md').Contains('находка 28: раньше значение принималось редактором, но монитор его не применял'))
 Check 'харнесс индекса программ' (Test-Path (Join-Path $repo 'tools/exe-index-test.ps1'))
 Check 'CI: харнесс индекса программ' ((Read-Text '.github/workflows/docs.yml').Contains('exe-index-test.ps1'))
 Check 'харнесс хода установки' (Test-Path (Join-Path $repo 'tools/install-flow-test.ps1'))
