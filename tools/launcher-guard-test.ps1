@@ -116,6 +116,49 @@ Ok 'сторож: ожидание недоступен' ($h.check.host.expect -
 Ok 'сторож: проверка страны выключена' (-not $h.check.country.enabled)
 Ok 'сторож: запись помечена guard' ($h.guard -eq $true)
 Ok 'сторож: рабочие записи сохранены' (@($j.apps | Where-Object { $_.id -eq 'ngate' }).Count -eq 1)
+Write-Host '--- находка 34: «только конструктор» без программ и мест ---'
+$script:CtorCalls = 0; $script:CtorArg = $null; $script:WarnLog = @(); $script:ShortcutCalls = @()
+function Show-Warn([string]$t) { $script:WarnLog += [string]$t }
+function Install-ShortcutBuilder($l) { $script:CtorCalls++; $script:CtorArg = @($l) }
+function New-LauncherShortcut($e, $loc, $sp) { $script:ShortcutCalls += "$($e.id)@$loc"; return $true }
+function Find-LauncherExe($a) { return 'C:\ngate.exe' }
+function Get-LauncherApp($id) { return @{ id = $id; label = $id; proc = $id; dir = 'C:\x' } }
+$script:DataDir = Join-Path ([System.IO.Path]::GetTempPath()) ('arb-ctor-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force $script:DataDir | Out-Null
+
+# 1) только конструктор: ни программ, ни мест
+$script:CtorCalls = 0; $script:CtorArg = $null; $script:WarnLog = @(); $script:ShortcutCalls = @()
+Install-Launchers @{ apps = @(); locations = @(); ctor = $true }
+Ok 'только конструктор: Install-ShortcutBuilder вызван' ($script:CtorCalls -eq 1)
+Ok 'только конструктор: места пустые — конструктор сам подставит desktop' (@($script:CtorArg).Count -eq 0)
+Ok 'только конструктор: нет предупреждения «программы выбраны, но места»' (-not (($script:WarnLog -join ' ') -match 'программы выбраны, но места'))
+Ok 'только конструктор: ярлыков программ нет' (@($script:ShortcutCalls).Count -eq 0)
+
+# 2) программы есть, мест нет, конструктор запрошен
+$script:CtorCalls = 0; $script:CtorArg = $null; $script:WarnLog = @(); $script:ShortcutCalls = @()
+Install-Launchers @{ apps = @('ngate'); locations = @(); ctor = $true }
+Ok 'программы без мест: предупреждение выведено' (($script:WarnLog -join ' ') -match 'программы выбраны, но места ярлыков не выбраны')
+Ok 'программы без мест: ярлыки не созданы' (@($script:ShortcutCalls).Count -eq 0)
+Ok 'программы без мест: конструктор всё равно установлен' ($script:CtorCalls -eq 1)
+Ok 'программы без мест: нет лишнего «Ни один exe не найден»' (-not (($script:WarnLog -join ' ') -match 'Ни один exe не найден'))
+
+# 3) программы и места — как раньше
+$script:CtorCalls = 0; $script:CtorArg = $null; $script:WarnLog = @(); $script:ShortcutCalls = @()
+Install-Launchers @{ apps = @('ngate'); locations = @('desktop'); ctor = $true }
+Ok 'программы + desktop: ярлык создан' (@($script:ShortcutCalls) -contains 'ngate@desktop')
+Ok 'программы + desktop: конструктор установлен' ($script:CtorCalls -eq 1)
+
+# 4) программы без мест, без конструктора — только предупреждение, без «Ни один exe не найден»
+$script:CtorCalls = 0; $script:WarnLog = @(); $script:ShortcutCalls = @()
+Install-Launchers @{ apps = @('ngate'); locations = @(); ctor = $false }
+Ok 'программы без мест и без конструктора: предупреждение одно' (($script:WarnLog -join ' ') -match 'места ярлыков не выбраны' -and -not (($script:WarnLog -join ' ') -match 'Ни один exe не найден'))
+
+$il34 = Get-FunctionText 'Install-Launchers'
+Ok 'находка 34: нет раннего return после «ярлыки не созданы»' (-not ($il34 -match "ярлыки не созданы\.'\s*\r?\n\s*return"))
+Ok 'находка 34: выход по местам — только при наличии программ' ($il34 -match 'if \(\$locations\.Count -eq 0\) \{\s*\r?\n\s*if \(\$ids\.Count -gt 0\) \{')
+Ok 'находка 34: Install-ShortcutBuilder подставляет desktop сам' ((Get-FunctionText 'Install-ShortcutBuilder') -match "if \(\`$locs\.Count -eq 0\) \{ \`$locs = @\('desktop'\) \}")
+Remove-Item -LiteralPath $script:DataDir -Recurse -Force -ErrorAction SilentlyContinue
+
 Remove-Item -LiteralPath $script:DataDir -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Host '--- удаление ярлыков (замечание 1) ---'

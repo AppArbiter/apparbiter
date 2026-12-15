@@ -36,7 +36,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.31'
+$AppVersion   = '1.20.32'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -1876,9 +1876,16 @@ function Install-Launchers($sel) {
     $locations = @()
     if ($locsRaw) { $locations = @($locsRaw) }
     if ($locations.Count -eq 0 -and $guardOn) { $locations = @('desktop') }
+    # Места нужны только для ярлыков программ. Без мест остаётся «Конструктор ярлыков»
+    # (он сам подставит рабочий стол) или сторож личного VPN (получил desktop выше):
+    # ранний return здесь не давал поставить «только конструктор» (находка 34).
+    $noLocs = $false
     if ($locations.Count -eq 0) {
-        Show-Warn 'Шаг 3: программы выбраны, но места ярлыков не выбраны — ярлыки не созданы.'
-        return
+        if ($ids.Count -gt 0) {
+            Show-Warn 'Шаг 3: программы выбраны, но места ярлыков не выбраны — ярлыки не созданы.'
+            $ids = @()
+        }
+        $noLocs = $true
     }
 
     $entries = @()
@@ -1919,7 +1926,10 @@ function Install-Launchers($sel) {
             }
         }
     }
-    if ($entries.Count -eq 0 -and -not $wantCtor) { Show-Warn 'Ни один exe не найден — launchers.json и ярлыки не созданы.'; return }
+    if ($entries.Count -eq 0 -and -not $wantCtor) {
+        if (-not $noLocs) { Show-Warn 'Ни один exe не найден — launchers.json и ярлыки не созданы.' }
+        return
+    }
 
     $cfgPath = Join-Path $DataDir 'launchers.json'
     if ($entries.Count -gt 0 -or -not (Test-Path -LiteralPath $cfgPath)) {

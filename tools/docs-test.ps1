@@ -220,6 +220,7 @@ Check 'находка 32: ARCHITECTURE — уже «Вручную» пропу�
 Check 'находка 32: USER_INSTRUCTIONS — службы уже «Вручную» не трогаются' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('Службы, которые уже стоят «Вручную», установщик не трогает: тип не меняется и служба'))
 Check 'находка 33: ARCHITECTURE — общая служба и guis всех владельцев' ((Read-Text 'docs/ARCHITECTURE.md').Contains('`Get-ClientServices` кладёт в `guis` GUI-имена всех владельцев'))
 Check 'находка 33: USER_INSTRUCTIONS — общая служба не останавливается при живом GUI владельца' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('не останавливается, пока запущен GUI хотя бы одного из них'))
+Check 'находка 34: USER_INSTRUCTIONS — «только конструктор» ставится без программ и мест' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('Отмечен только «Установить Конструктор ярлыков» (ни программ, ни мест) — установщик всё'))
 Check 'харнесс индекса программ' (Test-Path (Join-Path $repo 'tools/exe-index-test.ps1'))
 Check 'CI: харнесс индекса программ' ((Read-Text '.github/workflows/docs.yml').Contains('exe-index-test.ps1'))
 Check 'харнесс хода установки' (Test-Path (Join-Path $repo 'tools/install-flow-test.ps1'))
