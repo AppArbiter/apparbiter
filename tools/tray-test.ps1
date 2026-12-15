@@ -221,5 +221,18 @@ Ok 'прунинг: Clear + перезаполнение текущим хвос
 Ok 'Get-LogTail: читает последние 64 КБ (Seek с конца)' ($src.Contains('$take = [Math]::Min([int64]$len, [int64]65536)') -and $src.Contains('[System.IO.SeekOrigin]::Begin'))
 Ok 'Get-MonitorTaskState: кэш 15 с' ($src.Contains('$script:taskStateCacheUntil = (Get-Date).AddSeconds(15)') -and $src.Contains('if ((Get-Date) -lt $script:taskStateCacheUntil) { return $script:taskStateCache }'))
 
+Write-Host '--- находка 55: пустой folder — правило по одному имени ---'
+$fnAl = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Test-LearnedRuleAllowed' }, $true) | Select-Object -First 1
+Ok 'Test-LearnedRuleAllowed найдена' ($null -ne $fnAl)
+if ($fnAl) { . ([ScriptBlock]::Create($fnAl.Extent.Text)) }
+Ok 'ignore + пустой путь -> нельзя' ((Test-LearnedRuleAllowed 'ignore' '') -eq $false)
+Ok 'ignore + пробелы -> нельзя' ((Test-LearnedRuleAllowed 'ignore' '   ') -eq $false)
+Ok 'monitor + пустой путь -> можно' ((Test-LearnedRuleAllowed 'monitor' '') -eq $true)
+Ok 'ignore + путь -> можно' ((Test-LearnedRuleAllowed 'ignore' 'C:\Happ') -eq $true)
+Ok 'диалог: предупреждение при пустом пути' ($rpd.Contains('путь процесса неизвестен (монитор не смог его прочитать)') -and $rpd.Contains('для ВСЕХ процессов с именем $name'))
+Ok 'диалог: при пустом пути кнопка по умолчанию — Отмена' ($rpd.Contains("if (`$emptyFolder) { `$defBtn = [System.Windows.Forms.MessageBoxDefaultButton]::Button3 }") -and $rpd.Contains('[System.Windows.Forms.MessageBoxDefaultButton]::Button1'))
+Ok 'ignore без пути не сохраняется (проверка + лог + возврат pending)' ($rpd.Contains('if (-not (Test-LearnedRuleAllowed $action $folder))') -and $rpd.Contains('не сохранено «не реагировать» без пути') -and $rpd -match 'Test-LearnedRuleAllowed \$action \$folder\)\) \{[\s\S]{0,600}Set-Content -Path \$PendingPath -Value \$pRaw')
+Ok 'ignore без пути: балун-предупреждение' ($rpd.Contains('«не реагировать» по одному имени отключило бы защиту для всех $name'))
+
 Write-Host "итог: $script:pass ok, $script:fail FAIL"
 if ($script:fail -gt 0) { exit 1 }

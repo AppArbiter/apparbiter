@@ -12,7 +12,7 @@ Add-Type -AssemblyName System.Drawing
     Write-TrayLog ("исключение UI: {0}" -f $e.Exception.Message)
 })
 
-$AppVersion      = '1.20.53'
+$AppVersion      = '1.20.54'
 $AppName         = 'AppArbiter'
 $AppTitle        = "$AppName $AppVersion"
 # Контакты и ссылки: показываются в «О программе» и совпадают с документацией.
@@ -151,6 +151,14 @@ function Enter-Modal {
 }
 function Exit-Modal { $script:inModal = $false }
 
+# Находка 55: «не реагировать» (ignore) без пути (пустой pathContains) матчило бы ЛЮБОЙ
+# процесс с таким именем (FieldMatch: пустое ограничение = совпадение) — такому правилу
+# сохраняться нельзя. «Мониторить» (monitor) по одному имени — можно.
+function Test-LearnedRuleAllowed([string]$action, [string]$folder) {
+    if ($action -eq 'ignore' -and -not ([string]$folder).Trim()) { return $false }
+    return $true
+}
+
 function Resolve-PendingDecision {
     if (-not (Test-Path $PendingPath)) { return }
     if ($script:pendingSuppressUntil -and (Get-Date) -lt $script:pendingSuppressUntil) { return }
@@ -165,15 +173,26 @@ function Resolve-PendingDecision {
         $path = [string]$p.path
         $folder = [string]$p.folder
         $parent = [string]$p.parentName
+        $emptyFolder = -not ([string]$folder).Trim()
         $msg = "Обнаружен и закрыт неоднозначный процесс:`r`n`r`n" +
                "Имя: $name`r`nПуть: $path`r`nРодитель: $parent`r`n`r`n" +
                "Это ядро вашего VPN-клиента — мониторить и закрывать при конфликте (Да),`r`n" +
                "или чужой exe с таким именем — не реагировать (Нет)?`r`n`r`n" +
                "Отмена — спросить позже."
+        if ($emptyFolder) {
+            # Находка 55: путь процесса неизвестен — правило будет по одному имени
+            $msg += "`r`n`r`nВнимание: путь процесса неизвестен (монитор не смог его прочитать).`r`n" +
+                    "Правило будет действовать по одному имени — для ВСЕХ процессов с именем $name.`r`n" +
+                    "Ответ «Нет» (не реагировать) для такого случая не сохраняется."
+        }
         # Находка 11: «прочитал — удалил»: файл убираем ДО показа диалога, чтобы
         # повторный тик не увидел pending-decision.json, пока пользователь отвечает.
         Remove-Item $PendingPath -Force -ErrorAction SilentlyContinue
-        $r = [System.Windows.Forms.MessageBox]::Show($msg, "$AppTitle — решение", 'YesNoCancel', 'Question')
+        $defBtn = [System.Windows.Forms.MessageBoxDefaultButton]::Button1
+        if ($emptyFolder) { $defBtn = [System.Windows.Forms.MessageBoxDefaultButton]::Button3 }
+        $r = [System.Windows.Forms.MessageBox]::Show($msg, "$AppTitle — решение",
+            [System.Windows.Forms.MessageBoxButtons]::YesNoCancel,
+            [System.Windows.Forms.MessageBoxIcon]::Question, $defBtn)
         if ($r -eq [System.Windows.Forms.DialogResult]::Cancel) {
             $script:pendingSuppressUntil = (Get-Date).AddSeconds(30)
             # вернуть вопрос: если монитор не записал новый pending, восстановим прочитанный
@@ -182,6 +201,19 @@ function Resolve-PendingDecision {
         }
         $action = 'ignore'
         if ($r -eq [System.Windows.Forms.DialogResult]::Yes) { $action = 'monitor' }
+
+        # Находка 55: ignore без пути не сохраняем — он отключил бы защиту для всех
+        # процессов с этим именем (включая настоящее ядро VPN)
+        if (-not (Test-LearnedRuleAllowed $action $folder)) {
+            Write-TrayLog "learned: не сохранено «не реагировать» без пути ($name) — правило по одному имени опасно"
+            if (-not (Test-Path $PendingPath)) { Set-Content -Path $PendingPath -Value $pRaw -Encoding UTF8 -ErrorAction SilentlyContinue }
+            $script:pendingSuppressUntil = (Get-Date).AddSeconds(30)
+            $notify.BalloonTipIcon  = [System.Windows.Forms.ToolTipIcon]::Warning
+            $notify.BalloonTipTitle = $AppTitle
+            $notify.BalloonTipText  = "Правило не сохранено: путь неизвестен — «не реагировать» по одному имени отключило бы защиту для всех $name."
+            $notify.ShowBalloonTip(5000)
+            return
+        }
 
         $rule = [pscustomobject]@{
             action = $action; clientId = ''; group = 'personal'

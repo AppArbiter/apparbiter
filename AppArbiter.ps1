@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.0
 $ErrorActionPreference = 'SilentlyContinue'
 
-$AppVersion = '1.20.53'
+$AppVersion = '1.20.54'
 
 # Один экземпляр монитора (имя совпадает с проверкой в TrayIcon.ps1)
 $mutex = New-Object System.Threading.Mutex($false, 'Global\AppArbiterMonitor_v1')
@@ -876,6 +876,12 @@ $fallbackJson = @'
             if ($r.PSObject.Properties.Match('group').Count -gt 0 -and $r.group) { $grp = $r.group }
             if ($r.PSObject.Properties.Match('pathContains').Count -gt 0 -and $r.pathContains) { $pc = $r.pathContains }
             if ($r.PSObject.Properties.Match('parentName').Count -gt 0 -and $r.parentName) { $pn = $r.parentName }
+            # Находка 55: ignore без pathContains матчил бы любой процесс с этим именем —
+            # такое правило не передаём в монитор (monitor по имени — можно)
+            if ([string]$r.action -eq 'ignore' -and -not ([string]$pc).Trim()) {
+                $result.Logs += "config: learned ignore без pathContains для '$($r.name)' пропущен (матчил бы любой процесс с этим именем)"
+                continue
+            }
             $learnedSpecs += ($r.action + "`t" + $cid + "`t" + $grp + "`t" + $r.name + "`t" + $pc + "`t" + $pn)
         }
     }
@@ -1396,7 +1402,9 @@ public static class ProcessGuard
     {
         string path, parentName, cmdline;
         ResolveProcess(pid, out path, out parentName, out cmdline);
-        foreach (var r in _learned) if (r.Action == "ignore" && LearnedMatches(r, name, path, parentName)) return "ignore";
+        // Находка 55: ignore без пути не действует — иначе правило по одному имени
+        // отключило бы защиту для всех процессов с таким именем
+        foreach (var r in _learned) if (r.Action == "ignore" && !string.IsNullOrEmpty(r.PathContains) && LearnedMatches(r, name, path, parentName)) return "ignore";
         foreach (var r in _learned) if (r.Action == "monitor" && LearnedMatches(r, name, path, parentName)) return "personal";
         foreach (var m in _matchers) if (!string.Equals(m.Group, "work", StringComparison.OrdinalIgnoreCase) && MatcherMatches(m, name, path, parentName, cmdline)) return "personal";
         return "ambiguous";

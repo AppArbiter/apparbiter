@@ -3,6 +3,33 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.54] — 2026-12-15
+
+### Исправлено (находка 55)
+- **Пустой `folder` больше не даёт правила по одному имени.** Если монитор не смог
+  прочитать `ExecutablePath` (pending-decision с пустым path/folder), трей сохранял правило
+  с `pathContains = ''`, а `FieldMatch` с пустым ограничением матчит любой процесс: «Нет»
+  игнорировал ВСЕ процессы с этим именем (включая настоящее ядро VPN), «Да» — мониторил
+  любые чужие exe; предупреждения не было.
+- `TrayIcon.ps1`: `Test-LearnedRuleAllowed($action, $folder)` — `ignore` с пустым путём
+  запрещён; в диалоге при пустом поле — предупреждение («путь процесса неизвестен… для
+  ВСЕХ процессов с именем N») и кнопка по умолчанию «Отмена»; ответ «Нет» при пустом пути
+  не сохраняется (строка в `tray.log`, балун-предупреждение, возврат `pending-decision.json`,
+  пауза 30 с); «Да» (`monitor` по имени) сохраняется как раньше.
+- `AppArbiter.ps1`: `Resolve-AppConfig` пропускает `ignore` без `pathContains` (лог
+  `learned ignore без pathContains…`); C# `Attribute()` не применяет такие правила — даже
+  если они уже лежат в конфиге/`learned-rules.txt`.
+- `docs/ARCHITECTURE.md` §3.2, `USER_INSTRUCTIONS.md` («Общие ядра VPN»).
+
+### OpenSpec
+- `process-conflict-guard`: ADDED «Learned ignore rule requires non-empty path» (3 сценария);
+  `tray-ui`: ADDED «Empty folder warns and blocks ignore in tray» (4 сценария); дельта
+  `learned-ignore-requires-path` заархивирована.
+
+### Проверки
+- `tools/tray-test.ps1` 80 → 89, `tools/monitor-guard-test.ps1` 63 → 65,
+  `tools/service-policy-test.ps1` 164 → 168, `docs-test` 223 → 225.
+
 ## [1.20.53] — 2026-12-15
 
 ### Исправлено (находка 54)

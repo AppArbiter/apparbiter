@@ -174,5 +174,9 @@ Ok 'OnProcessStart: work-старт проверяется по уточнени
 Ok 'OnProcessStart: несовпадение — лог «не совпал с уточнениями рабочего матчера»' ($onStart.Contains('не совпал с уточнениями рабочего матчера'))
 Ok 'OnProcessStart: общее имя с personal → обработка как личного' ($onStart -match 'if \(!_personalNames\.Contains\(name\)\)[\s\S]{0,500}if \(_personalNames\.Contains\(name\)\)')
 
+Write-Host '--- находка 55: learned ignore без пути не действует ---'
+Ok 'Attribute: ignore без PathContains пропускается' ($src.Contains('if (r.Action == "ignore" && !string.IsNullOrEmpty(r.PathContains) && LearnedMatches(r, name, path, parentName)) return "ignore";'))
+Ok 'Resolve-AppConfig: ignore без pathContains не передаётся в монитор' ($src.Contains("if ([string]`$r.action -eq 'ignore' -and -not ([string]`$pc).Trim())") -and $src.Contains('learned ignore без pathContains'))
+
 Write-Host "итог: $script:pass ok, $script:fail FAIL"
 if ($script:fail -gt 0) { exit 1 }

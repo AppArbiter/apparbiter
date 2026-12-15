@@ -385,6 +385,20 @@ Check 'activeClients [ngate] -> только ngate' ((@($c.WorkNames) -contains 
 $c = WithConfig $null
 Check 'нет файла конфига -> состав по умолчанию' ((@($c.WorkNames) -contains 'ngateclient') -and (@($c.PersonalNames) -contains 'Happ'))
 
+Write-Host '--- находка 55: learned ignore без pathContains пропускается ---'
+$c = WithConfig ([pscustomobject]@{
+    activeClients = @('happ')
+    learnedRules = @(
+        [pscustomobject]@{ action = 'ignore'; name = 'xray'; pathContains = '' },
+        [pscustomobject]@{ action = 'ignore'; name = 'xray'; pathContains = 'C:\Evil' },
+        [pscustomobject]@{ action = 'monitor'; name = 'singbox'; pathContains = '' }
+    )
+})
+Check 'ignore без пути не передан в LearnedSpecs' (@($c.LearnedSpecs | Where-Object { $_ -like "ignore`t`tpersonal`txray`t`t*" }).Count -eq 0)
+Check 'ignore с путём передан' (@($c.LearnedSpecs | Where-Object { $_ -like "ignore`t`tpersonal`txray`tC:\Evil`t*" }).Count -eq 1)
+Check 'monitor без пути передан (по имени можно)' (@($c.LearnedSpecs | Where-Object { $_ -like "monitor`t`tpersonal`tsingbox`t`t*" }).Count -eq 1)
+Check 'в логе строка про пропущенный ignore' (HasLog $c 'learned ignore без pathContains')
+
 Write-Host '--- находка 30: встроенный fallback-каталог; work-матчеры с уточнениями ---'
 $realCatalog30 = $CatalogPath
 $CatalogPath = Join-Path $tmpDir 'missing-catalog.json'
