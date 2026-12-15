@@ -10,7 +10,7 @@ if ($perr.Count) { throw "синтаксис: $($perr[0].Message)" }
 $want = @('Read-ConfigRaw','Get-CatalogMap','Get-Prop','Get-List','Get-EffectiveClients','Test-ConfigIssues',
           'Format-IssueReport','Test-HasErrors','Save-ConfigAtomic','Set-RawProp','Set-ClientGroup','Remove-EmptyIds',
           'Test-ProgramConflict','Sync-ActiveClients','Set-Program','Remove-Program','Get-ClientPolicy','Get-ServicePolicyRu','Set-ClientServicePolicy',
-          'Test-MatcherRefined','Get-MatcherKey','Test-MatchersSame','Merge-ProgramMatchers','Get-DroppedRefinedMatchers','Get-EffectiveMatchers','Repair-ActiveClientsGroups','Normalize-ProcessName','Get-NormalizedProcesses','Test-Dirty')
+          'Test-MatcherRefined','Get-MatcherKey','Test-MatchersSame','Merge-ProgramMatchers','Get-DroppedRefinedMatchers','Get-EffectiveMatchers','Repair-ActiveClientsGroups','Normalize-ProcessName','Get-NormalizedProcesses','Test-Dirty','Get-ProblemRecords','Remove-ProblemRecord')
 $defs = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)
 foreach ($name in $want) {
     $f = $defs | Where-Object { $_.Name -eq $name }
@@ -512,6 +512,46 @@ Check 'редактор: повторная чистка ничего не ме�
 
 
 
+
+
+Write-Host '--- находка 49: проблемные записи — видны и удаляются из UI ---'
+$cfg49 = [pscustomobject]@{
+    schemaVersion = 2
+    activeClients = @('happ','ghost')
+    groups = @([pscustomobject]@{ id='work'; members=@() }, [pscustomobject]@{ id='personal'; members=@('happ') })
+    customClients = @([pscustomobject]@{ id='ngate'; label='Дубль'; group='personal'; match=@([pscustomobject]@{ name='x' }) })
+    clientOverrides = [pscustomobject]@{ ghost = [pscustomobject]@{ label='x' } }
+}
+$p49 = @(Get-ProblemRecords $cfg49 $catalog)
+Check 'проблемные: custom с каталожным id' (@($p49 | Where-Object { $_.Kind -eq 'custom' -and $_.Id -eq 'ngate' }).Count -eq 1)
+Check 'проблемные: override неизвестной программы' (@($p49 | Where-Object { $_.Kind -eq 'override' -and $_.Id -eq 'ghost' }).Count -eq 1)
+Check 'проблемные: неизвестный activeClients' (@($p49 | Where-Object { $_.Kind -eq 'active' -and $_.Id -eq 'ghost' }).Count -eq 1)
+Check 'валидатор: те же записи — ошибки' (Test-HasErrors (Test-ConfigIssues $cfg49 $catalog $null))
+foreach ($pr in @($p49 | Where-Object { $_.Kind -eq 'override' })) { Remove-ProblemRecord $cfg49 $pr | Out-Null }
+Check 'удаление override: ghost убран' ((Get-Prop $cfg49 'clientOverrides').PSObject.Properties.Match('ghost').Count -eq 0)
+$p49b = @(Get-ProblemRecords $cfg49 $catalog)
+foreach ($pr in @($p49b | Where-Object { $_.Kind -eq 'custom' })) { Remove-ProblemRecord $cfg49 $pr | Out-Null }
+foreach ($pr in @($p49b | Where-Object { $_.Kind -eq 'active' })) { Remove-ProblemRecord $cfg49 $pr | Out-Null }
+Check 'после удаления проблемных не осталось' (@(Get-ProblemRecords $cfg49 $catalog).Count -eq 0)
+Check 'валидатор после удаления: ошибок нет' ((ErrCount (Test-ConfigIssues $cfg49 $catalog $null)) -eq 0)
+
+$cfg49b = [pscustomobject]@{
+    schemaVersion = 2
+    activeClients = @('happ')
+    groups = @([pscustomobject]@{ id='work'; members=@() }, [pscustomobject]@{ id='personal'; members=@('happ') })
+    customClients = @([pscustomobject]@{ id='myvpn'; label='Без процессов'; group='personal'; match=@() })
+    clientOverrides = [pscustomobject]@{ happ = $null }
+}
+$p49 = @(Get-ProblemRecords $cfg49b $catalog)
+Check 'проблемные: custom без имён процессов' (@($p49 | Where-Object { $_.Kind -eq 'custom' -and $_.Id -eq 'myvpn' }).Count -eq 1)
+Check 'проблемные: пустая правка override' (@($p49 | Where-Object { $_.Kind -eq 'override' -and $_.Id -eq 'happ' }).Count -eq 1)
+$cfg49ok = [pscustomobject]@{
+    schemaVersion = 2; activeClients = @('happ')
+    groups = @([pscustomobject]@{ id='work'; members=@() }, [pscustomobject]@{ id='personal'; members=@('happ') })
+}
+Check 'валидный конфиг: проблемных записей нет' (@(Get-ProblemRecords $cfg49ok $catalog).Count -eq 0)
+Check 'UI: кнопка «Проблемные» и обработчик с Remove-ProblemRecord' ($src.Contains('$btnProblems.add_Click({') -and $src.Contains('Remove-ProblemRecord $script:Raw $prob[$i]'))
+Check 'UI: Refresh-Ui обновляет кнопку проблемных' ($src.Contains('$btnProblems.Enabled = (@($prob).Count -gt 0)'))
 
 Write-Host '--- находка 47: вопрос о несохранённых изменениях при закрытии ---'
 $script:Raw = [pscustomobject]@{

@@ -1,6 +1,6 @@
 # AppArbiter — техническое описание для передачи в разработку
 
-**Версия:** 1.20.38
+**Версия:** 1.20.39
 **Платформа:** Windows 10/11
 **Стек:** PowerShell 5.1 + C# (inline через `Add-Type`)
 
@@ -377,6 +377,7 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force
 | `Set-Program` / `Remove-Program` | Живые пути карточки: запись программы (каталожная → `clientOverrides`, своя → `customClients`, находка 05); удаление — из групп, `activeClients` (до `Sync`, иначе id вернётся как «вне групп»), `customClients`, `clientOverrides` (находка 48) |
 | `Test-ProgramConflict` | Проверка перед добавлением/правкой программы: только наблюдаемые (`Active`) записи; совпадение с уточнённым матчером (`parentName`/`pathContains`/`cmdlineContains`) — предупреждение в своей группе, ошибка в чужой; неактивное название — лишь подсказка (находка 19) |
 | Мёртвый код | Удалён старый диалог программы (`Show-ClientDialog`, `Set-ClientEdit`, `Set-ClientActive`, `Remove-FromGroups`, `Remove-CustomClient`, `Reset-Override`) — UI давно работает через `Show-ProgramCard`/`Set-Program`/`Remove-Program`; харнесс проверяет живые пути (находка 48) |
+| `Get-ProblemRecords` / `Remove-ProblemRecord` | Записи, которые валидатор считает ошибкой, а `Get-EffectiveClients` пропускает (невалидные `customClients`, `clientOverrides` неизвестных программ, неизвестные `activeClients`): кнопка «Проблемные (N)» в нижней панели показывает список и удаляет их (находка 49) |
 | `Test-Dirty` | Несохранённые изменения: сравнение JSON конфига со снимком `OriginalJson`; `FormClosing` спрашивает Yes/No/Cancel, «Да» вызывает `btnSave.PerformClick()`, при неудачном сохранении окно остаётся открытым (находка 47); `OriginalJson` снимается после миграции и `Sync-ActiveClients`, чтобы `Refresh-Ui` не делал конфиг «грязным» |
 
 Режим `-Validate` печатает отчёт и возвращает `0` (ошибок нет) или `1`. Тот же валидатор вызывается

@@ -28,7 +28,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppTitle = 'AppArbiter — редактор конфигурации'
-$AppVersion = '1.20.38'
+$AppVersion = '1.20.39'
 $MonitorTaskName = 'AppArbiterMonitor'
 
 # %ProgramData% есть только на Windows; вне Windows (проверки в ВМ) — папка скрипта.
@@ -518,6 +518,88 @@ function Save-ConfigAtomic($Raw, [string]$Path) {
 # снятым после загрузки или последнего успешного сохранения ($script:OriginalJson).
 function Test-Dirty($Raw, [string]$OriginalJson) {
     return (($Raw | ConvertTo-Json -Depth 12) -ne $OriginalJson)
+}
+
+# Находка 49: записи конфига, которые валидатор считает ошибкой, а списки редактора
+# (Get-EffectiveClients) молча пропускают — их нельзя ни увидеть, ни исправить. Возвращает
+# список @{ Kind = 'custom'|'override'|'active'; Index; Id; Text } для блока «Проблемные».
+function Get-ProblemRecords($Raw, $Catalog) {
+    $out = @()
+    if ($null -eq $Raw) { return $out }
+    $catIds = @{}
+    foreach ($id in @($Catalog.Keys)) { $catIds[[string]$id] = $true }
+    $validCustom = @{}
+    $custom = @(Get-List $Raw 'customClients')
+    for ($i = 0; $i -lt $custom.Count; $i++) {
+        $cc = $custom[$i]
+        if ($null -eq $cc) { $out += [pscustomobject]@{ Kind = 'custom'; Index = $i; Id = ''; Text = 'customClients: пустая запись' }; continue }
+        $cid = [string](Get-Prop $cc 'id')
+        if (-not $cid.Trim()) { $out += [pscustomobject]@{ Kind = 'custom'; Index = $i; Id = ''; Text = 'customClients: запись без id' }; continue }
+        if ($cid -notmatch '^[a-z0-9][a-z0-9-]{0,31}$') {
+            $out += [pscustomobject]@{ Kind = 'custom'; Index = $i; Id = $cid; Text = "customClients '$cid': недопустимый id" }; continue
+        }
+        if ($catIds.ContainsKey($cid)) {
+            $out += [pscustomobject]@{ Kind = 'custom'; Index = $i; Id = $cid; Text = "customClients '$cid': id совпадает с каталожным" }; continue
+        }
+        if ($validCustom.ContainsKey($cid)) {
+            $out += [pscustomobject]@{ Kind = 'custom'; Index = $i; Id = $cid; Text = "customClients '$cid': повтор id" }; continue
+        }
+        $names = 0
+        foreach ($m in Get-List $cc 'match') { if ($m -and (Get-Prop $m 'name')) { $names++ } }
+        if ($names -eq 0) {
+            $out += [pscustomobject]@{ Kind = 'custom'; Index = $i; Id = $cid; Text = "customClients '$cid': в match нет ни одного имени процесса" }; continue
+        }
+        $validCustom[$cid] = $true
+    }
+    $ov = Get-Prop $Raw 'clientOverrides'
+    if ($ov -and $ov.PSObject) {
+        foreach ($pv in $ov.PSObject.Properties) {
+            if (-not $catIds.ContainsKey($pv.Name) -and -not $validCustom.ContainsKey($pv.Name)) {
+                $out += [pscustomobject]@{ Kind = 'override'; Index = -1; Id = $pv.Name; Text = "clientOverrides: правка для неизвестной программы '$($pv.Name)'" }
+            } elseif ($null -eq $pv.Value) {
+                $out += [pscustomobject]@{ Kind = 'override'; Index = -1; Id = $pv.Name; Text = "clientOverrides '$($pv.Name)': пустая правка" }
+            }
+        }
+    }
+    $active = @(Get-List $Raw 'activeClients')
+    for ($i = 0; $i -lt $active.Count; $i++) {
+        $aid = [string]$active[$i]
+        if (-not $aid.Trim()) { $out += [pscustomobject]@{ Kind = 'active'; Index = $i; Id = ''; Text = 'activeClients: пустой id' }; continue }
+        if (-not $catIds.ContainsKey($aid) -and -not $validCustom.ContainsKey($aid)) {
+            $out += [pscustomobject]@{ Kind = 'active'; Index = $i; Id = $aid; Text = "activeClients: неизвестная программа '$aid'" }
+        }
+    }
+    return $out
+}
+
+# Удаление одной проблемной записи из конфига (по объекту из Get-ProblemRecords).
+function Remove-ProblemRecord($Raw, $Problem) {
+    if ($null -eq $Raw -or $null -eq $Problem) { return $false }
+    switch ([string]$Problem.Kind) {
+        'custom' {
+            $list = @(Get-List $Raw 'customClients')
+            $idx = [int]$Problem.Index
+            if ($idx -lt 0 -or $idx -ge $list.Count) { return $false }
+            $new = @(); for ($i = 0; $i -lt $list.Count; $i++) { if ($i -ne $idx) { $new += $list[$i] } }
+            $Raw | Add-Member -NotePropertyName customClients -NotePropertyValue $new -Force
+            return $true
+        }
+        'override' {
+            $ov = Get-Prop $Raw 'clientOverrides'
+            if (-not $ov -or $ov.PSObject.Properties.Match([string]$Problem.Id).Count -eq 0) { return $false }
+            $ov.PSObject.Properties.Remove([string]$Problem.Id)
+            return $true
+        }
+        'active' {
+            $list = @(Get-List $Raw 'activeClients')
+            $idx = [int]$Problem.Index
+            if ($idx -lt 0 -or $idx -ge $list.Count) { return $false }
+            $new = @(); for ($i = 0; $i -lt $list.Count; $i++) { if ($i -ne $idx) { $new += [string]$list[$i] } }
+            $Raw | Add-Member -NotePropertyName activeClients -NotePropertyValue $new -Force
+            return $true
+        }
+    }
+    return $false
 }
 
 # ---------- режим проверки без GUI ----------
@@ -1143,8 +1225,18 @@ $form.Controls.Add($btnCheck)
 
 $lblStatus = New-Object System.Windows.Forms.Label
 $lblStatus.Location = New-Object System.Drawing.Point 140, 552
-$lblStatus.Size = New-Object System.Drawing.Size 380, 20
+$lblStatus.Size = New-Object System.Drawing.Size 300, 20
 $form.Controls.Add($lblStatus)
+
+# Находка 49: записи, которые валидатор считает ошибкой, но которых нет в списках
+# (невалидные customClients, override неизвестных программ, неизвестные activeClients):
+# кнопка активна, только когда такие записи есть.
+$btnProblems = New-Object System.Windows.Forms.Button
+$btnProblems.Text = 'Проблемные…'
+$btnProblems.Location = New-Object System.Drawing.Point 450, 545
+$btnProblems.Size = New-Object System.Drawing.Size 100, 30
+$btnProblems.Enabled = $false
+$form.Controls.Add($btnProblems)
 
 $btnSave = New-Object System.Windows.Forms.Button
 $btnSave.Text = 'Сохранить и применить'
@@ -1161,6 +1253,7 @@ $form.Controls.Add($btnClose)
 # нижняя панель держится за низ окна: при уменьшении её не срезает
 $btnCheck.Anchor = 'Bottom,Left'
 $lblStatus.Anchor = 'Bottom,Left,Right'
+$btnProblems.Anchor = 'Bottom,Left'
 $btnSave.Anchor = 'Bottom,Right'
 $btnClose.Anchor = 'Bottom,Right'
 
@@ -1538,6 +1631,12 @@ function Refresh-Ui {
         $err = 0; $warn = 0
         foreach ($i in $issues) { if ($i.Level -eq 'error') { $err++ } else { $warn++ } }
         $lblStatus.Text = "Ошибок: $err, предупреждений: $warn"
+        # Находка 49: кнопка «Проблемные» активна, когда есть записи, которых нет в списках
+        $prob = @(Get-ProblemRecords $script:Raw $script:Catalog)
+        if ($btnProblems) {
+            $btnProblems.Enabled = (@($prob).Count -gt 0)
+            if (@($prob).Count -gt 0) { $btnProblems.Text = "Проблемные ($(@($prob).Count))" } else { $btnProblems.Text = 'Проблемные…' }
+        }
     } finally {
         $script:Refreshing = $false
     }
@@ -1593,6 +1692,22 @@ $numGrace.add_ValueChanged({
 $numSvcCheck.add_ValueChanged({
     if ($script:Refreshing) { return }
     Set-RawProp 'serviceCheckSec' ([int]$numSvcCheck.Value)
+})
+
+$btnProblems.add_Click({
+    $prob = @(Get-ProblemRecords $script:Raw $script:Catalog)
+    if (@($prob).Count -eq 0) { [System.Windows.Forms.MessageBox]::Show('Проблемных записей нет.', $AppTitle) | Out-Null; return }
+    $lines = @($prob | ForEach-Object { '• ' + $_.Text })
+    $msg = "Записи конфига с ошибками проверки, которых нет в списках редактора:`r`n`r`n" + ($lines -join "`r`n") + "`r`n`r`nУдалить эти записи из config.json?"
+    if ([System.Windows.Forms.MessageBox]::Show($msg, $AppTitle, 'YesNo', 'Question') -ne 'Yes') { return }
+    $removed = 0
+    for ($i = @($prob).Count - 1; $i -ge 0; $i--) {
+        if (Remove-ProblemRecord $script:Raw $prob[$i]) { $removed++ }
+    }
+    Sync-ActiveClients
+    Write-EditorLog ("проблемные записи удалены: {0}" -f $removed)
+    Refresh-Ui
+    [System.Windows.Forms.MessageBox]::Show("Удалено записей: $removed. Сохраните конфиг кнопкой «Сохранить и применить».", $AppTitle) | Out-Null
 })
 
 $btnCheck.add_Click({

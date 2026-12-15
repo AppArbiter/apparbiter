@@ -3,6 +3,32 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.39] — 2026-12-15
+
+### Исправлено (находка 49)
+- **Проблемные записи конфига теперь видны и удаляются из редактора.** Записи, которые
+  валидатор считает ошибкой, а `Get-EffectiveClients` молча пропускает (невалидные
+  `customClients`: пустая, без/недопустимый `id`, `id` каталога, повтор, без имён процессов;
+  `clientOverrides` неизвестных программ и пустые; неизвестные `activeClients`), в списках
+  редактора не показывались — пользователь был заперт с «Конфигурация не сохранена» и должен
+  был править JSON руками.
+- `Get-ProblemRecords($Raw, $Catalog)` и `Remove-ProblemRecord($Raw, $Problem)`; в нижней
+  панели — кнопка **«Проблемные (N)»** (между «Проверить» и «Сохранить», активна только при
+  наличии записей): показывает список и по «Да» удаляет их, затем `Sync-ActiveClients` и
+  обновление окна. `lblStatus` сужен до 300 px.
+- `USER_INSTRUCTIONS.md` (кнопки редактора), `docs/ARCHITECTURE.md` §6.3.
+
+### OpenSpec
+- `client-configuration`: ADDED «Problem records are visible and removable in editor»
+  (5 сценариев); дельта `editor-problem-records` заархивирована.
+
+### Проверки
+- `tools/config-editor-test.ps1` 243 → 255: custom с каталожным id, override неизвестной
+  программы, неизвестный `activeClients` — найдены и совпадают с ошибками валидатора;
+  удаление по записям до нуля проблем и нуля ошибок; custom без процессов и пустая правка
+  override; валидный конфиг — пусто; статика кнопки/обработчика/Refresh-Ui. `docs-test`
+  192 → 194.
+
 ## [1.20.38] — 2026-12-15
 
 ### Исправлено (находка 48)
