@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.0
 $ErrorActionPreference = 'SilentlyContinue'
 
-$AppVersion = '1.20.30'
+$AppVersion = '1.20.31'
 
 # Один экземпляр монитора (имя совпадает с проверкой в TrayIcon.ps1)
 $mutex = New-Object System.Threading.Mutex($false, 'Global\AppArbiterMonitor_v1')

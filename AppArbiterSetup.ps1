@@ -36,7 +36,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.30'
+$AppVersion   = '1.20.31'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -670,10 +670,12 @@ function Get-ClientServices($cat, $active, $cfg = $null, [switch]$IncludeMissing
             }
         }
     }
-    $found = @()
-    foreach ($id in @($active)) {
-        $key = [string]$id
-        if (-not $byId.ContainsKey($key)) { continue }
+    # Эффективный список служб каждого известного клиента (каталог + customClients +
+    # clientOverrides) и владельцы служб: общая служба (OpenVPNService и т. п.) не должна
+    # гаситься, пока жив GUI любого владельца (находка 33, как AnyOwnerRunning монитора).
+    $eff = @{}
+    $owners = @{}
+    foreach ($key in @($byId.Keys)) {
         $c = $byId[$key]
         $svcs = @()
         if ($c.PSObject.Properties.Name -contains 'services' -and $c.services) { $svcs = @($c.services) }
@@ -689,16 +691,33 @@ function Get-ClientServices($cat, $active, $cfg = $null, [switch]$IncludeMissing
         }
         $gui = ''
         foreach ($m in @($c.match)) { if ($m -and $m.name) { $gui = [string]$m.name; break } }
-        foreach ($name in $svcs) {
+        $names = @($svcs | Where-Object { $_ } | ForEach-Object { [string]$_ })
+        $eff[$key] = [pscustomobject]@{ label = $lbl; gui = $gui; services = $names }
+        if ($gui) {
+            foreach ($n in $names) {
+                $k = $n.ToLowerInvariant()
+                if (-not $owners.ContainsKey($k)) { $owners[$k] = @() }
+                if (@($owners[$k]) -notcontains $gui) { $owners[$k] += $gui }
+            }
+        }
+    }
+    $found = @()
+    foreach ($id in @($active)) {
+        $key = [string]$id
+        if (-not $eff.ContainsKey($key)) { continue }
+        $e = $eff[$key]
+        foreach ($name in @($e.services)) {
             if (-not $name) { continue }
+            $guis = @($owners[$name.ToLowerInvariant()])
+            if (@($guis).Count -eq 0) { $guis = @($e.gui) }
             $svc = Get-Service -Name $name -ErrorAction SilentlyContinue
             if (-not $svc) {
-                if (-not $IncludeMissing) { Show-Info "Служба $name ($lbl) не найдена — пропущена"; continue }
-                $found += [pscustomobject]@{ id = $key; label = $lbl; service = [string]$name; gui = $gui; start = $null; installed = $false }
+                if (-not $IncludeMissing) { Show-Info "Служба $name ($($e.label)) не найдена — пропущена"; continue }
+                $found += [pscustomobject]@{ id = $key; label = $e.label; service = [string]$name; gui = $e.gui; guis = $guis; start = $null; installed = $false }
                 continue
             }
             $start = Get-ServiceStartType $name
-            $found += [pscustomobject]@{ id = $key; label = $lbl; service = [string]$name; gui = $gui; start = $start; installed = $true }
+            $found += [pscustomobject]@{ id = $key; label = $e.label; service = [string]$name; gui = $e.gui; guis = $guis; start = $start; installed = $true }
         }
     }
     return ,$found
@@ -804,9 +823,17 @@ function Apply-ServiceStartup($services) {
         $original[$s.service] = $s.start
         $manual += $s.id
         Show-Ok "$($s.label): $($s.service) — «$(Get-StartTypeRu $s.start)» -> «Вручную»"
-        # смена типа не останавливает работающую службу
+        # смена типа не останавливает работающую службу; общую службу не гасим, пока
+        # запущен GUI любого владельца (guis из Get-ClientServices; находка 33).
         $guiRunning = $false
-        if ($s.gui) { $guiRunning = @(Get-Process -Name $s.gui -ErrorAction SilentlyContinue).Count -gt 0 }
+        $ownerNames = @()
+        if ($s.PSObject.Properties.Name -contains 'guis' -and @($s.guis).Count -gt 0) { $ownerNames = @($s.guis) }
+        elseif ($s.gui) { $ownerNames = @($s.gui) }
+        foreach ($gn in $ownerNames) {
+            if (-not $gn) { continue }
+            if (@(Get-Process -Name $gn -ErrorAction SilentlyContinue).Count -gt 0) { $guiRunning = $true; break }
+        }
+        if ($guiRunning) { Show-Info "$($s.service): клиент запущен — служба не останавливается" }
         if (-not $guiRunning) {
             try {
                 $svc = Get-Service -Name $s.service -ErrorAction Stop

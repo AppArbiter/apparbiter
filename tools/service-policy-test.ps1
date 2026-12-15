@@ -336,6 +336,41 @@ $consentFn32 = (Get-FunctionText 'AppArbiterSetup.ps1' @('Show-ServiceStartupCon
 Check 'окно согласия: легенда про серые (уже Вручную) с пояснением' ($consentFn32.Contains('Серые — уже «Вручную»: тип не меняется'))
 Check 'консоль согласия: строка про уже «Вручную»' ($consentFn32.Contains('Службы, уже стоящие «Вручную», тип не меняют'))
 
+Write-Host '--- находка 33: общая служба не гасится, пока жив GUI любого владельца ---'
+$script:SvcStart['OpenVpnService'] = 'Automatic'
+$catShare = @(
+    [pscustomobject]@{ id = 'ovpn-a'; label = 'OpenVPN A'; service = 'OpenVpnService'; match = @([pscustomobject]@{ name = 'openvpn-gui' }) },
+    [pscustomobject]@{ id = 'ovpn-b'; label = 'OpenVPN B'; service = 'OpenVpnService'; match = @([pscustomobject]@{ name = 'openvpn-connect' }) }
+)
+$sh = @(Get-ClientServices $catShare @('ovpn-a') $null)
+Check 'Get-ClientServices: служба общая для двух владельцев (guis)' (($sh[0].service -eq 'OpenVpnService') -and (@($sh[0].guis) -contains 'openvpn-gui') -and (@($sh[0].guis) -contains 'openvpn-connect'))
+Check 'Get-ClientServices: gui — владелец строки' ($sh[0].gui -eq 'openvpn-gui')
+
+$e33 = [pscustomobject]@{ id = 'ovpn-a'; label = 'OpenVPN A'; service = 'OpenVpnService'; gui = 'openvpn-gui'; guis = @('openvpn-gui', 'openvpn-connect'); start = 'Automatic' }
+$script:SetSvcCalls = @(); $script:StopSvcCalls = @(); $script:GuiProcs = @('openvpn-connect')
+$r = Apply-ServiceStartup @($e33)
+Check 'общая служба: GUI другого владельца запущен — Stop-Service не вызывается' (-not (@($script:StopSvcCalls) -contains 'OpenVpnService'))
+Check 'общая служба: тип всё равно переведён (Set-Service Manual)' (@($script:SetSvcCalls) -contains 'OpenVpnService=Manual')
+
+$script:SetSvcCalls = @(); $script:StopSvcCalls = @(); $script:GuiProcs = @()
+$r = Apply-ServiceStartup @($e33)
+Check 'общая служба: ни один GUI не запущен — Stop-Service вызывается' (@($script:StopSvcCalls) -contains 'OpenVpnService')
+Check 'общая служба: original записан один раз' (@($r.manual) -contains 'ovpn-a')
+
+$script:StopSvcCalls = @(); $script:GuiProcs = @()
+$r = Apply-ServiceStartup @([pscustomobject]@{ id = 'ovpn-a'; label = 'OpenVPN A'; service = 'OpenVpnService'; gui = 'openvpn-gui'; start = 'Automatic' })
+Check 'регрессия: одна программа, GUI не запущен — Stop-Service вызывается' (@($script:StopSvcCalls) -contains 'OpenVpnService')
+$script:StopSvcCalls = @(); $script:GuiProcs = @('openvpn-gui')
+$r = Apply-ServiceStartup @([pscustomobject]@{ id = 'ovpn-a'; label = 'OpenVPN A'; service = 'OpenVpnService'; gui = 'openvpn-gui'; start = 'Automatic' })
+Check 'регрессия: одна программа, GUI запущен — Stop-Service не вызывается' (-not (@($script:StopSvcCalls) -contains 'OpenVpnService'))
+
+$applyFn33 = (Get-FunctionText 'AppArbiterSetup.ps1' @('Apply-ServiceStartup'))[0]
+$gcsFn33 = (Get-FunctionText 'AppArbiterSetup.ps1' @('Get-ClientServices'))[0]
+Check 'Apply-ServiceStartup: проверяет guis (владельцев), fallback на gui' (($applyFn33 -match "Properties\.Name -contains 'guis'") -and ($applyFn33 -match '\$ownerNames = @\(\$s\.guis\)'))
+Check 'Apply-ServiceStartup: не останавливает, если занят любой владелец' ($applyFn33 -match 'клиент запущен — служба не останавливается')
+Check 'Get-ClientServices: собирает владельцев службы (owners)' (($gcsFn33 -match '\$owners = @\{\}') -and ($gcsFn33 -match '\$guis = @\(\$owners\['))
+Check 'Get-ClientServices: владельцы из каталога, custom и override' (($gcsFn33 -match "Properties\.Name -contains 'clientOverrides'") -and ($gcsFn33 -match "Properties\.Name -contains 'customClients'") -and ($gcsFn33 -match "Properties\.Name -contains 'services'"))
+
 Remove-Item $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host ''
 Write-Host ("Итого: {0} ok, {1} FAIL" -f $script:pass, $script:fail)
