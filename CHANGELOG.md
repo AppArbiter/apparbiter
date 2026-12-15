@@ -3,6 +3,30 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.37] — 2026-12-15
+
+### Исправлено (находка 47)
+- **Редактор спрашивает о несохранённых изменениях при закрытии.** Крестик и кнопка
+  «Закрыть» закрывали окно без проверки — добавленные/перенесённые программы терялись без
+  вопроса (`FormClosing` только писал в лог).
+- `Test-Dirty($Raw, $OriginalJson)` — сравнение текущего JSON конфига со снимком. В
+  `FormClosing`: есть изменения → MessageBox Да/Нет/Отмена: Отмена — окно остаётся;
+  Да — нажатие «Сохранить» (та же проверка, предупреждения, `config.json.bak`), при
+  неудаче окно остаётся открытым; Нет — закрыть без сохранения.
+- Загрузка: `Sync-ActiveClients` перед снимком `OriginalJson` — `Refresh-Ui` больше не
+  делает конфиг «грязным» сразу после открытия (нестандартный порядок групп не вызывает
+  ложный вопрос).
+- `USER_INSTRUCTIONS.md` (кнопки редактора), `docs/ARCHITECTURE.md` §6.3 (строка `Test-Dirty`).
+
+### OpenSpec
+- `client-configuration`: ADDED «Editor asks before closing with unsaved changes»
+  (5 сценариев); дельта `editor-unsaved-changes-prompt` заархивирована.
+
+### Проверки
+- `tools/config-editor-test.ps1` 232 → 241: `Test-Dirty` (без правок / после правки /
+  после возврата), Sync в Refresh-Ui не помечает изменённым, статика `FormClosing` и порядка
+  `Sync` до `OriginalJson`. `docs-test` 189 → 191.
+
 ## [1.20.36] — 2026-12-15
 
 ### Исправлено (находка 46)

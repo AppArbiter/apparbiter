@@ -28,7 +28,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppTitle = 'AppArbiter — редактор конфигурации'
-$AppVersion = '1.20.36'
+$AppVersion = '1.20.37'
 $MonitorTaskName = 'AppArbiterMonitor'
 
 # %ProgramData% есть только на Windows; вне Windows (проверки в ВМ) — папка скрипта.
@@ -512,6 +512,12 @@ function Save-ConfigAtomic($Raw, [string]$Path) {
     } catch {
         return @{ Ok = $false; Error = $_.Exception.Message }
     }
+}
+
+# Находка 47: есть ли несохранённые изменения — сравнение текущего JSON конфига со снимком,
+# снятым после загрузки или последнего успешного сохранения ($script:OriginalJson).
+function Test-Dirty($Raw, [string]$OriginalJson) {
+    return (($Raw | ConvertTo-Json -Depth 12) -ne $OriginalJson)
 }
 
 # ---------- режим проверки без GUI ----------
@@ -1248,6 +1254,10 @@ Set-RawProp 'schemaVersion' 2
 # Находка 18: v1-конфиг (без groups) или activeClients вне групп — состав не теряем:
 # до первого Sync дописываем такие id в группы (customClients.group → defaultGroup → personal).
 $script:Repaired = Repair-ActiveClientsGroups $script:Raw $script:Catalog
+# Канонизируем группы/состав до снимка: Refresh-Ui вызывает Sync-ActiveClients, и без этого
+# конфиг с нестандартным порядком групп выглядел бы «изменённым» сразу после открытия
+# (находка 47 — ложный вопрос о несохранённых изменениях).
+Sync-ActiveClients
 $script:OriginalJson = ($script:Raw | ConvertTo-Json -Depth 12)
 Write-EditorLog ("конфиг прочитан: Ok={0}; пустые id вычищены={1}; в группы добавлено={2}" -f $script:Read.Ok, $script:CleanedIds, $script:Repaired)
 
@@ -1884,7 +1894,24 @@ Write-EditorLog 'окно построено'
 $form.ShowInTaskbar = $true
 $form.WindowState = 'Normal'
 $form.add_Shown({ Write-EditorLog 'окно показано (видимо пользователю)' })
-$form.add_FormClosing({ Write-EditorLog ("окно закрывается (причина: {0})" -f $_.CloseReason) })
+$form.add_FormClosing({
+    Write-EditorLog ("окно закрывается (причина: {0})" -f $_.CloseReason)
+    # Находка 47: крестик и «Закрыть» раньше закрывали окно без проверки — правки терялись.
+    # Если конфиг отличается от снимка — спрашиваем: Да — сохранить (через кнопку
+    # «Сохранить», она же спросит подтверждение и покажет предупреждения), Нет — закрыть
+    # без сохранения, Отмена — остаться в окне.
+    if (-not (Test-Dirty $script:Raw $script:OriginalJson)) { return }
+    $ans = [System.Windows.Forms.MessageBox]::Show(
+        'Есть несохранённые изменения. Сохранить их в config.json перед закрытием?',
+        $AppTitle, 'YesNoCancel', 'Question')
+    if ($ans -eq 'Cancel') { $_.Cancel = $true; return }
+    if ($ans -eq 'Yes') {
+        $btnSave.PerformClick()
+        # сохранение не прошло (ошибки валидатора или отказ) — окно остаётся открытым,
+        # чтобы пользователь видел сообщение и мог исправить
+        if (Test-Dirty $script:Raw $script:OriginalJson) { $_.Cancel = $true }
+    }
+})
 Refresh-Ui
 Write-EditorLog 'показ окна начат'
 [void]$form.ShowDialog()

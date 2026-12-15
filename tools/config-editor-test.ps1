@@ -11,7 +11,7 @@ $want = @('Read-ConfigRaw','Get-CatalogMap','Get-Prop','Get-List','Get-Effective
           'Format-IssueReport','Test-HasErrors','Save-ConfigAtomic','Set-RawProp','Set-ClientActive',
           'Remove-FromGroups','Set-ClientGroup','Remove-CustomClient','Reset-Override','Remove-EmptyIds',
           'Test-ProgramConflict','Sync-ActiveClients','Set-Program','Remove-Program','Get-ClientPolicy','Get-ServicePolicyRu','Set-ClientServicePolicy',
-          'Test-MatcherRefined','Get-MatcherKey','Test-MatchersSame','Merge-ProgramMatchers','Get-DroppedRefinedMatchers','Get-EffectiveMatchers','Repair-ActiveClientsGroups','Normalize-ProcessName','Get-NormalizedProcesses')
+          'Test-MatcherRefined','Get-MatcherKey','Test-MatchersSame','Merge-ProgramMatchers','Get-DroppedRefinedMatchers','Get-EffectiveMatchers','Repair-ActiveClientsGroups','Normalize-ProcessName','Get-NormalizedProcesses','Test-Dirty')
 $defs = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)
 foreach ($name in $want) {
     $f = $defs | Where-Object { $_.Name -eq $name }
@@ -501,6 +501,37 @@ Check 'редактор: повторная чистка ничего не ме�
 
 
 
+
+
+Write-Host '--- находка 47: вопрос о несохранённых изменениях при закрытии ---'
+$script:Raw = [pscustomobject]@{
+    schemaVersion = 2; activeClients = @('happ')
+    groups = @([pscustomobject]@{ id='work'; members=@() }, [pscustomobject]@{ id='personal'; members=@('happ') })
+}
+$orig47 = ($script:Raw | ConvertTo-Json -Depth 12)
+Check 'Test-Dirty: без правок — false' (-not (Test-Dirty $script:Raw $orig47))
+Set-ClientGroup 'happ' 'work'
+Check 'Test-Dirty: после правки — true' (Test-Dirty $script:Raw $orig47)
+$script:Raw = [pscustomobject]@{
+    schemaVersion = 2; activeClients = @('happ')
+    groups = @([pscustomobject]@{ id='work'; members=@() }, [pscustomobject]@{ id='personal'; members=@('happ') })
+}
+Check 'Test-Dirty: правку вернули — false' (-not (Test-Dirty $script:Raw $orig47))
+$script:Raw = [pscustomobject]@{
+    schemaVersion = 2; activeClients = @('happ')
+    groups = @([pscustomobject]@{ id='personal'; members=@('happ') }, [pscustomobject]@{ id='work'; members=@() })
+}
+Repair-ActiveClientsGroups $script:Raw $catalog | Out-Null
+Sync-ActiveClients
+$orig47b = ($script:Raw | ConvertTo-Json -Depth 12)
+Sync-ActiveClients
+Check 'Test-Dirty: Sync в Refresh-Ui не помечает конфиг изменённым' (-not (Test-Dirty $script:Raw $orig47b))
+
+Check 'закрытие: FormClosing спрашивает о несохранённых изменениях' ($src.Contains('Есть несохранённые изменения. Сохранить их в config.json перед закрытием?'))
+Check 'закрытие: YesNoCancel, «Отмена» отменяет закрытие' (($src.Contains("'YesNoCancel'")) -and ($src.Contains('$_.Cancel = $true')))
+Check 'закрытие: «Да» вызывает кнопку «Сохранить»' ($src.Contains('$btnSave.PerformClick()'))
+Check 'закрытие: проверка — Test-Dirty Raw против OriginalJson' ($src.Contains('if (-not (Test-Dirty $script:Raw $script:OriginalJson)) { return }'))
+Check 'загрузка: Sync до снимка OriginalJson (без ложного «изменено»)' ($src -match 'Repair-ActiveClientsGroups \$script:Raw \$script:Catalog\r?\n(?:#[^\r\n]*\r?\n)*Sync-ActiveClients\r?\n\$script:OriginalJson')
 
 Write-Host '--- находка 46: имена процессов без .exe ---'
 Check 'нормализация: .exe срезан (регистр не важен)' ((Normalize-ProcessName 'Happ.EXE') -ceq 'Happ')
