@@ -1,6 +1,6 @@
 # AppArbiter — техническое описание для передачи в разработку
 
-**Версия:** 1.20.45
+**Версия:** 1.20.46
 **Платформа:** Windows 10/11
 **Стек:** PowerShell 5.1 + C# (inline через `Add-Type`)
 
@@ -117,7 +117,8 @@ C:\ProgramData\AppArbiter\
 - Внутри личной группы приложения независимы: `Happ` тянет только `HappService`, `FlClashX` — только `FlClashHelperService`.
 - **Grace period** (`StartupGraceSec` из config.json, default 10): первые N секунд после старта монитора службы не трогаются (только наблюдение: переходы фиксируются, отложенные действия выполняются после grace) — защита от сброса Wi-Fi при рестарте. Остановку службы при закрытии приложения grace-период не задерживает: после `StopDelay` (2 с) вызывается `ServiceController.Stop()`.
 - **Отсутствующие службы** (v1.2): если `ServiceController.Status` бросает `InvalidOperationException` «not found / не найдена», правило помечается `ServiceMissing`, пишется одна строка в лог, дальнейшие проверки пропускаются. Раз в **5 минут** — перепроверка, если служба появилась — правило реактивируется.
-- **Политика `manual` (1.12.0):** `SetIdlePolicy(string[])` помечает правила флагом `EnforceIdle`; `ReconcileIdle()` останавливает службу с этим флагом, если её процесс не запущен (загрузочный автозапуск), с учётом grace и `PendingStart/PendingStop`. После остановки службы по событию закрытия клиента выставляется `_idleCheckRequested`, который главный цикл забирает через `TakeIdleCheckRequest()` и запускает сверку немедленно.
+- **Политика `manual` (1.12.0):** `SetIdlePolicy(string[])` помечает правила флагом `EnforceIdle`; `ReconcileIdle()` останавливает службу с этим флагом, если её процесс не запущен (загрузочный автозапуск), с учётом стартового grace (только первые `StartupGraceSec` секунд после старта монитора), окна `StopDelay` после последнего перехода и `PendingStart/PendingStop`. После остановки службы по событию закрытия клиента выставляется `_idleCheckRequested`, который главный цикл забирает через `TakeIdleCheckRequest()` и запускает сверку немедленно.
+- **Блокировка (находка 27):** `_lock` защищает только состояние правил (`WasRunning`/`PendingStart`/`PendingStop`). В `PollLoop` решения копятся в списки `toStart`/`toStop`/`kept`, а `ControlService` (`Start`/`Stop`/`WaitForStatus` до 15 с) вызывается после `lock`; в `ReconcileIdle` под `lock` собираются кандидаты, а `ServiceController.Stop()`/`WaitForStatus` выполняются вне блокировки (с повторной проверкой клиента). Иначе одна операция службы замораживала `ReconcileIdle`, watchdog-цикл (ACL, policy-sweep) и остальные правила. `StartupGraceSec` — только стартовый grace, не пауза перед остановкой после выхода GUI (там `StopDelay` = 2 с).
 - **Сверка типов запуска (1.12.0):** `Invoke-ServicePolicySweep` в PowerShell-части читает тип запуска из реестра (`Get-ServiceStartupType`: `Start` + `DelayedAutostart`) и возвращает drifted-службы к целевому типу политики (`Get-ServicePolicyTarget`: `Manual` для `manual`, `Automatic` для `auto`, находка 28) через `Set-Service`. Вызывается при старте после grace, на watchdog-тике с периодом `serviceCheckSec` и по запросу после остановки службы. Антифлап — `Test-ServiceAttemptAllowed`: не более 3 возвратов типа за 10 минут на службу, дальше пауза до конца окна и одна строка в лог.
 
 ### 3.4. `Logger`

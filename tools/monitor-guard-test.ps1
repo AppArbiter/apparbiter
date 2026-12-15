@@ -128,5 +128,39 @@ Ok 'stopped-event: RestartWatcher вызывается (проверка вну�
 $wd26 = [regex]::Match($src, '(?s)while \(\$true\) \{.*?finally \{').Value
 Ok 'watchdog PS: RestartWatcher("watchdog") без отдельного CheckInitialState' ($wd26.Contains("RestartWatcher('watchdog')") -and -not $wd26.Contains('CheckInitialState'))
 
+Write-Host '--- находка 27: службы вне _lock; startupGraceSec — только стартовый grace ---'
+function Get-LockBlock([string]$body) {
+    $i = $body.IndexOf('lock (_lock)')
+    if ($i -lt 0) { return '' }
+    $j = $body.IndexOf('{', $i)
+    if ($j -lt 0) { return '' }
+    $depth = 0
+    $sb = New-Object System.Text.StringBuilder
+    for ($k = $j; $k -lt $body.Length; $k++) {
+        $ch = $body[$k]
+        [void]$sb.Append($ch)
+        if ($ch -eq '{') { $depth++ }
+        elseif ($ch -eq '}') { $depth--; if ($depth -eq 0) { break } }
+    }
+    return $sb.ToString()
+}
+$pollLock = Get-LockBlock $poll
+Ok 'PollLoop: блок lock (_lock) найден' ($pollLock.Length -gt 0)
+Ok 'PollLoop: в lock нет ControlService (Start/Stop и WaitForStatus — вне блокировки)' (-not $pollLock.Contains('ControlService('))
+Ok 'PollLoop: в lock нет WaitForStatus' (-not $pollLock.Contains('WaitForStatus'))
+Ok 'PollLoop: решения копятся в toStart/toStop' ($pollLock.Contains('toStart.Add(rule.ServiceName)') -and $pollLock.Contains('toStop.Add(rule.ServiceName)'))
+Ok 'PollLoop: ControlService вызывается после lock' ($poll.IndexOf('ControlService(svc, true)') -gt $poll.IndexOf('lock (_lock)') -and $poll.Contains('ControlService(svc, false)'))
+Ok 'PollLoop: лог «kept by another owner» сохранён' ($poll.Contains('kept by another owner, not stopping'))
+$reconcile27 = [regex]::Match($src, '(?s)public static List<string> ReconcileIdle\(\).*?\n    \}').Value
+Ok 'ReconcileIdle найден' ($reconcile27.Length -gt 0)
+$recLock = Get-LockBlock $reconcile27
+Ok 'ReconcileIdle: блок lock найден' ($recLock.Length -gt 0)
+Ok 'ReconcileIdle: в lock нет sc.Stop/ожидания службы' (-not $recLock.Contains('sc.Stop()') -and -not $recLock.Contains('WaitForStatus'))
+Ok 'ReconcileIdle: кандидаты собираются под lock' ($recLock.Contains('candidates.Add(rule)'))
+Ok 'ReconcileIdle: остановка вне lock (sc.Stop + WaitForStatus)' ($reconcile27.Contains('sc.Stop();') -and ($reconcile27.IndexOf('sc.Stop();') -gt $reconcile27.IndexOf('candidates.Add(rule)')))
+Ok 'ReconcileIdle: стартовый grace от _startedAt (не по LastChangeTime)' ($reconcile27.Contains('inStartupGrace = _graceSec > 0 && (DateTime.UtcNow - _startedAt).TotalSeconds < _graceSec'))
+Ok 'ReconcileIdle: окно после перехода — _stopDelaySec, не _graceSec' ($reconcile27 -match '\(DateTime\.Now - rule\.LastChangeTime\)\.TotalSeconds < _stopDelaySec' -and -not ($reconcile27 -match 'LastChangeTime\)\.TotalSeconds < _graceSec'))
+Ok 'ReconcileIdle: повторная проверка клиента вне lock' ($reconcile27.Contains('// повторная проверка вне блокировки'))
+
 Write-Host "итог: $script:pass ok, $script:fail FAIL"
 if ($script:fail -gt 0) { exit 1 }

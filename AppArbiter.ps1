@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.0
 $ErrorActionPreference = 'SilentlyContinue'
 
-$AppVersion = '1.20.45'
+$AppVersion = '1.20.46'
 
 # Один экземпляр монитора (имя совпадает с проверкой в TrayIcon.ps1)
 $mutex = New-Object System.Threading.Mutex($false, 'Global\AppArbiterMonitor_v1')
@@ -1070,40 +1070,59 @@ public static class ServiceManager
     public static List<string> ReconcileIdle()
     {
         var stopped = new List<string>();
+        var candidates = new List<Rule>();
         lock (_lock)
         {
-            foreach (var rule in _rules)
+            // Находка 27: стартовый grace (_graceSec) — только первые секунды после старта
+            // монитора; после последнего перехода — окно StopDelay, а не grace.
+            bool inStartupGrace = _graceSec > 0 && (DateTime.UtcNow - _startedAt).TotalSeconds < _graceSec;
+            if (!inStartupGrace)
             {
-                if (!rule.EnforceIdle || rule.PendingStart || rule.PendingStop) continue;
-                if (rule.ServiceMissing)
+                foreach (var rule in _rules)
                 {
-                    if (DateTime.Now < rule.NextMissingCheck) continue;
-                    rule.ServiceMissing = false;
+                    if (!rule.EnforceIdle || rule.PendingStart || rule.PendingStop) continue;
+                    if (rule.ServiceMissing)
+                    {
+                        if (DateTime.Now < rule.NextMissingCheck) continue;
+                        rule.ServiceMissing = false;
+                    }
+                    if ((DateTime.Now - rule.LastChangeTime).TotalSeconds < _stopDelaySec) continue;
+                    if (IsProcessRunning(rule.AppName)) continue;
+                    if (AnyOwnerRunning(rule.ServiceName, rule.AppName)) continue;
+                    candidates.Add(rule);
                 }
-                if ((DateTime.Now - rule.LastChangeTime).TotalSeconds < _graceSec) continue;
+            }
+        }
+        // Находка 27: Stop() и WaitForStatus (до 15 с) — ВНЕ _lock, иначе PollLoop и
+        // остальные сверки замирают на время ожидания службы.
+        foreach (var rule in candidates)
+        {
+            try
+            {
+                // повторная проверка вне блокировки: клиент мог успеть запуститься
                 if (IsProcessRunning(rule.AppName)) continue;
                 if (AnyOwnerRunning(rule.ServiceName, rule.AppName)) continue;
-                try
+                using (var sc = new ServiceController(rule.ServiceName))
                 {
-                    using (var sc = new ServiceController(rule.ServiceName))
+                    if (sc.Status == ServiceControllerStatus.Running || sc.Status == ServiceControllerStatus.StartPending)
                     {
-                        if (sc.Status == ServiceControllerStatus.Running || sc.Status == ServiceControllerStatus.StartPending)
-                        {
-                            sc.Stop();
-                            sc.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(15));
-                            stopped.Add(rule.ServiceName);
-                            ProcessGuard.Log("service-policy: " + rule.ServiceName + " остановлена (клиент " + rule.AppName + " не запущен)");
-                        }
+                        sc.Stop();
+                        sc.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(15));
+                        stopped.Add(rule.ServiceName);
+                        ProcessGuard.Log("service-policy: " + rule.ServiceName + " остановлена (клиент " + rule.AppName + " не запущен)");
                     }
                 }
-                catch (InvalidOperationException)
+            }
+            catch (InvalidOperationException)
+            {
+                lock (_lock)
                 {
                     rule.ServiceMissing = true;
                     rule.NextMissingCheck = DateTime.Now.AddMinutes(5);
-                    ProcessGuard.Log("service-policy: rule disabled: " + rule.ServiceName + " not found");
                 }
-                catch (Exception ex) { ProcessGuard.Log("ERROR: service-policy reconcile " + rule.ServiceName + ": " + ex.Message); }
+                ProcessGuard.Log("service-policy: rule disabled: " + rule.ServiceName + " not found");
             }
+            catch (Exception ex) { ProcessGuard.Log("ERROR: service-policy reconcile " + rule.ServiceName + ": " + ex.Message); }
         }
         return stopped;
     }
@@ -1133,6 +1152,9 @@ public static class ServiceManager
         {
             try
             {
+                var toStart = new List<string>();
+                var toStop = new List<string>();
+                var kept = new List<string>();
                 lock (_lock)
                 {
                     // Startup grace: первые _graceSec секунд после старта монитора только
@@ -1161,22 +1183,31 @@ public static class ServiceManager
                         if (!inStartupGrace && rule.PendingStart && (DateTime.Now - rule.LastChangeTime).TotalSeconds >= _appStartSettleSec)
                         {
                             rule.PendingStart = false;
-                            ControlService(rule.ServiceName, true);
+                            toStart.Add(rule.ServiceName);
                         }
                         if (!inStartupGrace && rule.PendingStop && (DateTime.Now - rule.LastChangeTime).TotalSeconds >= _stopDelaySec)
                         {
                             rule.PendingStop = false;
                             if (AnyOwnerRunning(rule.ServiceName, rule.AppName))
                             {
-                                ProcessGuard.Log("service: " + rule.ServiceName + " kept by another owner, not stopping");
+                                kept.Add(rule.ServiceName);
                             }
                             else
                             {
-                                ControlService(rule.ServiceName, false);
-                                _idleCheckRequested = true;
+                                toStop.Add(rule.ServiceName);
                             }
                         }
                     }
+                }
+                // Находка 27: под _lock только решения по состоянию; Start()/Stop() и
+                // WaitForStatus (до 15 с) — ВНЕ блокировки, иначе ReconcileIdle и остальные
+                // правила ждут окончания операции службы.
+                foreach (var svc in kept) ProcessGuard.Log("service: " + svc + " kept by another owner, not stopping");
+                foreach (var svc in toStart) ControlService(svc, true);
+                foreach (var svc in toStop)
+                {
+                    ControlService(svc, false);
+                    _idleCheckRequested = true;
                 }
             }
             catch (Exception ex) { ProcessGuard.Log("ERROR in ServiceManager: " + ex.Message); }

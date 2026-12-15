@@ -3,6 +3,34 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.46] — 2026-12-15
+
+### Исправлено (находка 27)
+- **Операции служб выполняются вне `_lock`.** `PollLoop` держал блокировку на всей
+  итерации, включая `ControlService` с `WaitForStatus` до 15 с; `ReconcileIdle` — во время
+  `sc.Stop()`/`WaitForStatus`. Одна операция службы замораживала сверку idle, watchdog-цикл
+  (ACL, policy-sweep) и остальные правила.
+- `PollLoop`: под `lock (_lock)` только решения по состоянию (списки `toStart`/`toStop`/
+  `kept`), `ControlService` вызывается после выхода из блокировки.
+- `ReconcileIdle`: под `lock` собираются кандидаты, остановка — вне блокировки с
+  повторной проверкой `IsProcessRunning`/`AnyOwnerRunning`; `ServiceMissing` пишется под
+  `lock` только при исключении.
+- `ReconcileIdle`: стартовый grace считается от `_startedAt` (`inStartupGrace`), окно после
+  последнего перехода — `_stopDelaySec` (2 с); `startupGraceSec` больше не используется как
+  пауза перед остановкой службы после выхода GUI.
+- `docs/ARCHITECTURE.md` §3.3 (политика manual, блокировка).
+
+### OpenSpec
+- `service-sync`: MODIFIED «Idle service stop» (сценарий Grace is startup only), ADDED
+  «Service operations run outside state lock» (3 сценария); дельта `service-ops-outside-lock`
+  заархивирована.
+
+### Проверки
+- `tools/monitor-guard-test.ps1` 40 → 54: в `lock (_lock)` у `PollLoop`/`ReconcileIdle` нет
+  `ControlService(`/`WaitForStatus`/`sc.Stop()`, кандидаты и решения под lock, действия после,
+  стартовый grace от `_startedAt`, окно `_stopDelaySec`, повторная проверка. `docs-test`
+  206 → 208.
+
 ## [1.20.45] — 2026-12-15
 
 ### Исправлено (находка 26)
