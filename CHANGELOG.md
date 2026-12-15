@@ -3,6 +3,29 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.60] — 2026-12-15
+
+### Исправлено (находка 41)
+- **Карточка шага установки больше не «зависает» во время долгого поиска
+  программ.** Обход `Program Files` и `LocalAppData` (`Get-ExeIndex`) шёл в том же
+  потоке без выборки сообщений: через ~5 с Windows помечала окно «Не отвечает» и
+  могла убить установку на середине копирования.
+- `AppArbiterSetup.ps1`: `Start-StepNotice` создаёт карточку без кнопки закрытия
+  (`ControlBox = $false`) и выставляет `$script:StepPump = { Application.DoEvents() }`;
+  `Stop-StepNotice` сбрасывает `$script:StepPump`. `Get-ExeIndex` принимает
+  `$Pump` (по умолчанию берёт `$script:StepPump`) и вызывает его каждые 50
+  посещённых папок.
+- `docs/ARCHITECTURE.md`: regression checklist — отзывчивость карточки при поиске.
+
+### OpenSpec
+- `install-and-startup`: ADDED «Step notice pumps messages during index scan»
+  (3 сценария); дельта `step-notice-pump` заархивирована.
+
+### Проверки
+- `tools/exe-index-test.ps1` 34 → 42: дерево из 60 папок — вызов `$Pump` при
+  явной передаче и через `$script:StepPump`; статические проверки `ControlBox`,
+  установки/сброса pump и вызова каждые 50 папок. `docs-test` 234 → 235.
+
 ## [1.20.59] — 2026-12-15
 
 ### Исправлено (находка 40)

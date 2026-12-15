@@ -36,7 +36,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.59'
+$AppVersion   = '1.20.60'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -152,6 +152,7 @@ function Start-StepNotice([string]$text, [bool]$useGui) {
         $form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedDialog
         $form.MaximizeBox = $false
         $form.MinimizeBox = $false
+        $form.ControlBox = $false
         $form.ShowInTaskbar = $true
         $form.TopMost = $true
         $form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
@@ -164,13 +165,18 @@ function Start-StepNotice([string]$text, [bool]$useGui) {
         $lbl.Font = New-Object System.Drawing.Font('Segoe UI', 10)
         $form.Controls.Add($lbl)
         $form.Show()
+        # во время долгого обхода дисков карточка должна отвечать: Get-ExeIndex
+        # вызывает этот pump каждые 50 папок, иначе через ~5 с Windows пишет «Не отвечает»
+        $script:StepPump = { try { [System.Windows.Forms.Application]::DoEvents() } catch { Write-InstallLog ("DoEvents: {0}" -f $_.Exception.Message) } }
         [System.Windows.Forms.Application]::DoEvents()
     } catch {
         $form = $null
+        $script:StepPump = $null
     }
     return $form
 }
 function Stop-StepNotice($form, [string]$doneText) {
+    $script:StepPump = $null
     if ($form) { try { $form.Close(); $form.Dispose() } catch { $form = $null } }
     if ($doneText) { Show-Info $doneText }
 }
@@ -1272,7 +1278,10 @@ function Find-LauncherExe($app) {
 # Перебор идёт средствами .NET: без объекта PowerShell на каждый файл и без захода
 # в junction и символьные ссылки, по которым Get-ChildItem уходит по кругу.
 function Get-ExeIndex {
+    param($Pump = $null)
     if ($script:ExeIndexReady) { return $script:ExeIndexCache }
+    if (-not $Pump -and $script:StepPump) { $Pump = $script:StepPump }
+    $visited = 0
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $map = @{}
     $unreadable = 0   # папки, к которым нет доступа: не мешают поиску, но учитываются
@@ -1289,6 +1298,8 @@ function Get-ExeIndex {
             $depth = [int]$node[1]
             # LocalAppData\Programs лежит внутри LocalAppData: каждую папку посещаем один раз
             if (-not $seen.Add($dir.TrimEnd('\'))) { continue }
+            $visited++
+            if ($Pump -and (($visited % 50) -eq 0)) { & $Pump }
             $di = New-Object System.IO.DirectoryInfo $dir
             try {
                 foreach ($f in $di.EnumerateFiles('*.exe')) {

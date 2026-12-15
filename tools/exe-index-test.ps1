@@ -128,6 +128,26 @@ try {
     # индекс пуст: каталог должен дать «ничего не найдено», списки — прежние умолчания
     $empty = Get-InstalledLauncherApps @()
     Ok 'пустой каталог → пусто' (@($empty).Count -eq 0)
+
+    Write-Host '--- pump сообщений во время обхода (находка 41) ---'
+    $manyRoot = Combine @($T, 'many')
+    $emptyPumpRoot = Combine @($T, 'empty-pump')
+    for ($i = 0; $i -lt 60; $i++) { New-Item -ItemType Directory -Path (Combine @($manyRoot, "d$i")) -Force | Out-Null }
+    New-Item -ItemType Directory -Path $emptyPumpRoot -Force | Out-Null
+    $env:ProgramFiles = $manyRoot
+    [System.Environment]::SetEnvironmentVariable('ProgramFiles(x86)', $emptyPumpRoot, [System.EnvironmentVariableTarget]::Process)
+    $env:LOCALAPPDATA = $emptyPumpRoot
+    $script:PumpCalls = 0
+    $pump = { $script:PumpCalls++ }
+    Reset-ExeIndex
+    [void](Get-ExeIndex $pump)
+    Ok 'pump вызывается во время обхода' ($script:PumpCalls -ge 1)
+    $script:StepPumpCalls = 0
+    $script:StepPump = { $script:StepPumpCalls++ }
+    Reset-ExeIndex
+    [void](Get-ExeIndex)
+    Ok 'pump из карточки (StepPump) подхватывается без параметра' ($script:StepPumpCalls -ge 1)
+    $script:StepPump = $null
 } finally {
     if ($denied) { try { [System.IO.File]::SetUnixFileMode($deniedDir, [System.IO.UnixFileMode]::UserRead -bor [System.IO.UnixFileMode]::UserWrite -bor [System.IO.UnixFileMode]::UserExecute) } catch { $cleanupFailed = $true } }
     Remove-Item -LiteralPath $T -Recurse -Force -ErrorAction SilentlyContinue
@@ -141,6 +161,13 @@ Ok 'обход один раз за запуск' ($src.Contains('if ($script:Ex
 Ok 'карточка перед запуском монитора' ($src -match "Start-StepNotice 'Запускаю монитор и жду до 3 секунд'[^\n]*\n\s+Start-ScheduledTask[^\n]*\n\s+Start-Sleep -Seconds 3")
 Ok 'карточка перед правами и копированием' ($src -match "Start-StepNotice 'Останавливаю монитор[^\n]*\n\s+Stop-ScheduledTask")
 Ok 'карточка перед ярлыками' ($src -match "Start-StepNotice 'Настраиваю папку данных[^\n]*\n\s+Set-DataAcl\r?\n\s+Copy-LauncherRuntime")
+Ok 'находка 41: карточка без кнопки закрытия (ControlBox=false)' ((Get-FunctionText 'Start-StepNotice').Contains('$form.ControlBox = $false'))
+Ok 'находка 41: Start-StepNotice ставит StepPump' ((Get-FunctionText 'Start-StepNotice').Contains('$script:StepPump = {'))
+Ok 'находка 41: Stop-StepNotice сбрасывает StepPump' ((Get-FunctionText 'Stop-StepNotice').Contains('$script:StepPump = $null'))
+$gei = Get-FunctionText 'Get-ExeIndex'
+Ok 'находка 41: Get-ExeIndex принимает Pump' ($gei.Contains('param($Pump = $null)'))
+Ok 'находка 41: Get-ExeIndex берёт StepPump по умолчанию' ($gei.Contains('if (-not $Pump -and $script:StepPump) { $Pump = $script:StepPump }'))
+Ok 'находка 41: pump вызывается каждые 50 папок' ($gei.Contains('if ($Pump -and (($visited % 50) -eq 0)) { & $Pump }'))
 
 Write-Host "итог: $script:pass ok, $script:fail FAIL"
 if ($script:fail -gt 0) { exit 1 }
