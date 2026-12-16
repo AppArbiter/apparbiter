@@ -84,7 +84,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\AppArbiterSetup.ps1 -Actio
 При установке с ярлыками в выводе две служебные строки — «Ищу установленные программы…»
 и «Программы каталога найдены: …». Это ход установки, а не ошибка.
 -KeepServiceStartup                     не менять типы запуска служб
--Gui | -TrayOnly | -KeepData            GUI; только трей; сохранить данные при удалении
+-TrayOnly | -KeepData                   только трей; сохранить данные при удалении
 ```
 
 Проверенные наборы команд:
@@ -219,7 +219,7 @@ $lnk.Save()
 `monitor.log` — запуск, конфликты, службы:
 
 ```text
-2026-12-11 14:37:59.433  [arb]  AppArbiter 1.20.68 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
+2026-12-11 14:37:59.433  [arb]  AppArbiter 1.20.69 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
 2026-12-11 14:41:02.115  [arb]  conflict: victim='xray' (pid=5312) [newcomer]
 ```
 

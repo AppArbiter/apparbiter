@@ -17,7 +17,7 @@ function Get-FunctionText([string]$name) {
 foreach ($name in @('Invoke-Install', 'Resolve-ComponentsParam', 'Get-ComponentsLabel', 'Get-ClientGroup', 'Resolve-InteractiveSelection',
                     'Ensure-LauncherLists', 'Start-StepNotice', 'Stop-StepNotice', 'Get-ExeIndex', 'Reset-ExeIndex',
                     'Find-AnyExe', 'Get-InstalledLauncherApps', 'Build-LauncherAppList', 'Build-PersonalLauncherList',
-                    'Write-InstallLog')) {
+                    'Test-InteractiveInstall', 'Write-InstallLog')) {
     . ([scriptblock]::Create((Get-FunctionText $name)))
 }
 
@@ -41,14 +41,15 @@ $DefaultActive = @('happ', 'ngate')
 # заглушки вместо окон, служб, прав и копирования
 $script:Pick = 'all'
 $script:AdminAsked = 0
+$script:Trace = New-Object System.Collections.ArrayList
 $script:LauncherStepRan = 0
 $script:LauncherListsReady = $false
 $script:LauncherApps = @()
 $script:PersonalLauncherApps = @()
 $script:PersonalLauncherFallback = @(@{ id = 'happ'; label = 'Happ'; patterns = @('Happ.exe') })
-function Show-Intro([bool]$useGui) { return $true }
-function Select-Components([bool]$useGui) { return $script:Pick }
-function Assert-Admin([string]$act) { $script:AdminAsked++ }
+function Show-Intro([bool]$useGui) { [void]$script:Trace.Add('intro'); return $true }
+function Select-Components([bool]$useGui) { [void]$script:Trace.Add('components'); return $script:Pick }
+function Assert-Admin([string]$act) { [void]$script:Trace.Add('admin'); $script:AdminAsked++ }
 function Get-Catalog { return @([pscustomobject]@{ id = 'happ'; label = 'Happ'; defaultGroup = 'personal'; match = @([pscustomobject]@{ name = 'happ' }) }) }
 function Select-Clients($clients, [string]$title, $preselect, [bool]$useGui, [bool]$ShowNote = $true) { return @('happ') }
 function Resolve-LauncherSelection([bool]$useGui, [int]$step, [int]$total) {
@@ -92,6 +93,7 @@ function Count-Of([string]$prefix) { return @($script:log | Where-Object { $_.St
 function Run-Install([string]$pick) {
     $script:Pick = $pick
     $script:log.Clear()
+    $script:Trace.Clear()
     $script:AdminAsked = 0
     $script:LauncherStepRan = 0
     $script:LauncherListsReady = $false
@@ -376,6 +378,25 @@ try { Invoke-Update } catch { $threw43 = $true; $msg43 = $_.Exception.Message }
 Ok 'Update на чистой машине: отказ с подсказкой Install' ($threw43 -and $msg43 -match 'не установлен' -and $msg43 -match '-Action Install')
 Ok 'Update на чистой машине: права не запрашиваются' ($script:AdminAsked -eq 0)
 Ok 'Update на чистой машине: нет ложной строки про config.json' (-not (($script:log -join ' ').Contains('config.json сохранён')))
+
+Write-Host '--- находка 44: -Gui, -Components и порядок Assert-Admin ---'
+Ok 'interactive: без параметров — true' (Test-InteractiveInstall $false '' '')
+Ok 'interactive: -Silent → false' (-not (Test-InteractiveInstall $true '' ''))
+Ok 'interactive: -Clients → false' (-not (Test-InteractiveInstall $false 'default' ''))
+Ok 'interactive: -Components launcher → false' (-not (Test-InteractiveInstall $false '' 'launcher'))
+Ok 'interactive: -Components guard → false' (-not (Test-InteractiveInstall $false '' 'guard'))
+$inst44 = Get-FunctionText 'Invoke-Install'
+Ok 'Invoke-Install: $interactive через Test-InteractiveInstall' ($inst44.Contains('$interactive = Test-InteractiveInstall $Silent $Clients $Components'))
+# возвращаем заглушки после раздела находки 40
+function Show-Intro([bool]$useGui) { [void]$script:Trace.Add('intro'); return $true }
+function Select-Components([bool]$useGui) { [void]$script:Trace.Add('components'); return $script:Pick }
+function Assert-Admin([string]$act) { [void]$script:Trace.Add('admin'); $script:AdminAsked++ }
+$script:Components = ''
+$script:InstGuard = $true
+Run-Install 'all'
+$ia = $script:Trace.IndexOf('admin'); $ii = $script:Trace.IndexOf('intro'); $ic = $script:Trace.IndexOf('components')
+Ok 'Install: Assert-Admin до Show-Intro' ($ia -ge 0 -and $ii -gt $ia)
+Ok 'Install: Assert-Admin до Select-Components' ($ia -ge 0 -and $ic -gt $ia)
 
 Write-Host "итог: $script:pass ok, $script:fail FAIL"
 if ($script:fail -gt 0) { exit 1 }

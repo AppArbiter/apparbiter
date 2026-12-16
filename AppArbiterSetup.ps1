@@ -1,8 +1,8 @@
 ﻿#Requires -Version 5.0
 <#
     AppArbiterSetup.ps1 — единая точка входа (PowerShell 5.1, UTF-8 BOM).
-    Действия: Install / Uninstall / Update / Status / Configure.
-    Без параметров — интерактивное меню. Install/Uninstall/Update требуют админа.
+    Действия: Install / Uninstall / Update / Status / Validate / Configure.
+    Без параметров — интерактивное меню. Install/Uninstall/Update/Configure требуют админа.
     Пример тихой установки: AppArbiterSetup.ps1 -Action Install -Clients default -Silent
     Пример с ярлыками-лаунчерами: AppArbiterSetup.ps1 -Action Install -Clients default -Silent -Launchers all -LauncherLocations desktop,startmenu
 
@@ -22,7 +22,6 @@ param(
     [ValidateSet('', 'all', 'guard', 'launcher')]
     [string]$Components = '',
     [switch]$Silent,
-    [switch]$Gui,
     [switch]$TrayOnly,
     [switch]$KeepData,
     [ValidateSet('', 'none', 'happ', 'incy')]
@@ -36,15 +35,16 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.68'
+$AppVersion   = '1.20.69'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
-$DataDir    = Join-Path $env:ProgramData 'AppArbiter'
+# Папка данных инициализируется внутри try (находка 44): при пустом ProgramData
+# (урезанное окружение, планировщик) не должно быть неформатированной ошибки.
+$DataDir = ''
 # Лог установщика (74): ход шагов и все сообщения видны и после закрытия консоли.
 # В системах без ProgramData (харнессы на Linux) лог отключён.
 $InstallLogFile = ''
-if ($env:ProgramData) { $InstallLogFile = Join-Path $DataDir 'install.log' }
 $CatalogSrc = Join-Path $InstallDir 'clients.catalog.json'
 # Дефолтный набор отслеживаемых клиентов задан ДВУМЯ списками по группам.
 # Это список «кого мониторить» (activeClients), а не принадлежность к группе:
@@ -1205,6 +1205,10 @@ function Select-Components([bool]$useGui) {
     }
     return (Select-ComponentsConsole)
 }
+# Интерактивная установка только без -Silent, -Clients и -Components (находка 44).
+function Test-InteractiveInstall([bool]$silent, [string]$clients, [string]$components) {
+    return (-not $silent -and $clients -eq '' -and $components -eq '')
+}
 # Неинтерактивный состав: без -Components сохраняем прежнее поведение (только сторож),
 # но заданный -Launchers (кроме none) поднимает состав до «всё вместе».
 function Resolve-ComponentsParam([string]$value, [string]$launchers) {
@@ -2202,7 +2206,7 @@ function Invoke-Install {
     }
 
     # 1.9: знакомство -> выбор состава -> шаги выбранных компонентов
-    $interactive = (-not $Silent -and $Clients -eq '')
+    $interactive = Test-InteractiveInstall $Silent $Clients $Components
     $components = Resolve-ComponentsParam $Components $Launchers
     $useGui = $true
     # Любой состав (включая «только Gate») пишет в C:\ProgramData\AppArbiter: папку
@@ -2824,6 +2828,7 @@ function Show-Menu {
     Write-Host '  [3] Configure  — выбрать отслеживаемых клиентов'
     Write-Host '  [4] Status     — состояние задачи/процессов/служб'
     Write-Host '  [5] Uninstall  — удалить' -ForegroundColor Yellow
+    Write-Host '  [6] Validate   — проверить config.json и launchers.json'
     Write-Host '  [0] Выход'
     Write-Host ''
     $c = Read-Host 'Выберите действие'
@@ -2833,6 +2838,7 @@ function Show-Menu {
         '3' { Invoke-Configure }
         '4' { Invoke-Status }
         '5' { Invoke-Uninstall }
+        '6' { Invoke-Validate }
         '0' { Show-Info 'Выход.' }
         default { Show-Warn 'Неизвестный пункт.' }
     }
@@ -2840,7 +2846,14 @@ function Show-Menu {
 
 # ---------- вход ----------
 try {
+    if ($env:ProgramData) {
+        $DataDir = Join-Path $env:ProgramData 'AppArbiter'
+        $InstallLogFile = Join-Path $DataDir 'install.log'
+    }
     Write-InstallLog ("=== AppArbiterSetup {0} — {1} ===" -f $AppVersion, $(if ($Action) { $Action } else { 'меню' }))
+    if (-not $DataDir -and -not ($Action -eq 'Install' -and $TrayOnly)) {
+        throw 'Переменная окружения ProgramData не задана — папка данных AppArbiter недоступна.'
+    }
     if ($Action -eq '') {
         if ($Silent) { throw 'Для -Silent укажите -Action.' }
         Show-Menu

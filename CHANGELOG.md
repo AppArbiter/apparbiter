@@ -3,6 +3,30 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.69] — 2026-12-16
+
+### Исправлено (находка 44)
+- **Мелочи установщика:** убран неиспользуемый параметр `-Gui` (и из
+  `docs/AGENT-GUIDE.md`, и из `param()`); `-Action Install -Components …` без
+  `-Silent`/`-Clients` больше не открывает знакомство и выбор состава и не
+  перезаписывает явный `-Components` (`Test-InteractiveInstall`: интерактив только
+  без всех трёх параметров).
+- `Assert-Admin 'Install'` уже вызывался до диалогов — добавлены проверки порядка
+  в трассировке; `$DataDir` и `$InstallLogFile` инициализируются внутри `try`,
+  при пустом `$env:ProgramData` (кроме `-Install -TrayOnly`) — понятная ошибка
+  вместо неформатированного исключения `Join-Path`.
+- Шапка: `Validate` в списке действий, админ нужен для Install/Uninstall/Update/
+  Configure; в `Show-Menu` добавлен пункт `[6] Validate`.
+- `tools/install-flow-test.ps1` 96 → 104; `docs-test` 259 → 263.
+
+### OpenSpec
+- `install-and-startup`: ADDED «Setup parameters and safe path initialization»
+  (4 сценария); дельта `setup-params-and-paths-cleanup` заархивирована.
+
+### Проверки
+- `tools/install-flow-test.ps1` — 104 ok, 0 FAIL; остальные харнессы зелёные,
+  `check-ps.ps1` — 0 находок.
+
 ## [1.20.68] — 2026-12-16
 
 ### Исправлено (находка 43)
