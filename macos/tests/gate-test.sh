@@ -326,6 +326,15 @@ assert_eq 'мусор: способ откатился к tcp'  "$G_H_METHOD" 't
 assert_eq 'мусор: ожидание откатилось к up' "$G_H_EXPECT" 'up'
 assert_eq 'мусор: onFail откатился к warn' "$G_ONFAIL" 'warn'
 
+# конфиг: повреждённая запись из 16 полей пропускается с предупреждением (находка 58)
+G_CONF="$WORK/data/badnf.conf"
+printf 'bad|Bad||/Applications/Bad.app|1|allow|RU|0|tcp||443||up|3|block|extra\n' > "$G_CONF"
+LOGF58="$APPARBITER_LOG_DIR/launcher.log"
+: > "$LOGF58"
+if gate_config_lookup 'bad' >/dev/null 2>&1; then RC58='0'; else RC58='1'; fi
+assert_eq 'NF=16: запись пропущена' "$RC58" '1'
+assert_true 'NF=16: предупреждение в launcher.log' "$(grep -q 'пропущена' "$LOGF58" && echo 1 || echo 0)"
+
 printf '\nОтчёт об успехе показывается всегда:\n'
 T=$(gate_success_text 'NGate' '1' 'RU' '  cf: RU (IP 1.2.3.4)' '0' '' '' 'up')
 case "$T" in *'Проверка страны пройдена: регион RU.'*) ok 'страна: строка' ;; *) bad 'страна: строка' ;; esac

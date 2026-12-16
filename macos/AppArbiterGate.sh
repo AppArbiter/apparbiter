@@ -17,7 +17,7 @@
 #   APPARBITER_DATA_DIR, APPARBITER_LOG_DIR, APPARBITER_CONF
 #   APPARBITER_CURL, APPARBITER_OSASCRIPT, APPARBITER_OPEN
 
-G_VERSION='macos-1.79'
+G_VERSION='macos-1.80'
 G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}"
 G_LOG_DIR="${APPARBITER_LOG_DIR:-$HOME/Library/Logs/AppArbiter}"
 G_CONF="${APPARBITER_CONF:-$G_DATA_DIR/launchers.conf}"
@@ -697,6 +697,11 @@ gate_config_lookup() {
         esac
         _c_id=${_c_line%%|*}
         if [ "$_c_id" != "$1" ]; then
+            continue
+        fi
+        _c_nf=$(printf '%s\n' "$_c_line" | awk -F'|' '{ print NF }')
+        if [ "$_c_nf" -gt 15 ] || [ "$_c_nf" -lt 4 ]; then
+            gate_log "$1" 'error' '-' 'error' "$(gate_clean_reason "Запись '$_c_id' пропущена: полей $_c_nf вместо 15")"
             continue
         fi
         IFS='|' read -r _f_id _f_label _f_bid _f_path _f_cen _f_cmode _f_ccode _f_hen _f_hm _f_hh _f_hp _f_hu _f_he _f_ht _f_of <<EOF

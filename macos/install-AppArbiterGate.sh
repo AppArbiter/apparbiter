@@ -9,7 +9,7 @@
 #
 # Рабочее ПО: NGate и IVA Connect. Citrix исключён. VPN-клиенты не предлагаются.
 
-G_VERSION='macos-1.79'
+G_VERSION='macos-1.80'
 G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}"
 G_LOG_DIR="${APPARBITER_LOG_DIR:-$HOME/Library/Logs/AppArbiter}"
 G_CONF="$G_DATA_DIR/launchers.conf"
@@ -89,6 +89,24 @@ gate_xml_escape() {
     printf '%s' "$1" | sed "s/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g; s/\"/\&quot;/g; s/'/\&apos;/g"
 }
 
+# Поле launchers.conf не должно содержать | и переводы строки (находка 58):
+# иначе строка из 15 полей превращается в 16+ и все колонки сдвигаются.
+gate_bad_field() {
+    case "$1" in
+        *'|'*) return 0 ;;
+    esac
+    _bf_nl='
+'
+    case "$1" in
+        *"$_bf_nl"*) return 0 ;;
+    esac
+    _bf_cr=$(printf '\r')
+    case "$1" in
+        *"$_bf_cr"*) return 0 ;;
+    esac
+    return 1
+}
+
 gate_target_icon() {
     _ti_plist="$1/Contents/Info.plist"
     [ -f "$_ti_plist" ] || return 1
@@ -152,6 +170,12 @@ gate_make_wrapper() {
 
     _w_bid=$(gate_bundle_id "$_w_target")
     [ -n "$_w_bid" ] || _w_bid=''
+    for _w_f in "$_w_id" "$_w_label" "$_w_bid" "$_w_target" "$W_H_HOST" "$W_H_URL" "$W_H_PORT"; do
+        if gate_bad_field "$_w_f"; then
+            warn "недопустимое поле записи '$_w_label': символ | или перевод строки"
+            return 2
+        fi
+    done
     _w_xml=$(gate_xml_escape "$_w_name")
     _w_bid_xml=$(gate_xml_escape "$_w_bid")
 
@@ -239,16 +263,28 @@ ask_guard() {
         printf 'Хост не указан — проверка не включена.\n'
         return 0
     fi
+    if gate_bad_field "$_g_host"; then
+        warn 'недопустимое имя хоста: символ | или перевод строки'
+        exit 2
+    fi
     _g_port=443
     if [ "$_g_method" != 'ping' ]; then
         printf 'Порт [443]: '
         read -r _g_p
         if [ -n "$_g_p" ]; then _g_port=$_g_p; fi
+        if gate_bad_field "$_g_port"; then
+            warn 'недопустимый порт: символ | или перевод строки'
+            exit 2
+        fi
     fi
     _g_url=''
     if [ "$_g_method" = 'http' ]; then
         printf 'URL (Enter — http://хост:порт/): '
         read -r _g_url
+        if gate_bad_field "$_g_url"; then
+            warn 'недопустимый URL: символ | или перевод строки'
+            exit 2
+        fi
     fi
     gate_check_guard "$_g_method" "$_g_host" "$_g_port" "$_g_url"
     printf '  проверка: %s %s:%s — хост должен быть недоступен\n' "$_g_method" "$_g_host" "$_g_port"
@@ -390,6 +426,10 @@ install_custom_apps() {
         fi
         _ic_abs=$(CDPATH= cd -- "$(dirname -- "$_ic_app")" && pwd)/$(basename -- "$_ic_app")
         _ic_label=$(basename -- "$_ic_app" .app)
+        if gate_bad_field "$_ic_label" || gate_bad_field "$_ic_abs"; then
+            warn "недопустимое имя приложения '$_ic_label': символ | или перевод строки"
+            exit 2
+        fi
         _ic_id=$(gate_app_id "$_ic_label")
         if gate_id_taken "$_ic_id" "$_ic_abs"; then
             _ic_base=$_ic_id
@@ -412,8 +452,12 @@ install_custom_apps() {
         for DEST in $DESTS; do
             IFS=$OLDIFS
             mkdir -p "$DEST" 2>/dev/null
-            if gate_make_wrapper "$_ic_id" "$_ic_label" "$_ic_abs" "$DEST"; then
+            gate_make_wrapper "$_ic_id" "$_ic_label" "$_ic_abs" "$DEST"
+            _ic_rc=$?
+            if [ "$_ic_rc" -eq 0 ]; then
                 _ic_count=$((_ic_count + 1))
+            elif [ "$_ic_rc" -eq 2 ]; then
+                exit 2
             fi
             IFS=':'
         done
@@ -451,6 +495,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --app)
             [ $# -ge 2 ] || { warn 'после --app нужен путь к .app'; exit 2; }
+            if gate_bad_field "$2"; then warn "недопустимый --app: символ | или перевод строки"; exit 2; fi
             printf '%s\n' "$2" >> "$G_APPS_LIST"
             APPS_GIVEN=1
             shift 2
@@ -465,6 +510,7 @@ while [ $# -gt 0 ]; do
             ;;
         --guard-host)
             [ $# -ge 2 ] || { warn 'после --guard-host нужно имя хоста'; exit 2; }
+            if gate_bad_field "$2"; then warn "недопустимый --guard-host: символ | или перевод строки"; exit 2; fi
             G_GUARD_HOST=$2
             shift 2
             ;;
@@ -478,11 +524,13 @@ while [ $# -gt 0 ]; do
             ;;
         --guard-port)
             [ $# -ge 2 ] || { warn 'после --guard-port нужен номер порта'; exit 2; }
+            if gate_bad_field "$2"; then warn "недопустимый --guard-port: символ | или перевод строки"; exit 2; fi
             G_GUARD_PORT=$2
             shift 2
             ;;
         --guard-url)
             [ $# -ge 2 ] || { warn 'после --guard-url нужен URL'; exit 2; }
+            if gate_bad_field "$2"; then warn "недопустимый --guard-url: символ | или перевод строки"; exit 2; fi
             G_GUARD_URL=$2
             shift 2
             ;;
@@ -564,8 +612,12 @@ do
     for DEST in $DESTS; do
         IFS=$OLDIFS
         mkdir -p "$DEST" 2>/dev/null
-        if gate_make_wrapper "$ID" "$LABEL" "$TARGET" "$DEST"; then
+        gate_make_wrapper "$ID" "$LABEL" "$TARGET" "$DEST"
+        _w_rc=$?
+        if [ "$_w_rc" -eq 0 ]; then
             INSTALLED=$((INSTALLED + 1))
+        elif [ "$_w_rc" -eq 2 ]; then
+            exit 2
         fi
         IFS=':'
     done

@@ -220,6 +220,23 @@ assert_true 'xml: < и > экранированы в plist' "$(grep -q 'A &lt;B&
 assert_true 'xml: plist Tom & Jerry валиден (plistlib)' "$(python3 -c 'import plistlib,sys; d=plistlib.load(open(sys.argv[1],"rb")); raise SystemExit(0 if d.get("CFBundleName")=="AppArbiter Gate — Tom & Jerry" and d.get("CFBundleDisplayName")=="AppArbiter Gate — Tom & Jerry" else 1)' "$P1" && echo 1 || echo 0)"
 assert_true 'xml: plist A <B> & C валиден (plistlib)' "$(python3 -c 'import plistlib,sys; d=plistlib.load(open(sys.argv[1],"rb")); raise SystemExit(0 if d.get("CFBundleName")=="AppArbiter Gate — A <B> & C" else 1)' "$P2" && echo 1 || echo 0)"
 
+printf '\nПоля с | и переводом строки (находка 58):\n'
+CONFB="$APPARBITER_DATA_DIR/launchers.conf"
+BEFORE58=$(cat "$CONFB")
+OUT58=$(sh "$ROOT/macos/install-AppArbiterGate.sh" --app "$APPS/Notes.app" --guard-host 'a|b' --yes 2>&1); RC58=$?
+assert_true 'guard-host с | → код 2' "$([ "$RC58" -eq 2 ] && echo 1 || echo 0)"
+assert_true 'guard-host с |: сообщение' "$(printf '%s' "$OUT58" | grep -q 'символ |' && echo 1 || echo 0)"
+assert_eq 'конфиг не изменён (host |)' "$(cat "$CONFB")" "$BEFORE58"
+mkdir -p "$APPS/Bad|Label.app/Contents"
+cp "$APPS/Notes.app/Contents/Info.plist" "$APPS/Bad|Label.app/Contents/Info.plist"
+OUT58=$(sh "$ROOT/macos/install-AppArbiterGate.sh" --app "$APPS/Bad|Label.app" --yes 2>&1); RC58=$?
+assert_true 'label с | → код 2' "$([ "$RC58" -eq 2 ] && echo 1 || echo 0)"
+assert_eq 'конфиг не изменён (label |)' "$(cat "$CONFB")" "$BEFORE58"
+OUT58=$(sh "$ROOT/macos/install-AppArbiterGate.sh" --app "$APPS/Notes.app" --guard-host "$(printf 'a\nb')" --yes 2>&1); RC58=$?
+assert_true 'host с переводом строки → код 2' "$([ "$RC58" -eq 2 ] && echo 1 || echo 0)"
+assert_eq 'конфиг не изменён (host nl)' "$(cat "$CONFB")" "$BEFORE58"
+assert_eq 'все строки конфига — 15 полей' "$(awk -F'|' '!/^#/ && NF != 15 { c++ } END { print c + 0 }' "$CONFB")" '0'
+
 printf '\nИТОГ: %s PASS, %s FAIL\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1
 exit 0

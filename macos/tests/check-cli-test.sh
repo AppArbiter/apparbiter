@@ -87,6 +87,19 @@ assert_eq 'tcp без имени хоста → ошибка' "$RC" '1'
 APPA_ERR=$(run corp --on-fail maybe 2>&1); RC=$?
 assert_eq 'недопустимый onFail → ошибка' "$RC" '1'
 
+printf '\n| и перевод строки в полях (находка 58):\n'
+before=$(cat "$CONF")
+APPA_ERR=$(run corp --host-url 'http://x|y' 2>&1); RC=$?
+assert_eq 'host-url с | → код 2' "$RC" '2'
+assert_contains 'понятное сообщение про |' "$APPA_ERR" 'символ |'
+assert_eq 'конфиг не изменён (url |)' "$(cat "$CONF")" "$before"
+APPA_ERR=$(run corp --host-name 'a|b' 2>&1); RC=$?
+assert_eq 'host-name с | → код 2' "$RC" '2'
+assert_eq 'конфиг не изменён (name |)' "$(cat "$CONF")" "$before"
+APPA_ERR=$(run corp --host-timeout "$(printf '3\n4')" 2>&1); RC=$?
+assert_eq 'host-timeout с переводом строки → код 2' "$RC" '2'
+assert_eq 'конфиг не изменён (timeout nl)' "$(cat "$CONF")" "$before"
+
 printf '\nИТОГ: %s PASS, %s FAIL\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1
 exit 0

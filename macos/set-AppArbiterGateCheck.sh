@@ -34,6 +34,28 @@ fail() {
     exit 1
 }
 
+# Недопустимый символ в текстовом поле launchers.conf (находка 58): | или перевод строки.
+bad_field() {
+    case "$1" in
+        *'|'*) return 0 ;;
+    esac
+    _bf_nl='
+'
+    case "$1" in
+        *"$_bf_nl"*) return 0 ;;
+    esac
+    _bf_cr=$(printf '\r')
+    case "$1" in
+        *"$_bf_cr"*) return 0 ;;
+    esac
+    return 1
+}
+
+fail_field() {
+    printf 'Недопустимое значение поля (символ | или перевод строки): %s\n' "$1" >&2
+    exit 2
+}
+
 conf_read_all() {
     if [ ! -f "$G_CONF" ]; then
         fail "Не найден конфиг лаунчеров: $G_CONF
@@ -147,14 +169,22 @@ EOF
                     esac
                     shift 2
                     ;;
-                --host-name)   _b_hh=$2; shift 2 ;;
-                --host-port)   _b_hp=$2; shift 2 ;;
-                --host-url)    _b_hu=$2; shift 2 ;;
+                --host-name)
+                    if bad_field "$2"; then fail_field "--host-name"; fi
+                    _b_hh=$2; shift 2 ;;
+                --host-port)
+                    if bad_field "$2"; then fail_field "--host-port"; fi
+                    _b_hp=$2; shift 2 ;;
+                --host-url)
+                    if bad_field "$2"; then fail_field "--host-url"; fi
+                    _b_hu=$2; shift 2 ;;
                 --host-expect)
                     case "$2" in up|down) _b_he=$2 ;; *) fail "Недопустимое значение --host-expect: $2 (up|down)" ;; esac
                     shift 2
                     ;;
-                --host-timeout) _b_ht=$2; shift 2 ;;
+                --host-timeout)
+                    if bad_field "$2"; then fail_field "--host-timeout"; fi
+                    _b_ht=$2; shift 2 ;;
                 --on-fail)
                     case "$2" in block|warn|allow) _b_of=$2 ;; *) fail "Недопустимое значение --on-fail: $2 (block|warn|allow)" ;; esac
                     shift 2
