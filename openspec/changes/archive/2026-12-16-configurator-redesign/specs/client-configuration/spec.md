@@ -69,3 +69,24 @@
 
 - **WHEN** редактор открывает конфиг со `schemaVersion` меньше 2
 - **THEN** показывается предупреждение о новом формате, а сохранение записывает `schemaVersion: 2`
+
+## MODIFIED Requirements
+
+### Requirement: Config editor process
+
+Конфигурация SHALL редактироваться отдельным процессом `AppArbiterConfig.ps1` с вкладками «Личное ПО», «Рабочее ПО» и «Службы»; сбой редактора SHALL NOT затрагивать трей и монитор. `editor.log` SHALL писаться в `$DataDir` (`Join-Path $DataDir 'editor.log'`), а `trap` SHALL ставиться до загрузки WinForms. Каталог клиентов SHALL оставаться read-only.
+
+#### Scenario: Edit catalog client
+
+- **WHEN** пользователь меняет процессы или службы каталожного клиента
+- **THEN** правка сохраняется в `clientOverrides`, а `clients.catalog.json` не изменяется
+
+#### Scenario: Add own program
+
+- **WHEN** пользователь добавляет свою программу на вкладке «Личное ПО» или «Рабочее ПО»
+- **THEN** запись сохраняется в `customClients` с проверкой id и непустым `match`, программа становится наблюдаемой
+
+#### Scenario: Editor startup failure logged
+
+- **WHEN** графический интерфейс редактора не смог запуститься (исключение до показа окна)
+- **THEN** ошибка пишется в `$DataDir\editor.log`, показывается окном, процесс завершается с ненулевым кодом

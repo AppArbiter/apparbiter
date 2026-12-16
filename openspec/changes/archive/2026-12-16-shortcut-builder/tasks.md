@@ -21,5 +21,5 @@
 
 ## 4. Осталось
 
-- [ ] 4.1 macOS: консольный конструктор (`sh` + `osascript`)
+- [x] 4.1 macOS: консольный конструктор — реализован в витке macos-gate (`set-AppArbiterGateCheck.sh`)
 - [ ] 4.2 Ручная проверка на Windows

@@ -38,7 +38,7 @@
 - [x] 5.4 `README.md`: раздел о macOS-версии и её границах; добавлен сценарий использования на удалёнке
 - [x] 5.5 `docs/ARCHITECTURE.md`: §13 о macOS, §11.12 regression checklist, разделение проверки
 - [x] 5.6 `openspec validate macos-gate --strict` — зелёный
-- [ ] 5.7 Archive/sync дельты в `openspec/specs/macos-gate/`
+- [x] 5.7 Archive/sync дельты в `openspec/specs/macos-gate/`
 
 ## 6. Публикация (отдельное подтверждение, вне реализации)
 

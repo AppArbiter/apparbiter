@@ -3,6 +3,38 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.84] — 2026-12-16
+
+### Документация (находка 66)
+- **Восстановлены архивы OpenSpec за 1.10–1.20.** Заархивированы шесть оставшихся
+  витков, дельты слиты в `openspec/specs/`:
+  - `custom-clients` — `client-configuration` («Custom client definitions»), `tray-ui`
+    («Active process names resolution»);
+  - `config-editor` (помечен `superseded_by: configurator-redesign`) —
+    `client-configuration` (редактор, `-Validate`, атомарная запись), `logging-and-stats`
+    (`editor.log`), `install-and-startup`, `tray-ui` (пункт меню);
+  - `configurator-redesign` — `client-configuration` («Program list by group»,
+    «Custom program with services», «Catalog picker», «Program conflict check»,
+    «Config schema 2», MODIFIED «Config editor process» с вкладками «Личное ПО»/
+    «Рабочее ПО»/«Службы» и `$DataDir\editor.log`), `process-conflict-guard`
+    («Service ownership»);
+  - `launcher-check-methods` — `geo-launcher` («Country direction», «Host availability
+    check» + сценарий «unknown + провал хоста + block»);
+  - `macos-gate` — новая спека `macos-gate` (Purpose, 13 требований: 15 полей
+    `launchers.conf`, слияние по id, `--guard-*`, полные имена стран, `expect=down`,
+    обёртки, логи, установка/удаление; дубль секции ADDED убран);
+  - `shortcut-builder` — `geo-launcher` («Shortcut builder», `launchers.json` v3,
+    `source: "ctor"`, `onFail`; задача 4.1 закрыта как реализованная в `macos-gate`).
+- **`docs/ARCHITECTURE.md`:** запись о заморозке спек в 1.10–1.20 и восстановлении
+  архивов задним числом (до этого нормативным были код + CHANGELOG).
+- **Проверки:** `openspec validate --all --strict` — 9/9, `openspec-check.py` — 0 ошибок
+  и 0 предупреждений, `release-check.py --fail-on-pending` — `pendingCount: 0` (код 0),
+  `openspec list` пуст; `docs-test` 325 → 331.
+
+### OpenSpec
+- `public-repo-hygiene`: ADDED «OpenSpec changes are archived before release»
+  (2 сценария); дельта `openspec-pending-gate` заархивирована.
+
 ## [1.20.83] — 2026-12-16
 
 ### Исправлено (находка 24)

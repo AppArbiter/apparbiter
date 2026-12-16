@@ -408,6 +408,17 @@ Check 'находка 24: macOS AGENT-GUIDE — формат host=tcp' ($macAg24
 $bug24 = Read-Text '.github/ISSUE_TEMPLATE/bug_report.yml'
 Check 'находка 24: bug_report — версия macOS через G_VERSION' ($bug24.Contains('grep G_VERSION AppArbiterGate.sh') -and -not $bug24.Contains('macos/QUICKSTART.md'))
 Check 'находка 24: манифест локализуется и пути существуют в архиве' ((Read-Text 'tools/build-dist.py').Contains('def localize_manifest') -and (Read-Text 'tools/build-dist-test.py').Contains('пути манифеста Windows существуют в архиве') -and (Read-Text 'tools/build-dist-test.py').Contains('пути манифеста macOS существуют в архиве'))
+# находка 66: OpenSpec витки заархивированы, спеки актуальны
+$osCh35 = @(Get-ChildItem (Join-Path $repo 'openspec/changes') -Directory | Where-Object { $_.Name -ne 'archive' })
+Check 'находка 66: незаархивированных витков OpenSpec нет' ($osCh35.Count -eq 0)
+$macSpec35 = Read-Text 'openspec/specs/macos-gate/spec.md'
+Check 'находка 66: macos-gate спека с Purpose и 15 полями' ($macSpec35.Contains('## Purpose') -and $macSpec35.Contains('15 полей') -and $macSpec35.Contains('Guard installer options'))
+$cliSpec35 = Read-Text 'openspec/specs/client-configuration/spec.md'
+Check 'находка 66: client-configuration — редактор, свои клиенты, группы' ($cliSpec35.Contains('### Requirement: Config editor process') -and $cliSpec35.Contains('### Requirement: Custom client definitions') -and $cliSpec35.Contains('### Requirement: Program list by group') -and $cliSpec35.Contains('«Личное ПО»'))
+$geoSepc35 = Read-Text 'openspec/specs/geo-launcher/spec.md'
+Check 'находка 66: geo-launcher — проверки и конструктор в спеке' ($geoSepc35.Contains('### Requirement: Host availability check') -and $geoSepc35.Contains('### Requirement: Shortcut builder') -and $geoSepc35.Contains('Unknown country plus host failure'))
+Check 'находка 66: ARCH фиксирует восстановление спек' ((Read-Text 'docs/ARCHITECTURE.md').Contains('архивы восстановлены задним числом'))
+Check 'находка 66: AGENTS — openspec list пуст перед тегом' ((Read-Text 'AGENTS.md').Contains('openspec list') -and (Read-Text 'AGENTS.md').Contains('release-check.py'))
 
 Check 'инструмент repo-meta' (Test-Path (Join-Path $repo 'tools/repo-meta.py'))
 Check 'CI: шаг метаданных' ((Read-Text '.github/workflows/docs.yml').Contains('repo-meta.py'))

@@ -1,10 +1,12 @@
 # AppArbiter — техническое описание для передачи в разработку
 
-**Версия:** 1.20.83
+**Версия:** 1.20.84
 **Платформа:** Windows 10/11
 **Стек:** PowerShell 5.1 + C# (inline через `Add-Type`)
 
 > Нормативные спецификации поведения — `openspec/specs/` (OpenSpec). Этот документ — архитектура, решения, ограничения, бэклог и regression checklist. При расхождении по поведению приоритет у `openspec/specs/`; изменения поведения проходят через `openspec/changes/`.
+
+> **Восстановление спек (находка 66, 1.20.84).** В 1.10–1.20 витки OpenSpec не архивировались; 14.12.2026 часть архивирована, в 1.20.84 архивы восстановлены задним числом: `custom-clients`, `config-editor` (superseded by `configurator-redesign`), `configurator-redesign`, `launcher-check-methods`, `macos-gate`, `shortcut-builder`; добавлена спека `macos-gate`. До восстановления нормативным был код + `CHANGELOG.md`.
 
 ---
 

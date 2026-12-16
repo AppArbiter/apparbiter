@@ -1,4 +1,10 @@
-## ADDED Requirements
+# macos-gate Specification
+
+## Purpose
+
+Gate для macOS: проверка страны выходного IP и доступности хоста перед запуском программы через `.app`-обёртку; POSIX `sh`, без прав администратора, подписи и нотаризации. Сторожа процессов на macOS нет.
+
+## Requirements
 
 ### Requirement: Platform and runtime
 
@@ -47,6 +53,11 @@ The system SHALL опрашивать те же три сервиса гео-IP,
 
 - **WHEN** разбирается JSON-ответ `api.ipapi.is`
 - **THEN** страна извлекается встроенным `osascript -l JavaScript`; при его недоступности применяется текстовый разбор, а при неудаче разбора сервис считается «нет ответа»
+
+#### Scenario: Full country name mapping
+
+- **WHEN** `api.ipapi.is` вернул `country: "Poland"` или `"Russian Federation"`
+- **THEN** значение нормализуется к ISO-коду `PL`/`RU` по встроенной таблице; нераспознанный текст считается «нет ответа»
 
 ### Requirement: Shared decision matrix
 
@@ -150,17 +161,22 @@ The system SHALL искать рабочее ПО в `/Applications` и `~/Appli
 
 ### Requirement: Configuration file
 
-The system SHALL хранить выбранные программы в `~/Library/Application Support/AppArbiter/launchers.conf` в плоском построчном формате без JSON.
+Настройки SHALL храниться в `~/Library/Application Support/AppArbiter/launchers.conf` — плоский построчный формат из 15 полей через `|` (`id|label|bundleid|path|…|host_expect|host_timeout|onFail`), без JSON. Записи из 4 полей SHALL читаться со значениями по умолчанию (RU/allow, хост выключен, `warn`). Повторная установка SHALL сливать конфиг по `id`: сохранять проверки и ручные записи, устранять дубликаты, не перезаписывать файл целиком.
 
-#### Scenario: Config written
+#### Scenario: Config merged by id
 
-- **WHEN** выбор сохранён
-- **THEN** файл `~/Library/Application Support/AppArbiter/launchers.conf` перезаписан целиком
+- **WHEN** установщик или `set-AppArbiterGateCheck.sh` сохраняет запись
+- **THEN** обновляется только запись своего `id`, остальные записи и настройки проверок сохраняются, дубликаты одного `id` устраняются
 
 #### Scenario: Format
 
 - **WHEN** читается конфиг
-- **THEN** каждая строка — `id|label|bundleid|path`, пустые строки и строки с `#` игнорируются
+- **THEN** каждая строка — 15 полей или устаревшие 4 поля (`id|label|bundleid|path`); пустые строки и строки с `#` игнорируются; старые записи получают RU/allow, хост выключен, `onFail=warn`
+
+#### Scenario: Explicit guard options force guard check
+
+- **WHEN** установщик запущен с `--app` и `--guard-host corp.local --guard-method tcp --guard-port 443`
+- **THEN** для записи включается проверка хоста с `host_expect=down`, страна выключена, `onFail=block`, даже если запись уже существовала
 
 ### Requirement: Launcher log
 
@@ -203,8 +219,6 @@ The system SHALL распространяться как скрипт, запу�
 - **WHEN** выполняется удаление
 - **THEN** удаляются только обёртки с идентификатором AppArbiter, конфиг и лог; сторонние приложения и их файлы не затрагиваются
 
-## ADDED Requirements
-
 ### Requirement: Gate checks parity
 
 Обёртка Gate на macOS SHALL поддерживать те же проверки перед запуском, что и Windows: страну выхода с направлением `allow`/`deny` и доступность хоста одним из способов `tcp`, `ping`, `http`. Настройки SHALL храниться в `launchers.conf` и SHALL иметь значения по умолчанию, чтобы записи прежнего формата продолжали работать.
@@ -229,6 +243,20 @@ The system SHALL распространяться как скрипт, запу�
 - **WHEN** пользователь запускает `set-AppArbiterGateCheck.sh <id> --country deny --code RU --host off`
 - **THEN** запись в `launchers.conf` перезаписывается с новыми значениями, остальные записи не меняются
 
+### Requirement: Guard installer options
+
+Установщик macOS SHALL принимать `--guard-host`, `--guard-method tcp|ping|http`, `--guard-port 1..65535` и `--guard-url`, записывая для создаваемой записи сторож рабочего VPN (`host_enabled=1`, `host_expect=down`, страна выключена, `onFail=block`); id с явными `--guard-*` SHALL считаться заданными в этом запуске и не сбрасываться слиянием.
+
+#### Scenario: Guard options create personal VPN guard
+
+- **WHEN** выполняется `install-AppArbiterGate.sh --app /Applications/Happ.app --guard-host corp.local --guard-method tcp --guard-port 443 --yes`
+- **THEN** запись `happ` получает `host_method=tcp`, `host_host=corp.local`, `host_port=443`, `host_expect=down`, `country_enabled=0`, `onFail=block`
+
+#### Scenario: Guard flag beat previous check
+
+- **WHEN** запись уже была с обычной проверкой страны, а установщик запущен с `--guard-host`
+- **THEN** проверка страны выключается, включается сторож хоста с `expect=down`
+
 ### Requirement: Arbitrary application wrapper
 
 Установщик macOS SHALL создавать обёртку Gate для любой программы, указанной путём к `.app`, без поиска по каталогу, и SHALL сохранять настройки проверок при повторной установке.
@@ -247,4 +275,3 @@ The system SHALL распространяться как скрипт, запу�
 
 - **WHEN** обёртка создаётся и на рабочем столе, и в `~/Applications`
 - **THEN** в `launchers.conf` остаётся одна строка с этим id
-

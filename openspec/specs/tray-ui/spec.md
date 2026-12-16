@@ -278,3 +278,35 @@
 
 - **WHEN** `Test-LearnedRuleAllowed 'ignore' ''` / `'monitor' ''` / `'ignore' 'C:\\Happ'`
 - **THEN** `$false` / `$true` / `$true`
+
+### Requirement: Active process names resolution
+
+Трей SHALL строить список имён процессов для окна статуса из каталога, `customClients` и `clientOverrides` — тем же порядком наложения, что и монитор.
+
+#### Scenario: Status shows custom client
+- **WHEN** активен пользовательский клиент из `customClients`
+- **THEN** окно статуса показывает имена его процессов
+
+#### Scenario: Status respects overrides
+- **WHEN** для каталожного клиента задан `clientOverrides.<id>.match`
+- **THEN** окно статуса показывает переопределённые имена, а не каталожные
+
+### Requirement: Config editor menu entry
+
+Меню трея SHALL содержать пункт запуска редактора конфигурации отдельным процессом; пункт «Открыть config.json» SHALL сохраняться. Трей SHALL писать запуск редактора в `tray.log`; отказ запуска SHALL показываться окном с текстом ошибки и логироваться, молчаливый отказ SHALL NOT допускаться.
+
+#### Scenario: Open editor from tray
+- **WHEN** пользователь выбирает «Настройки» → «Редактор конфигурации…»
+- **THEN** запускается `AppArbiterConfig.ps1` отдельным процессом, трей продолжает работать
+
+#### Scenario: Editor missing
+- **WHEN** файл редактора отсутствует рядом с треем
+- **THEN** трей сообщает об этом и не падает
+
+#### Scenario: Launch failure visible
+- **WHEN** запуск редактора завершился ошибкой
+- **THEN** ошибка пишется в `tray.log` и показывается окном с текстом ошибки, трей продолжает работать
+
+#### Scenario: Editor window becomes visible
+- **WHEN** редактор запущен из трея
+- **THEN** окно редактора показывается пользователю (`editor.log` содержит строку «окно показано»), а запуск не передаёт `-WindowStyle Hidden`, из-за которого первое окно процесса создаётся скрытым

@@ -872,3 +872,15 @@ CI `docs.yml` SHALL запускать `gate-test.ps1`, `config-editor-test.ps1`
 
 - **WHEN** внутренний установщик завершился с кодом 3
 - **THEN** `Install-AppArbiter.ps1` / `Install-Tray.ps1` выходит с тем же кодом 3
+
+### Requirement: Config editor shipped
+
+Поставка и установка SHALL включать `AppArbiterConfig.ps1`; обновление SHALL перезаписывать его вместе с остальными исполняемыми файлами.
+
+#### Scenario: Install copies editor
+- **WHEN** выполняется Install или Update
+- **THEN** `AppArbiterConfig.ps1` копируется в рабочий каталог вместе с монитором и треем
+
+#### Scenario: Archive contains editor
+- **WHEN** пользователь распаковывает архив релиза
+- **THEN** `AppArbiterConfig.ps1` лежит рядом с установщиком
