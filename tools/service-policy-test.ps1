@@ -484,6 +484,17 @@ Check 'sweep: Set-Service по $target' ($monSrc28.Contains('Set-Service -Name $
 Check 'idle-политика (SetIdlePolicy) — только manual' ($monSrc28.Contains("if (@(`$cfg.ServicePolicies)[`$i] -eq 'manual') { `$manualServices += @(`$cfg.ServiceNames)[`$i] }"))
 
 
+Write-Host '--- находка 68: serviceOnly-демоны не попадают в PersonalNames ---'
+$c = WithConfig ([pscustomobject]@{ activeClients = @('tailscale','mullvad','zerotier') })
+$pn68 = @($c.PersonalNames)
+Check 'serviceOnly: tailscaled не в PersonalNames' ($pn68 -notcontains 'tailscaled')
+Check 'serviceOnly: mullvad-gui не в PersonalNames' ($pn68 -notcontains 'mullvad-gui')
+Check 'serviceOnly: mullvad-daemon не в PersonalNames' ($pn68 -notcontains 'mullvad-daemon')
+Check 'serviceOnly: zerotier-one_x64 не в PersonalNames' ($pn68 -notcontains 'zerotier-one_x64')
+Check 'serviceOnly: GUI tailscale-ipn остаётся в PersonalNames' ($pn68 -contains 'tailscale-ipn')
+Check 'serviceOnly: службы клиентов сохраняются' ((@($c.ServiceNames) -contains 'Tailscale') -and (@($c.ServiceNames) -contains 'MullvadVPN') -and (@($c.ServiceNames) -contains 'ZeroTierOneService'))
+Check 'serviceOnly: в MatcherSpecs нет tailscaled' (@($c.MatcherSpecs | Where-Object { $_ -like "*`ttailscaled`t*" }).Count -eq 0)
+
 Remove-Item $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host ''
 Write-Host ("Итого: {0} ok, {1} FAIL" -f $script:pass, $script:fail)

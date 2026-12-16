@@ -234,5 +234,13 @@ Ok 'диалог: при пустом пути кнопка по умолчан�
 Ok 'ignore без пути не сохраняется (проверка + лог + возврат pending)' ($rpd.Contains('if (-not (Test-LearnedRuleAllowed $action $folder))') -and $rpd.Contains('не сохранено «не реагировать» без пути') -and $rpd -match 'Test-LearnedRuleAllowed \$action \$folder\)\) \{[\s\S]{0,600}Set-Content -Path \$PendingPath -Value \$pRaw')
 Ok 'ignore без пути: балун-предупреждение' ($rpd.Contains('«не реагировать» по одному имени отключило бы защиту для всех $name'))
 
+Write-Host '--- находка 68: Local-мутекс трея, ошибки Start-Process ---'
+Ok 'трей: локальный мутекс Local\AppArbiterTray_v1' ($src.Contains("New-Object System.Threading.Mutex(`$false, 'Local\AppArbiterTray_v1')"))
+Ok 'трей: мутекс монитора остался Global' ($src.Contains('Global\AppArbiterMonitor_v1'))
+Ok 'трей: нет Global-мутекса трея' (-not $src.Contains('Global\AppArbiterTray_v1'))
+$unprotected68 = @([regex]::Matches($src, '(?m)^\s*(?:try\s*\{\s*)?Start-Process[^\r\n]*') | Where-Object { $_.Value -notmatch '-ErrorAction Stop' })
+Ok 'трей: все Start-Process с -ErrorAction Stop' ($unprotected68.Count -eq 0)
+Ok 'трей: ошибка ссылки пишется в лог' ($src.Contains('ссылка: не удалось открыть'))
+
 Write-Host "итог: $script:pass ok, $script:fail FAIL"
 if ($script:fail -gt 0) { exit 1 }

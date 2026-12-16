@@ -443,7 +443,8 @@ Check 'шаг 3: места ярлыков кнопкой не меняются'
 Check 'трей: отказ запуска показывается окном' ($traySrc -match 'Не удалось запустить редактор конфигурации')
 Check 'трей: запуск редактора логируется' ($traySrc -match 'editor: запуск')
 Check 'редактор: trap на сбой запуска' ($src -match '(?m)^trap \{')
-Check 'редактор: пишет editor.log' ($src -match 'AppArbiter\\editor\.log')
+Check 'находка 68: редактор пишет editor.log в DataDir' ($src.Contains("`$EditorLogFile = Join-Path `$DataDir 'editor.log'"))
+Check 'находка 68: trap до загрузки WinForms' (($src.IndexOf('trap {') -ge 0) -and ($src.IndexOf('trap {') -lt $src.IndexOf('Add-Type -AssemblyName System.Windows.Forms')))
 Check 'редактор: сбой запуска показывается окном' ($src -match 'Редактор конфигурации не запустился')
 $statFn = [regex]::Match($traySrc, '(?s)function Show-Statistics \{.*?\r?\n\}').Value
 Check 'статистика: MessageBox заменён своим окном' (($statFn.Length -gt 0) -and ($statFn -notmatch 'MessageBox\]::Show'))

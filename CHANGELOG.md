@@ -3,6 +3,37 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.79] — 2026-12-16
+
+### Исправлено (находка 68)
+- **Трей — локальный мутекс.** `Local\AppArbiterTray_v1` вместо `Global\…`:
+  при быстром переключении пользователей трей второго вошедшего больше не выходит
+  молча. Мутекс монитора остаётся `Global\AppArbiterMonitor_v1` (контракт обновлён
+  в `docs/ARCHITECTURE.md`, `AGENTS.md`, `openspec/specs/tray-ui`).
+- **Ошибки `Start-Process` в трее видны.** Все вызовы получили `-ErrorAction Stop`,
+  отказ (UAC, нет notepad/explorer) пишется в `tray.log` и показывается MessageBox;
+  `Show-About` больше не имеет недостижимого `catch`.
+- **Редактор конфигурации.** `editor.log` пишется в `$DataDir` (рядом с `config.json`,
+  а не в `%ProgramData%`), `trap` и лог ставятся до загрузки WinForms — ошибка запуска
+  вне Windows попадает в лог. Пустой `clientOverrides.<id>` при «Не менять» уже
+  удаляется.
+- **Каталог клиентов.** `hiddify` `confidence: varies` (в таблице ✅/⚠️);
+  в документе служба AmneziaVPN исправлена на `AmneziaVPN-service`.
+- **Демоны служб больше не гасятся.** `tailscaled`, `mullvad-gui`, `mullvad-daemon`,
+  `zerotier-one_x64` помечены `serviceOnly: true` и исключены из `PersonalNames`/
+  `MatcherSpecs`; службы клиентов (`Tailscale`, `MullvadVPN`, `ZeroTierOneService`)
+  остаются в `ServiceNames` под `ServiceManager`.
+- **Мёртвый код убран.** `$MaxLogBytes` (C# использует 1 МБ) и недостижимые ветки
+  legacy `StartupGraceSec` в мониторе и установщике.
+- Тесты: `docs-test` 288/288, `tray-test` 94 ok, `service-policy-test` 175 ok,
+  `config-editor-test` 273 ok; остальные харнессы и `build-dist-test.py` зелёные.
+
+### OpenSpec
+- `tray-ui`: MODIFIED «Tray single instance» (Local-мутекс);
+  `process-conflict-guard`: ADDED «Service-only processes excluded from matcher specs»;
+  `public-repo-hygiene`: ADDED «Catalog matches reference table»;
+  дельта `cleanup-finding-68` заархивирована.
+
 ## [1.20.78] — 2026-12-16
 
 ### Исправлено (находка 67)

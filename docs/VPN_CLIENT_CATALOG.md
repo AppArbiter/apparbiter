@@ -14,6 +14,10 @@
 добавлена, но на практике этот клиент ещё не проверяли. Просим отклик — если клиент
 работает у вас, поддержку уточним и переведём в проверенные.
 
+Демоны/процессы служб (`serviceOnly: true` в `match`) не входят в матчеры монитора:
+их гасит и перезапускает собственная служба (Tailscale `tailscaled`, Mullvad
+`mullvad-gui`/`mullvad-daemon`, ZeroTier `zerotier-one_x64`).
+
 Имена процессов даны **без `.exe`** (как их видит `Get-ProcessesByName`). Службы — короткое имя (Name), не DisplayName.
 
 ## Ключевая проблема: общие ядра (item 4)
@@ -67,7 +71,7 @@
 | 22 | Proton VPN | ProtonVPN/win-app | GPL-3.0 | `ProtonVPN.Client` | `ProtonVPNService`,`ProtonVPN.WireGuardService` | `ProtonVPN Service` | да | 🟡 |
 | 23 | IVPN | ivpn/ivpn-desktop-client | GPL-3.0 | `ivpn` | `ivpn-service` | `IVPN` | да | 🟡 |
 | 24 | SoftEther VPN Client | SoftEther/SoftEtherVPN | Apache-2.0 | `vpncmgr` | `vpnclient` | `SEVPNCLIENT` | да | 🟡 |
-| 25 | AmneziaVPN | amnezia-vpn/amnezia-client | GPL-3.0 | `AmneziaVPN` | openvpn/wireguard/amneziawg | `AmneziaVPNService`,`AmneziaVPNSplitTunnel` | да | 🟡/⚠️ |
+| 25 | AmneziaVPN | amnezia-vpn/amnezia-client | GPL-3.0 | `AmneziaVPN` | openvpn/wireguard/amneziawg | `AmneziaVPN-service`,`AmneziaVPNSplitTunnel` | да | 🟡/⚠️ |
 | 26 | Outline Client | Jigsaw-Code/outline-client | Apache-2.0 | `Outline` | `tun2socks` | ⚠️ `OutlineService` | да | ⚠️ |
 | 27 | Pritunl Client | pritunl/pritunl-client-electron | GPL | `pritunl-client` | openvpn/wireguard | `pritunl-client-service` | да | 🟡 |
 | 28 | eduVPN / Let's Connect | eduVPN | GPL-3.0 | `eduVPN` | `openvpn` | 🟡 | да | 🟡 |

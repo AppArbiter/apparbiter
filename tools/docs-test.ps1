@@ -329,6 +329,26 @@ Check 'находка 64: gate-test без env:TEMP' (-not (Read-Text 'tools/gat
 Check 'находка 64: манифест локализуется в архиве' ((Read-Text 'tools/build-dist.py').Contains('def localize_manifest'))
 Check 'находка 67: .gitignore игнорирует байткод Python' ((Read-Text '.gitignore').Contains('__pycache__/') -and (Read-Text '.gitignore').Contains('*.pyc'))
 Check 'находка 67: CI проверяет отсутствие .pyc в git' ((Read-Text '.github/workflows/docs.yml').Contains("git ls-files | grep -E '__pycache__") -and (Read-Text '.github/workflows/docs.yml').Contains('git check-ignore -q tools/__pycache__/probe.pyc'))
+# находка 68: confidence каталога = маркеру таблицы (✅ verified, 🟡 check, ⚠️ varies)
+$cat68 = (Read-Text 'clients.catalog.json' | ConvertFrom-Json).clients
+$alias68 = @{ 'v2rayN'='v2rayn'; 'Clash Verge Rev'='clash-verge'; 'Hiddify'='hiddify'; 'FlClash'='flclash'; 'Throne (Nekoray)'='throne'; 'NekoBox'='nekobox'; 'Karing'='karing'; 'sing-box (CLI)'='singbox'; 'Xray-core (CLI)'='xray'; 'Shadowsocks-windows'='shadowsocks'; 'Mihomo Party'='mihomo-party'; 'GUI.for.Clash'='gui-for-clash'; 'v2rayA'='v2raya'; 'Trojan-Qt5'='trojan-qt5'; 'Qv2ray'='qv2ray'; 'OneXray'='onexray'; 'INCY'='incy'; 'WireGuard'='wireguard'; 'OpenVPN GUI'='openvpn-gui'; 'Tailscale'='tailscale'; 'NetBird'='netbird'; 'Mullvad VPN'='mullvad'; 'Proton VPN'='protonvpn'; 'IVPN'='ivpn'; 'SoftEther VPN Client'='softether'; 'AmneziaVPN'='amnezia'; 'Outline Client'='outline'; 'Pritunl Client'='pritunl'; "eduVPN / Let's Connect"='eduvpn'; 'Windscribe'='windscribe'; 'Eddie (AirVPN)'='eddie' }
+$bad68 = @()
+foreach ($line68 in ((Read-Text 'docs/VPN_CLIENT_CATALOG.md') -split "`n")) {
+    if ($line68 -notmatch '^\|\s*\d+[a-z]?\s*\|') { continue }
+    $cells68 = @($line68.Trim().Trim('|') -split '\|' | ForEach-Object { $_.Trim() })
+    if ($cells68.Count -lt 9) { continue }
+    $name68 = $cells68[1]; $mark68 = $cells68[-1]
+    if (-not $alias68.ContainsKey($name68)) { continue }
+    $exp68 = if ($mark68 -match '⚠️') { 'varies' } elseif ($mark68 -match '🟡') { 'check' } else { 'verified' }
+    $cl68 = @($cat68 | Where-Object { $_.id -eq $alias68[$name68] })
+    if ($cl68.Count -eq 0 -or $cl68[0].confidence -ne $exp68) { $bad68 += ($name68 + ':' + $cl68[0].confidence + '!=' + $exp68) }
+}
+Check 'находка 68: confidence каталога = маркеру таблицы' (@($bad68).Count -eq 0)
+Check 'находка 68: AmneziaVPN-service в документе' ((Read-Text 'docs/VPN_CLIENT_CATALOG.md').Contains('`AmneziaVPN-service`'))
+Check 'находка 68: serviceOnly в каталоге (4 матчера)' (([regex]::Matches((Read-Text 'clients.catalog.json'), '"serviceOnly": true')).Count -eq 4)
+Check 'находка 68: нет мёртвых MaxLogBytes/StartupGraceSec' (-not (Read-Text 'AppArbiter.ps1').Contains('$MaxLogBytes') -and -not (Read-Text 'AppArbiter.ps1').Contains("Match('StartupGraceSec')") -and -not (Read-Text 'AppArbiterSetup.ps1').Contains("-contains 'StartupGraceSec'"))
+Check 'находка 68: редактор пишет editor.log в DataDir' ((Read-Text 'AppArbiterConfig.ps1').Contains("Join-Path `$DataDir 'editor.log'"))
+Check 'находка 68: ARCHITECTURE — мутекс трея Local' ((Read-Text 'docs/ARCHITECTURE.md').Contains('Local\AppArbiterTray_v1'))
 
 Check 'инструмент repo-meta' (Test-Path (Join-Path $repo 'tools/repo-meta.py'))
 Check 'CI: шаг метаданных' ((Read-Text '.github/workflows/docs.yml').Contains('repo-meta.py'))

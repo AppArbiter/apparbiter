@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.0
 $ErrorActionPreference = 'SilentlyContinue'
 
-$AppVersion = '1.20.78'
+$AppVersion = '1.20.79'
 
 # Один экземпляр монитора (имя совпадает с проверкой в TrayIcon.ps1)
 $mutex = New-Object System.Threading.Mutex($false, 'Global\AppArbiterMonitor_v1')
@@ -18,7 +18,6 @@ $CatalogPath = Join-Path $PSScriptRoot 'clients.catalog.json'
 # Единая схема ACL (находка 29): список защищаемых скриптов, правила Users на папку
 # данных и функции защиты — в AppArbiter.Acl.ps1, общем для монитора и установщика.
 . (Join-Path $PSScriptRoot 'AppArbiter.Acl.ps1')
-$MaxLogBytes = 1MB
 
 # ---------- разрешение конфигурации (каталог + config.json) ----------
 # Дефолтный набор отслеживаемых клиентов задан ДВУМЯ списками по группам.
@@ -223,7 +222,7 @@ $fallbackJson = @'
   "label": "Hiddify",
   "category": "proxy",
   "defaultGroup": "personal",
-  "confidence": "check",
+  "confidence": "varies",
   "match": [
    {
     "name": "Hiddify"
@@ -477,7 +476,8 @@ $fallbackJson = @'
     "name": "tailscale-ipn"
    },
    {
-    "name": "tailscaled"
+    "name": "tailscaled",
+    "serviceOnly": true
    }
   ],
   "service": "Tailscale"
@@ -503,10 +503,12 @@ $fallbackJson = @'
   "confidence": "check",
   "match": [
    {
-    "name": "mullvad-gui"
+    "name": "mullvad-gui",
+    "serviceOnly": true
    },
    {
-    "name": "mullvad-daemon"
+    "name": "mullvad-daemon",
+    "serviceOnly": true
    }
   ],
   "service": "MullvadVPN"
@@ -661,7 +663,8 @@ $fallbackJson = @'
   "confidence": "check",
   "match": [
    {
-    "name": "zerotier-one_x64"
+    "name": "zerotier-one_x64",
+    "serviceOnly": true
    }
   ],
   "service": "ZeroTierOneService"
@@ -772,7 +775,6 @@ $fallbackJson = @'
     if ($user) {
         $g = $null
         if ($user.PSObject.Properties.Match('startupGraceSec').Count -gt 0) { $g = $user.startupGraceSec }
-        elseif ($user.PSObject.Properties.Match('StartupGraceSec').Count -gt 0) { $g = $user.StartupGraceSec }
         if ($null -ne $g) {
             $gi = [int]$g
             if ($gi -ge 0 -and $gi -le 600) { $grace = $gi }
@@ -845,6 +847,9 @@ $fallbackJson = @'
             $nm = $m.name
             if (-not $nm) { continue }
             if (-not $guiName) { $guiName = $nm }
+            # Находка 68: serviceOnly-процессы (демоны служб) не идут в матчеры/имена —
+            # иначе монитор гасит их, а служба перезапускает (kill-цикл).
+            if ($m.PSObject.Properties.Match('serviceOnly').Count -gt 0 -and $m.serviceOnly) { continue }
             $pc = ''; $pn = ''; $cc = ''
             if ($m.PSObject.Properties.Match('pathContains').Count -gt 0 -and $m.pathContains) { $pc = $m.pathContains }
             if ($m.PSObject.Properties.Match('parentName').Count -gt 0 -and $m.parentName) { $pn = $m.parentName }

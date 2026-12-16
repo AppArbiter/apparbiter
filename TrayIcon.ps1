@@ -12,7 +12,7 @@ Add-Type -AssemblyName System.Drawing
     Write-TrayLog ("исключение UI: {0}" -f $e.Exception.Message)
 })
 
-$AppVersion      = '1.20.78'
+$AppVersion      = '1.20.79'
 $AppName         = 'AppArbiter'
 $AppTitle        = "$AppName $AppVersion"
 # Контакты и ссылки: показываются в «О программе» и совпадают с документацией.
@@ -33,7 +33,7 @@ $CheckIntervalMs = 2000
 $ScriptDir       = $PSScriptRoot
 $MonitorMutex    = 'Global\AppArbiterMonitor_v1'
 
-$mutex = New-Object System.Threading.Mutex($false, 'Global\AppArbiterTray_v1')
+$mutex = New-Object System.Threading.Mutex($false, 'Local\AppArbiterTray_v1')
 if (-not $mutex.WaitOne(0)) { exit }
 
 function New-CircleIcon([System.Drawing.Color]$color) {
@@ -492,7 +492,10 @@ function Show-About {
             param($sender, $e)
             $url = $sender.Text
             if ($url -eq $AppEmail) { $url = "mailto:$AppEmail" }
-            try { Start-Process $url } catch { [void][System.Windows.Forms.MessageBox]::Show("Не удалось открыть: $url", $AppTitle) }
+            try { Start-Process $url -ErrorAction Stop } catch {
+                Write-TrayLog "ссылка: не удалось открыть $url ($($_.Exception.Message))"
+                [void][System.Windows.Forms.MessageBox]::Show("Не удалось открыть: $url", $AppTitle)
+            }
         })
         $dlg.Controls.Add($lnk)
         return $lnk
@@ -695,14 +698,19 @@ $menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator)) | Out-Null
 
 $itemShowLog = New-Object System.Windows.Forms.ToolStripMenuItem 'Показать лог'
 $itemShowLog.add_Click({
-    if (Test-Path $LogFile) { Start-Process notepad.exe $LogFile }
-    else { [System.Windows.Forms.MessageBox]::Show('Лог пока пуст.', $AppTitle) | Out-Null }
+    if (Test-Path $LogFile) {
+        try { Start-Process notepad.exe $LogFile -ErrorAction Stop }
+        catch { Write-TrayLog "лог: не удалось открыть ($($_.Exception.Message))"; [void][System.Windows.Forms.MessageBox]::Show("Не удалось открыть лог:`r`n$($_.Exception.Message)", $AppTitle) }
+    } else { [System.Windows.Forms.MessageBox]::Show('Лог пока пуст.', $AppTitle) | Out-Null }
 })
 $menu.Items.Add($itemShowLog) | Out-Null
 
 $itemOpenFolder = New-Object System.Windows.Forms.ToolStripMenuItem 'Открыть папку лога'
 $itemOpenFolder.add_Click({
-    if (Test-Path $LogDir) { Start-Process explorer.exe $LogDir }
+    if (Test-Path $LogDir) {
+        try { Start-Process explorer.exe $LogDir -ErrorAction Stop }
+        catch { Write-TrayLog "папка лога: не удалось открыть ($($_.Exception.Message))"; [void][System.Windows.Forms.MessageBox]::Show("Не удалось открыть папку:`r`n$($_.Exception.Message)", $AppTitle) }
+    }
 })
 $menu.Items.Add($itemOpenFolder) | Out-Null
 
@@ -745,8 +753,10 @@ $menuSettings.add_DropDownOpening({
 
     $itemOpenConfig = New-Object System.Windows.Forms.ToolStripMenuItem 'Открыть config.json'
     $itemOpenConfig.add_Click({
-        if (Test-Path $ConfigPath) { Start-Process notepad.exe $ConfigPath }
-        else { [System.Windows.Forms.MessageBox]::Show('Файл config.json не найден.', $AppTitle) | Out-Null }
+        if (Test-Path $ConfigPath) {
+            try { Start-Process notepad.exe $ConfigPath -ErrorAction Stop }
+            catch { Write-TrayLog "config.json: не удалось открыть ($($_.Exception.Message))"; [void][System.Windows.Forms.MessageBox]::Show("Не удалось открыть config.json:`r`n$($_.Exception.Message)", $AppTitle) }
+        } else { [System.Windows.Forms.MessageBox]::Show('Файл config.json не найден.', $AppTitle) | Out-Null }
     })
     $menuSettings.DropDownItems.Add($itemOpenConfig) | Out-Null
 
@@ -851,7 +861,10 @@ $menu.Items.Add($itemExit) | Out-Null
 
 $notify.ContextMenuStrip = $menu
 $notify.add_DoubleClick({
-    if (Test-Path $LogFile) { Start-Process notepad.exe $LogFile }
+    if (Test-Path $LogFile) {
+        try { Start-Process notepad.exe $LogFile -ErrorAction Stop }
+        catch { Write-TrayLog "лог: не удалось открыть ($($_.Exception.Message))"; [void][System.Windows.Forms.MessageBox]::Show("Не удалось открыть лог:`r`n$($_.Exception.Message)", $AppTitle) }
+    }
 })
 
 # Находка 54: один набор «уже виденных» строк лога и флаг первого прохода. Раньше два

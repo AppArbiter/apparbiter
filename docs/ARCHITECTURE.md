@@ -1,6 +1,6 @@
 # AppArbiter — техническое описание для передачи в разработку
 
-**Версия:** 1.20.78
+**Версия:** 1.20.79
 **Платформа:** Windows 10/11
 **Стек:** PowerShell 5.1 + C# (inline через `Add-Type`)
 
@@ -57,7 +57,7 @@ C:\ProgramData\AppArbiter\
 
 **Задача Планировщика:** `AppArbiterMonitor`
 **Мутекс монитора:** `Global\AppArbiterMonitor_v1` (используется треем для определения статуса)
-**Мутекс трея:** `Global\AppArbiterTray_v1`
+**Мутекс трея:** `Local\AppArbiterTray_v1`
 
 ---
 

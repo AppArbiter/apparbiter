@@ -28,7 +28,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppTitle = 'AppArbiter — редактор конфигурации'
-$AppVersion = '1.20.78'
+$AppVersion = '1.20.79'
 $MonitorTaskName = 'AppArbiterMonitor'
 
 # %ProgramData% есть только на Windows; вне Windows (проверки в ВМ) — папка скрипта.
@@ -614,18 +614,11 @@ if ($Validate) {
     exit 0
 }
 
-# ---------- графический интерфейс ----------
-
-if (-not $Validate) {
-    Add-Type -AssemblyName System.Windows.Forms
-    Add-Type -AssemblyName System.Drawing
-    [System.Windows.Forms.Application]::EnableVisualStyles()
-}
-
 # Трей запускает редактор со скрытой консолью (-WindowStyle Hidden), поэтому
 # сбой запуска GUI иначе не виден никому: ни окна, ни текста ошибки.
-# Пишем editor.log и показываем окно с текстом ошибки.
-$EditorLogFile = Join-Path $env:ProgramData 'AppArbiter\editor.log'
+# Пишем editor.log (рядом с config.json — $DataDir, а не только %ProgramData%)
+# и показываем окно с текстом ошибки. Лог и trap — до Add-Type GUI (находка 68).
+$EditorLogFile = Join-Path $DataDir 'editor.log'
 function Write-EditorLog([string]$Message) {
     try {
         $line = '{0} | {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message
@@ -641,6 +634,14 @@ trap {
             "AppArbiter $AppVersion — редактор", 'OK', 'Error') | Out-Null
     } catch { Write-Verbose "окно ошибки недоступно: $_" }
     exit 1
+}
+
+# ---------- графический интерфейс ----------
+
+if (-not $Validate) {
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -AssemblyName System.Drawing
+    [System.Windows.Forms.Application]::EnableVisualStyles()
 }
 # Консоль скрываем сами: трей больше не запускает нас с -WindowStyle Hidden,
 # потому что SW_HIDE из STARTUPINFO система применяет к первому окну процесса —

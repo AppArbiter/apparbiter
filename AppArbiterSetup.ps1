@@ -35,7 +35,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.78'
+$AppVersion   = '1.20.79'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -428,7 +428,6 @@ function Build-Config($selection, $existing) {
     $custom = @()
     if ($null -ne $existing) {
         if ($existing.PSObject.Properties.Name -contains 'startupGraceSec') { $grace = [int]$existing.startupGraceSec }
-        elseif ($existing.PSObject.Properties.Name -contains 'StartupGraceSec') { $grace = [int]$existing.StartupGraceSec }
         if ($existing.PSObject.Properties.Name -contains 'serviceCheckSec') { $svcCheck = [int]$existing.serviceCheckSec }
         if ($existing.PSObject.Properties.Name -contains 'clientOverrides' -and $existing.clientOverrides) {
             foreach ($n in $existing.clientOverrides.PSObject.Properties.Name) {

@@ -28,7 +28,7 @@
 - **Снятие `com.apple.quarantine` запрещено.** Обёртки `.app` собираются локально установщиком, поэтому quarantine на них не попадает; скачанные бандлы так «лечить» нельзя.
 - **Кодировка `.ps1` — UTF-8 with BOM.** Без BOM PowerShell 5.1 читает файл как ANSI и ломает кириллицу. После любой правки проверять BOM.
 - **Логи — UTF-8 BOM**, формат строк фиксирован в `docs/ARCHITECTURE.md` §7 и `openspec/specs/logging-and-stats/`; трей парсит их регулярками. Менять формат — только синхронно в мониторе и трее.
-- **Мутексы** `Global\AppArbiterMonitor_v1` / `Global\AppArbiterTray_v1` — общий контракт монитора и трея. Переименование только парой.
+- **Мутексы** `Global\AppArbiterMonitor_v1` (монитор) / `Local\AppArbiterTray_v1` (трей) — общий контракт монитора и трея. Переименование только парой или с правкой обоих контрактов.
 - **Службы не дублировать в списках процессов** (`groups.work` / `groups.personal` в `config.json`) — ими управляет только `ServiceManager` через `ServiceController`. Массивы `$Group1/$Group2` из ранних версий удалены; конфиг теперь `activeClients` + `groups` + `clientOverrides` поверх каталога.
 
 ## Что где менять
