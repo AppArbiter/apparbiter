@@ -9,7 +9,7 @@
 #
 # Рабочее ПО: NGate и IVA Connect. Citrix исключён. VPN-клиенты не предлагаются.
 
-G_VERSION='macos-1.72'
+G_VERSION='macos-1.73'
 G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}"
 G_LOG_DIR="${APPARBITER_LOG_DIR:-$HOME/Library/Logs/AppArbiter}"
 G_CONF="$G_DATA_DIR/launchers.conf"
@@ -302,6 +302,45 @@ gate_slug() {
         sed 's/[^a-z0-9]/-/g; s/--*/-/g; s/^-//; s/-$//'
 }
 
+# 8 hex-символов md5 от строки: стабильный суффикс id для не-ASCII имён и коллизий
+# (находка 14). В macOS есть md5 -q, в Linux-тестах — md5sum.
+gate_hash8() {
+    if command -v md5 >/dev/null 2>&1; then
+        printf '%s' "$1" | md5 -q 2>/dev/null | cut -c1-8
+    else
+        printf '%s' "$1" | md5sum | awk '{print $1}' | cut -c1-8
+    fi
+}
+
+# id записи для --app: ASCII-слаг; если слаг пуст (не-ASCII имя) — app-<md5(label)>.
+gate_app_id() {
+    _ga_slug=$(gate_slug "$1")
+    if [ -n "$_ga_slug" ]; then
+        printf '%s' "$_ga_slug"
+    else
+        printf 'app-%s' "$(gate_hash8 "$1")"
+    fi
+}
+
+# Занят ли id другим приложением (иной путь) — в текущем запуске или в launchers.conf.
+gate_id_taken() {
+    _gt_id=$1
+    _gt_path=$2
+    if [ -f "$G_IDMAP" ]; then
+        if awk -F'|' -v id="$_gt_id" -v p="$_gt_path" \
+            '$1 == id && $2 != p { found = 1 } END { exit !found }' "$G_IDMAP"; then
+            return 0
+        fi
+    fi
+    if [ -f "$G_CONF" ]; then
+        if awk -F'|' -v id="$_gt_id" -v p="$_gt_path" \
+            '$1 == id && $4 != "" && $4 != p { found = 1 } END { exit !found }' "$G_CONF"; then
+            return 0
+        fi
+    fi
+    return 1
+}
+
 usage() {
     cat <<'USAGE'
 AppArbiter Gate на macOS — обёртки с проверкой перед запуском.
@@ -328,6 +367,8 @@ install_custom_apps() {
         gate_check_guard "$G_GUARD_METHOD" "$G_GUARD_HOST" "$G_GUARD_PORT" "$G_GUARD_URL"
         say "  проверка: $G_GUARD_METHOD $G_GUARD_HOST:$G_GUARD_PORT — хост должен быть недоступен"
     fi
+    G_IDMAP="$G_DATA_DIR/.idmap"
+    : > "$G_IDMAP"
     _ic_count=0
     while IFS= read -r _ic_app; do
         [ -n "$_ic_app" ] || continue
@@ -341,9 +382,23 @@ install_custom_apps() {
         fi
         _ic_abs=$(CDPATH= cd -- "$(dirname -- "$_ic_app")" && pwd)/$(basename -- "$_ic_app")
         _ic_label=$(basename -- "$_ic_app" .app)
-        _ic_id=$(gate_slug "$_ic_label")
-        [ -n "$_ic_id" ] || _ic_id='app'
-        say "  $_ic_label — $_ic_abs"
+        _ic_id=$(gate_app_id "$_ic_label")
+        if gate_id_taken "$_ic_id" "$_ic_abs"; then
+            _ic_base=$_ic_id
+            _ic_id="${_ic_base}-$(gate_hash8 "$_ic_label")"
+            warn "id '$_ic_base' уже занят другим приложением — для '$_ic_label' назначен '$_ic_id'"
+            if gate_id_taken "$_ic_id" "$_ic_abs"; then
+                _ic_id="${_ic_base}-$(gate_hash8 "$_ic_label|$_ic_abs")"
+                warn "id '$_ic_base' уже занят — для '$_ic_label' назначен '$_ic_id'"
+                if gate_id_taken "$_ic_id" "$_ic_abs"; then
+                    warn "не удалось подобрать уникальный id для '$_ic_label' ($_ic_abs)"
+                    rm -f "$G_IDMAP"
+                    exit 2
+                fi
+            fi
+        fi
+        printf '%s|%s\n' "$_ic_id" "$_ic_abs" >> "$G_IDMAP"
+        say "  $_ic_label — $_ic_abs (id $_ic_id)"
         OLDIFS=$IFS
         IFS=':'
         for DEST in $DESTS; do
@@ -356,7 +411,7 @@ install_custom_apps() {
         done
         IFS=$OLDIFS
     done < "$G_APPS_LIST"
-    rm -f "$G_APPS_LIST"
+    rm -f "$G_APPS_LIST" "$G_IDMAP"
     INSTALLED=$_ic_count
     gate_merge_conf || exit 1
     say ''

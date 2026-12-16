@@ -49,6 +49,9 @@ sh install-AppArbiterGate.sh --app /Applications/Notes.app
 `--yes` (без подтверждений), `--guard-host <хост>` (сторож рабочего VPN: хост должен
 быть НЕдоступен), `--guard-method tcp|ping|http`, `--guard-port`, `--guard-url`.
 
+`id` при `--app` — ASCII-слаг из имени; для не-ASCII имени или коллизии слагов
+(`A B` / `A-B`) добавляется `app-<md5>` / `-<md5>`; id печатается в выводе.
+
 Каталог установщика без флагов: NGate, IVA Connect (рабочее ПО), Happ, INCY
 (личный VPN). Citrix на macOS не поддерживается.
 

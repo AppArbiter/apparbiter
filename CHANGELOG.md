@@ -3,6 +3,29 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.64] — 2026-12-16
+
+### Исправлено (находка 14)
+- **macOS: не-ASCII имена `.app` больше не схлопываются в id «app».** Для
+  «Заметки.app» и «Сбербанк.app» слаг был пустым и заменялся на `app`; при слиянии
+  конфига записи дедуплицировались по id, и обёртка «Сбербанк» запускала «Заметки».
+- `macos/install-AppArbiterGate.sh`: `gate_hash8` (`md5 -q` на macOS, `md5sum` на
+  Linux), `gate_app_id` (слаг; для пустого — `app-<8 hex md5(label)>`),
+  `gate_id_taken` (занятость id другим путём в `.idmap` запуска и в
+  `launchers.conf`). При коллизии слогов (`A B` / `A-B`) — суффикс `-<8 hex>` с
+  предупреждением; неустранимая коллизия — код 2. `id` печатается в выводе.
+- `macos/USER_INSTRUCTIONS.md`, `macos/AGENT-GUIDE.md`: правила id при `--app`.
+
+### OpenSpec
+- `geo-launcher`: ADDED «Unique ids for custom macOS app wrappers» (4 сценария);
+  дельта `macos-unique-app-ids` заархивирована.
+
+### Проверки
+- `macos/tests/install-test.sh` 57 → 72: не-ASCII имена — разные id `app-xxxxxxxx`
+  и свои пути/обёртки/runner; коллизия `A B` / `A-B` — разные id с хеш-суффиксом
+  и предупреждением; ASCII-id (`notes`, `big-app`) не изменились. `docs-test`
+  241 → 243; `sh tools/check-sh.sh` — 0 находок.
+
 ## [1.20.63] — 2026-12-16
 
 ### Исправлено (находка 51)

@@ -224,6 +224,8 @@ Check 'находка 50: ARCHITECTURE — конструктор сохраня
 Check 'находка 50: USER_INSTRUCTIONS — конструктор сохраняет неизвестные поля' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('Конструктор ярлыков сохраняет неизвестные поля записей'))
 Check 'находка 51: ARCHITECTURE — диапазоны port/timeoutSec' ((Read-Text 'docs/ARCHITECTURE.md').Contains('Диапазоны (находка 51): `host.port` 1..65535 (иначе 443), `host.timeoutSec` 1..30 (иначе 3)'))
 Check 'находка 51: USER_INSTRUCTIONS — диапазоны port/timeoutSec' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('Порт проверяется в диапазоне'))
+Check 'находка 14: macOS USER_INSTRUCTIONS — уникальный id не-ASCII приложений' ((Read-Text 'macos/USER_INSTRUCTIONS.md').Contains('Для не-ASCII имени — `app-<8 hex>`'))
+Check 'находка 14: macOS AGENT-GUIDE — уникальный id при --app' ((Read-Text 'macos/AGENT-GUIDE.md').Contains('для не-ASCII имени или коллизии слагов'))
 Check 'находка 31: ARCHITECTURE — службы установщика/Status по правилам монитора' ((Read-Text 'docs/ARCHITECTURE.md').Contains('(`Get-ClientServices`) вычисляются по той же логике, что `Resolve-AppConfig` монитора'))
 Check 'находка 32: ARCHITECTURE — уже «Вручную» пропускаются до Set-Service' ((Read-Text 'docs/ARCHITECTURE.md').Contains('`Apply-ServiceStartup` пропускает до `Set-Service`: тип не меняется, служба не останавливается'))
 Check 'находка 32: USER_INSTRUCTIONS — службы уже «Вручную» не трогаются' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('Службы, которые уже стоят «Вручную», установщик не трогает: тип не меняется и служба'))

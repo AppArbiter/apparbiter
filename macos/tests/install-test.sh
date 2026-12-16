@@ -150,6 +150,35 @@ assert_true '--app без пути → код 2'    "$([ "$RC" -eq 2 ] && echo 1
 OUT=$(sh "$ROOT/macos/install-AppArbiterGate.sh" --to nowhere 2>&1); RC=$?
 assert_true '--to с мусором → код 2'    "$([ "$RC" -eq 2 ] && echo 1 || echo 0)"
 
+printf '\nНе-ASCII имена и коллизии id (находка 14):\n'
+mkdir -p "$APPS/Заметки.app/Contents" "$APPS/Сбербанк.app/Contents" "$APPS/A B.app/Contents" "$APPS/A-B.app/Contents"
+for N in 'Заметки' 'Сбербанк' 'A B' 'A-B'; do
+    cp "$APPS/Notes.app/Contents/Info.plist" "$APPS/$N.app/Contents/Info.plist"
+done
+OUTU=$(sh "$ROOT/macos/install-AppArbiterGate.sh" \
+    --app "$APPS/Заметки.app" --app "$APPS/Сбербанк.app" \
+    --app "$APPS/A B.app" --app "$APPS/A-B.app" --to desktop --yes 2>&1)
+CONFU="$APPARBITER_DATA_DIR/launchers.conf"
+ZID=$(awk -F'|' '$2 == "Заметки" { print $1; exit }' "$CONFU")
+SID=$(awk -F'|' '$2 == "Сбербанк" { print $1; exit }' "$CONFU")
+AB1=$(awk -F'|' '$2 == "A B" { print $1; exit }' "$CONFU")
+AB2=$(awk -F'|' '$2 == "A-B" { print $1; exit }' "$CONFU")
+assert_true 'не-ASCII: id Заметки app-xxxxxxxx' "$(printf '%s' "$ZID" | grep -Eq '^app-[0-9a-f]{8}$' && echo 1 || echo 0)"
+assert_true 'не-ASCII: id Сбербанк app-xxxxxxxx' "$(printf '%s' "$SID" | grep -Eq '^app-[0-9a-f]{8}$' && echo 1 || echo 0)"
+assert_true 'не-ASCII: id разные' "$([ -n "$ZID" ] && [ -n "$SID" ] && [ "$ZID" != "$SID" ] && echo 1 || echo 0)"
+assert_true 'не-ASCII: две записи в конфиге' "$([ "$(grep -c '^app-[0-9a-f][0-9a-f]*|' "$CONFU")" -ge 2 ] && echo 1 || echo 0)"
+assert_true 'не-ASCII: путь Заметок свой' "$(grep -q "^$ZID|Заметки|[^|]*|$APPS/Заметки.app|" "$CONFU" && echo 1 || echo 0)"
+assert_true 'не-ASCII: путь Сбербанка свой' "$(grep -q "^$SID|Сбербанк|[^|]*|$APPS/Сбербанк.app|" "$CONFU" && echo 1 || echo 0)"
+assert_true 'не-ASCII: id в выводе' "$(printf '%s' "$OUTU" | grep -q "(id $ZID)" && echo 1 || echo 0)"
+assert_true 'не-ASCII: обёртка Заметки' "$([ -d "$DESK/AppArbiter Gate — Заметки.app" ] && echo 1 || echo 0)"
+assert_true 'не-ASCII: обёртка Сбербанк' "$([ -d "$DESK/AppArbiter Gate — Сбербанк.app" ] && echo 1 || echo 0)"
+assert_true 'не-ASCII: runner Заметок со своим id' "$(grep -q "'$ZID'" "$DESK/AppArbiter Gate — Заметки.app/Contents/MacOS/AppArbiterGate" && echo 1 || echo 0)"
+assert_true 'не-ASCII: runner Сбербанка со своим id' "$(grep -q "'$SID'" "$DESK/AppArbiter Gate — Сбербанк.app/Contents/MacOS/AppArbiterGate" && echo 1 || echo 0)"
+assert_true 'коллизия слаг: A B и A-B — разные id' "$([ -n "$AB1" ] && [ -n "$AB2" ] && [ "$AB1" != "$AB2" ] && echo 1 || echo 0)"
+assert_true 'коллизия слаг: у A-B id с хеш-суффиксом' "$(printf '%s' "$AB2" | grep -Eq '^a-b-[0-9a-f]{8}$' && echo 1 || echo 0)"
+assert_true 'коллизия слаг: предупреждение в выводе' "$(printf '%s' "$OUTU" | grep -q 'уже занят' && echo 1 || echo 0)"
+assert_true 'коллизия слаг: пути в конфиге различаются' "$(grep -q "^$AB1|A B|[^|]*|$APPS/A B.app|" "$CONFU" && grep -q "^$AB2|A-B|[^|]*|$APPS/A-B.app|" "$CONFU" && echo 1 || echo 0)"
+
 printf '\nЛичный VPN: сторож рабочего хоста:\n'
 APPS2="$WORK/apps2"
 DESK2="$WORK/desk2"
