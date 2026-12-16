@@ -59,6 +59,13 @@
 - `docs/ARCHITECTURE.md` обновляется для архитектурных решений, ограничений и regression checklist (§11); нормативные сценарии поведения живут в `openspec/specs/`.
 - Структурные заголовки и SHALL/MUST — на английском; текст — на русском (см. `openspec/config.yaml`).
 
+## Публичный репозиторий: без внутренних данных
+
+- В коде, тестах, документации, примерах логов и сообщениях коммитов — только публичные примеры: домены RFC 2606 (`example.com`, `example.org`, `*.example`), IP RFC 5737 (`192.0.2.x`, `198.51.100.x`, `203.0.113.x`). Внутренние домены, корпоративные имена, реальные email/IP и секреты не попадают в git.
+- Словарь запрещённых терминов хранится только локально: `~/.config/apparbiter/leak-words.txt` (один термин в строке, вне репозитория). Для CI его можно передать через GitHub Actions Secret `LEAK_WORDS`; в репозитории и логах значений нет.
+- Локальные хуки: `git config core.hooksPath .githooks` (pre-commit проверяет staged, pre-push — историю и сообщения коммитов). Сканер: `python3 tools/leak-check.py --tracked|--staged|--history` (и `--self-test`); он же первым шагом в `.github/workflows/docs.yml`.
+- Новый публичный внешний домен/email добавляется осознанно в `tools/leak-allowlist.txt`; совпадения сканер не печатает, потому что логи CI публичны.
+
 ## Проверка перед отдачей
 
 1. Основная проверка Windows-кода — в VM, Windows не нужен: `pwsh -NoProfile -File tools/check-ps.ps1`. Парсит все `*.ps1` и гоняет PSScriptAnalyzer с `PSScriptAnalyzerSettings.psd1` (профиль совместимости Windows PowerShell 5.1). Код возврата 0 — чисто, 1 — есть находки, отдавать нельзя. pwsh 7 стоит локально (`~/.local/bin/pwsh`), проверяемый код при этом остаётся 5.1.

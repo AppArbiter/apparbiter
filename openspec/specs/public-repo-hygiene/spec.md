@@ -1,0 +1,49 @@
+# public-repo-hygiene Specification
+
+## Purpose
+
+Правила публичного репозитория AppArbiter: в код, тесты, документацию, примеры логов и историю не должны попадать внутренние домены, корпоративные имена, реальные email/IP и секреты. Словарь запрещённых терминов и локальные проверки хранятся вне репозитория, а сканер и CI блокируют нарушения до публикации.
+
+## Requirements
+
+### Requirement: Public examples only
+
+Публичные файлы репозитория (код, тесты, документация, примеры логов и сообщения коммитов) SHALL использовать только зарезервированные примеры: домены RFC 2606 (`example.com`, `example.org`, `*.example`) и IP RFC 5737. Внутренние домены, корпоративные имена, реальные email/IP и секреты SHALL NOT попадать в git.
+
+#### Scenario: Reserved example for a test host
+
+- **WHEN** в тестовых данных или документации нужен пример хоста
+- **THEN** используется домен из RFC 2606 или IP из RFC 5737, а не реальный внутренний адрес
+
+#### Scenario: Real internal host appears
+
+- **WHEN** в публичном файле появился домен вне allowlist или приватный IP
+- **THEN** проверка публичного кода завершается ошибкой и указывает файл, строку и правило
+
+### Requirement: Private term dictionary
+
+Список запрещённых терминов SHALL храниться только вне репозитория: в локальном файле `~/.config/apparbiter/leak-words.txt` и/или в GitHub Actions Secret `LEAK_WORDS`. Значения словаря SHALL NOT коммититься и SHALL NOT выводиться в логах. Проверка SHALL искать термины без учёта регистра как подстроку, включая вхождение в другое слово или фразу.
+
+#### Scenario: Term inside another word
+
+- **WHEN** термин из словаря встречается как часть другого слова или фразы
+- **THEN** проверка фиксирует нарушение и блокирует коммит или push
+
+#### Scenario: Dictionary stays private
+
+- **WHEN** проверка выполняется локально или в CI
+- **THEN** значения терминов отсутствуют в репозитории и в выводе проверки
+
+### Requirement: Leak check enforcement
+
+Репозиторий SHALL предоставлять сканер `tools/leak-check.py` с режимами `--staged`, `--tracked`, `--history` и `--self-test`. Хуки `.githooks/pre-commit` и `.githooks/pre-push` SHALL запускать проверку до коммита и push; CI SHALL запускать `--tracked` на каждом push и pull request. Вывод SHALL содержать только файл, строку и правило, без значения совпадения. Новый публичный внешний домен или email SHALL добавляться в `tools/leak-allowlist.txt` осознанно.
+
+#### Scenario: Pre-commit blocks violation
+
+- **WHEN** в staged-файле найдено запрещённое слово, домен, IP или секрет
+- **THEN** pre-commit завершается с ошибкой и коммит не создаётся
+
+#### Scenario: CI runs on every push
+
+- **WHEN** выполняется push или pull request
+- **THEN** шаг CI запускает сканер и падает при нарушении
