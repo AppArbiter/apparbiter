@@ -325,6 +325,12 @@ assert_eq 'мусор: режим откатился к allow' "$G_C_MODE" 'allo
 assert_eq 'мусор: способ откатился к tcp'  "$G_H_METHOD" 'tcp'
 assert_eq 'мусор: ожидание откатилось к up' "$G_H_EXPECT" 'up'
 assert_eq 'мусор: onFail откатился к warn' "$G_ONFAIL" 'warn'
+assert_eq 'мусор: таймаут откатился к 3' "$G_H_TIMEOUT" '3'
+G_CONF="$WORK/data/junkport.conf"
+printf 'jp|JP||/Applications/JP.app|1|allow|RU|1|tcp|h|abc||up|0|warn\n' > "$G_CONF"
+gate_config_lookup 'jp' >/dev/null
+assert_eq 'мусор: порт откатился к 443' "$G_H_PORT" '443'
+assert_eq 'мусор: таймаут 0 откатился к 3' "$G_H_TIMEOUT" '3'
 
 # конфиг: повреждённая запись из 16 полей пропускается с предупреждением (находка 58)
 G_CONF="$WORK/data/badnf.conf"

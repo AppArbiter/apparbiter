@@ -9,7 +9,7 @@
 #
 # Рабочее ПО: NGate и IVA Connect. Citrix исключён. VPN-клиенты не предлагаются.
 
-G_VERSION='macos-1.82'
+G_VERSION='macos-1.83'
 G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}"
 G_LOG_DIR="${APPARBITER_LOG_DIR:-$HOME/Library/Logs/AppArbiter}"
 G_CONF="$G_DATA_DIR/launchers.conf"
@@ -105,6 +105,15 @@ gate_bad_field() {
         *"$_bf_cr"*) return 0 ;;
     esac
     return 1
+}
+
+# Порт 1..65535 (находка 61: мусорный порт ломал nc и давал fail-open сторожа).
+gate_valid_port() {
+    case "$1" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    [ "${#1}" -le 5 ] || return 1
+    [ "$1" -ge 1 ] && [ "$1" -le 65535 ]
 }
 
 gate_target_icon() {
@@ -274,6 +283,10 @@ ask_guard() {
         if [ -n "$_g_p" ]; then _g_port=$_g_p; fi
         if gate_bad_field "$_g_port"; then
             warn 'недопустимый порт: символ | или перевод строки'
+            exit 2
+        fi
+        if ! gate_valid_port "$_g_port"; then
+            warn "недопустимый порт: $_g_port (нужно 1..65535)"
             exit 2
         fi
     fi
@@ -525,6 +538,7 @@ while [ $# -gt 0 ]; do
         --guard-port)
             [ $# -ge 2 ] || { warn 'после --guard-port нужен номер порта'; exit 2; }
             if gate_bad_field "$2"; then warn "недопустимый --guard-port: символ | или перевод строки"; exit 2; fi
+            if ! gate_valid_port "$2"; then warn "недопустимый --guard-port: $2 (нужно 1..65535)"; exit 2; fi
             G_GUARD_PORT=$2
             shift 2
             ;;

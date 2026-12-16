@@ -237,6 +237,18 @@ assert_true 'host с переводом строки → код 2' "$([ "$RC58" 
 assert_eq 'конфиг не изменён (host nl)' "$(cat "$CONFB")" "$BEFORE58"
 assert_eq 'все строки конфига — 15 полей' "$(awk -F'|' '!/^#/ && NF != 15 { c++ } END { print c + 0 }' "$CONFB")" '0'
 
+printf '\nПорт сторожа: диапазон (находка 61):\n'
+CONFB61="$APPARBITER_DATA_DIR/launchers.conf"
+BEFORE61=$(cat "$CONFB61")
+for bad in 'abc' '70000' '0'; do
+    OUT61=$(sh "$ROOT/macos/install-AppArbiterGate.sh" --app "$APPS/Notes.app" --guard-host corp.local --guard-port "$bad" --yes 2>&1); RC61=$?
+    assert_true "guard-port $bad → код 2" "$([ "$RC61" -eq 2 ] && echo 1 || echo 0)"
+    assert_eq "конфиг не изменён (port $bad)" "$(cat "$CONFB61")" "$BEFORE61"
+done
+OUT61=$(sh "$ROOT/macos/install-AppArbiterGate.sh" --app "$APPS/Notes.app" --guard-host corp.local --guard-port 443 --yes 2>&1); RC61=$?
+assert_eq 'guard-port 443 → ок' "$RC61" '0'
+assert_eq 'в конфиге порт 443' "$(grep '^notes|' "$CONFB61" | cut -d'|' -f11)" '443'
+
 printf '\nИТОГ: %s PASS, %s FAIL\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1
 exit 0

@@ -119,6 +119,23 @@ case "$OUT59" in *'G_DATA_DIR='*) bad 'справка с конфигом без
 OUT59=$(APPARBITER_CONF="$NOCONF" APPARBITER_DATA_DIR="$WORK" sh "$CLI" -h 2>&1); RC59=$?
 assert_eq '-h без конфига → код 0' "$RC59" '0'
 
+printf '\nПорт и таймаут: диапазоны (находка 61):\n'
+before=$(cat "$CONF")
+for bad in 'abc' '70000' '0' '-1' '443x'; do
+    APPA_ERR=$(run corp --host-port "$bad" 2>&1); RC=$?
+    assert_eq "port $bad → код 2" "$RC" '2'
+done
+assert_eq 'конфиг не изменён (port)' "$(cat "$CONF")" "$before"
+for bad in '0' '31' 'abc' '3.5'; do
+    APPA_ERR=$(run corp --host-timeout "$bad" 2>&1); RC=$?
+    assert_eq "timeout $bad → код 2" "$RC" '2'
+done
+assert_eq 'конфиг не изменён (timeout)' "$(cat "$CONF")" "$before"
+APPA_ERR=$(run corp --host-port 65535 --host-timeout 30 2>&1); RC=$?
+assert_eq 'port 65535, timeout 30 → ок' "$RC" '0'
+assert_eq 'в файле порт 65535' "$(grep '^corp|' "$CONF" | cut -d'|' -f11)" '65535'
+assert_eq 'в файле timeout 30' "$(grep '^corp|' "$CONF" | cut -d'|' -f14)" '30'
+
 printf '\nИТОГ: %s PASS, %s FAIL\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1
 exit 0

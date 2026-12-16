@@ -56,6 +56,20 @@ fail_field() {
     exit 2
 }
 
+fail_value() {
+    printf 'Недопустимое значение: %s\n' "$1" >&2
+    exit 2
+}
+
+# Целое в диапазоне [min, max] (находка 61: мусорный порт ломал nc и давал fail-open).
+int_in_range() {
+    case "$1" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    [ "${#1}" -le 5 ] || return 1
+    [ "$1" -ge "$2" ] && [ "$1" -le "$3" ]
+}
+
 conf_read_all() {
     if [ ! -f "$G_CONF" ]; then
         fail "Не найден конфиг лаунчеров: $G_CONF
@@ -174,6 +188,7 @@ EOF
                     _b_hh=$2; shift 2 ;;
                 --host-port)
                     if bad_field "$2"; then fail_field "--host-port"; fi
+                    int_in_range "$2" 1 65535 || fail_value "--host-port: $2 (нужно 1..65535)"
                     _b_hp=$2; shift 2 ;;
                 --host-url)
                     if bad_field "$2"; then fail_field "--host-url"; fi
@@ -184,6 +199,7 @@ EOF
                     ;;
                 --host-timeout)
                     if bad_field "$2"; then fail_field "--host-timeout"; fi
+                    int_in_range "$2" 1 30 || fail_value "--host-timeout: $2 (нужно 1..30)"
                     _b_ht=$2; shift 2 ;;
                 --on-fail)
                     case "$2" in block|warn|allow) _b_of=$2 ;; *) fail "Недопустимое значение --on-fail: $2 (block|warn|allow)" ;; esac

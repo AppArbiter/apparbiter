@@ -17,7 +17,7 @@
 #   APPARBITER_DATA_DIR, APPARBITER_LOG_DIR, APPARBITER_CONF
 #   APPARBITER_CURL, APPARBITER_OSASCRIPT, APPARBITER_OPEN
 
-G_VERSION='macos-1.82'
+G_VERSION='macos-1.83'
 G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}"
 G_LOG_DIR="${APPARBITER_LOG_DIR:-$HOME/Library/Logs/AppArbiter}"
 G_CONF="${APPARBITER_CONF:-$G_DATA_DIR/launchers.conf}"
@@ -725,6 +725,12 @@ EOF
         case "$G_H_METHOD" in tcp|ping|http) : ;; *) G_H_METHOD='tcp' ;; esac
         case "$G_H_EXPECT" in up|down) : ;; *) G_H_EXPECT='up' ;; esac
         case "$G_ONFAIL" in block|warn|allow) : ;; *) G_ONFAIL='warn' ;; esac
+        case "$G_H_PORT" in ''|*[!0-9]*) G_H_PORT='443' ;; *)
+            if [ "${#G_H_PORT}" -gt 5 ] || [ "$G_H_PORT" -lt 1 ] || [ "$G_H_PORT" -gt 65535 ]; then G_H_PORT='443'; fi ;;
+        esac
+        case "$G_H_TIMEOUT" in ''|*[!0-9]*) G_H_TIMEOUT='3' ;; *)
+            if [ "${#G_H_TIMEOUT}" -gt 2 ] || [ "$G_H_TIMEOUT" -lt 1 ] || [ "$G_H_TIMEOUT" -gt 30 ]; then G_H_TIMEOUT='3'; fi ;;
+        esac
         return 0
     done < "$G_CONF"
     return 1

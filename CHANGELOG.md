@@ -3,6 +3,29 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.74] — 2026-12-16
+
+### Исправлено (находка 61)
+- **macOS: мусорный порт/таймаут сторожа больше не даёт fail-open.**
+  `--host-port abc` сохранялся как есть, `nc` падал → `down` → сторож при
+  `expect=down` считал проверку пройденной и запускал личный VPN.
+- `set-AppArbiterGateCheck.sh`: `--host-port` 1..65535, `--host-timeout` 1..30
+  (целое), иначе код 2 и конфиг не меняется.
+- `install-AppArbiterGate.sh`: `--guard-port` и интерактивный порт — 1..65535,
+  иначе код 2.
+- `AppArbiterGate.sh`: недопустимые port/timeout из старого конфига заменяются
+  на 443/3 при чтении.
+- Тесты: check-cli-test 47 → 61, install-test 86 → 94, gate-test 163 → 166;
+  `docs-test` 267 → 268.
+
+### OpenSpec
+- `geo-launcher`: ADDED «macOS port and timeout validation» (3 сценария); дельта
+  `macos-port-timeout-validation` заархивирована.
+
+### Проверки
+- `sh macos/tests/check-cli-test.sh` — 61 PASS; `install-test.sh` — 94 PASS;
+  `gate-test.sh` — 166 PASS; `sh tools/check-sh.sh` — 0 находок.
+
 ## [1.20.73] — 2026-12-16
 
 ### Исправлено (находка 60)
