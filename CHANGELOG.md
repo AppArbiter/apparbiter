@@ -3,6 +3,31 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.83] — 2026-12-16
+
+### Исправлено (находка 24)
+- **`README.md` — состав поставки совпадает со сборщиком.** Перечни Windows (18 файлов)
+  и macOS (10 файлов) приведены к `LAYOUT`/`MACOS_LAYOUT` (включая `AppArbiterShortcuts.ps1`,
+  `INSTALL.cmd`, `QUICKSTART.md` в корне, `LICENSE`, `docs/*` и `TESTING.md` в macOS-архиве);
+  вкладки редактора — «Личное ПО»/«Рабочее ПО»/«Службы»; устаревшие «94 проверки» убраны.
+- **Манифест для агентов.** `docs/agent-manifest.json` локализуется при сборке
+  (`localize_manifest`), пути `docs` существуют внутри zip и tar.gz; `build-dist-test.py`
+  проверяет оба архива.
+- **`AGENTS.md`.** Девять корневых `.ps1` (добавлены `AppArbiter.Acl.ps1`,
+  `AppArbiterConfig.ps1`, `AppArbiterShortcuts.ps1`) и строки в таблице «Что где менять»;
+  версия Windows — в пяти файлах; macOS-харнессы без устаревшего числа.
+- **`CHANGELOG.md`.** Раздел 1.19.3 заполнен по коммиту `7d06ac1` (актуализация
+  `docs/TESTING-macOS.md`, подсказка Gate при провале `expect=down`).
+- **macOS и шаблон issue.** `macos/USER_INSTRUCTIONS.md` больше не предлагает команды
+  `sh macos/tests/…` (в архиве тестов нет); `macos/AGENT-GUIDE.md` — фактический формат
+  `host=tcp:corp.local:443:down`; `bug_report.yml` — версия macOS через `grep G_VERSION`
+  (трея и меню «О программе» на macOS нет).
+- **Проверки.** `docs-test` 316 → 325.
+
+### OpenSpec
+- `public-repo-hygiene`: ADDED «Distribution layout and docs stay in sync» (3 сценария);
+  дельта `distribution-docs-sync` заархивирована.
+
 ## [1.20.82] — 2026-12-16
 
 ### Исправлено (находка 23)
@@ -2074,7 +2099,12 @@
 ## [1.19.3] — 2026-12-12
 
 ### Изменено
-- (опишите изменение)
+- **`docs/TESTING-macOS.md` актуализирован:** версия линии `macos-1.8`, установка через
+  `--app`, 15 пунктов проверки, проверки сторожа рабочего VPN на подставных адресах
+  (`1.1.1.1` — включён, `192.0.2.1` — выключен), сохранение настроек при переустановке,
+  что прислать и границы защиты.
+- **macOS Gate:** подсказка «Похоже, рабочий VPN включён…» при провале проверки
+  `expect=down`; версия 1.19.3, поставка пересобрана.
 
 ## [1.19.2] — 2026-12-12
 

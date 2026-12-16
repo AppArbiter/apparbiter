@@ -222,15 +222,8 @@ Gate защищает только от запуска при уже включ�
 
 ## Проверка сборки без macOS
 
-На Linux или macOS, без сети и GUI:
-
-```sh
-sh macos/tests/gate-test.sh        # логика Gate
-sh macos/tests/check-cli-test.sh   # конструктор проверок
-sh macos/tests/install-test.sh     # установка, --app и удаление на фейковых бандлах
-sh tools/check-sh.sh               # синтаксис и переносимость
-```
-
-Реальные `osascript`-диалоги, JXA-разбор JSON, `open -b`/`open -a`, генерация `.app`
-и поведение Gatekeeper проверяются только на macOS — см. CI
-(`.github/workflows/macos.yml`). Сценарии для живого Mac — `TESTING.md`.
+Тесты логики Gate (`gate-test.sh`, `install-test.sh`, `check-cli-test.sh`) и проверка
+переносимости `check-sh.sh` лежат в исходном репозитории проекта и в пользовательский
+архив не входят. Реальные `osascript`-диалоги, JXA-разбор JSON, `open -b`/`open -a`,
+генерация `.app` и поведение Gatekeeper проверяются только на macOS (CI-раннер);
+сценарии для живого Mac — `TESTING.md`.

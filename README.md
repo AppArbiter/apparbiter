@@ -36,7 +36,7 @@ Windows-утилита, которая не даёт одновременно р
 
 С 1.8 есть опциональные **ярлыки-лаунчеры** (`Start-WorkApp.ps1`): перед запуском рабочего ПО спрашивают три внешних сервиса о стране выходного IP и запускают программу только при RU. Это костыль против VPN на роутере, который монитор не видит; границы защиты — в [USER_INSTRUCTIONS.md](USER_INSTRUCTIONS.md).
 
-С 1.11.0 состав программ, группы и службы правятся в **редакторе конфигурации** (трей → Настройки → Редактор конфигурации…): отдельные вкладки «Программы», «Группы», «Службы», проверка перед записью и перезапуск монитора по кнопке. Тот же файл можно править вручную в JSON — проверка вызывается командой `-Validate`.
+С 1.11.0 состав программ, группы и службы правятся в **редакторе конфигурации** (трей → Настройки → Редактор конфигурации…): вкладки «Личное ПО», «Рабочее ПО», «Службы», проверка перед записью и перезапуск монитора по кнопке. Тот же файл можно править вручную в JSON — проверка вызывается командой `-Validate`.
 
 С 1.12.0 установщик переводит службы выбранных клиентов в тип запуска «Вручную»
 (галка на шаге выбора служб, исходный тип возвращается при удалении), а монитор
@@ -82,10 +82,10 @@ AppArbiter закрывает этот случай двумя компонен�
 
 Подробные границы защиты — в [USER_INSTRUCTIONS.md](USER_INSTRUCTIONS.md).
 
-**Текущая версия:** 1.20.82 (Windows), macos-1.91 (macOS, только Gate)
+**Текущая версия:** 1.20.83 (Windows), macos-1.92 (macOS, только Gate)
 **Платформа:** Windows 10/11, PowerShell 5.1 (несовместимо с PS7 из-за `System.Management`); macOS 13+ — только Gate, `/bin/sh`
-**Состав Windows:** `AppArbiter.ps1`, `AppArbiter.Acl.ps1`, `AppArbiterSetup.ps1`, `AppArbiterConfig.ps1`, `AppArbiterShortcuts.ps1`, `Start-WorkApp.ps1`, `Install-AppArbiter.ps1`, `TrayIcon.ps1`, `Install-Tray.ps1`, `clients.catalog.json`, `README.md`, `USER_INSTRUCTIONS.md`, `CHANGELOG.md`
-**Состав macOS:** `macos/AppArbiterGate.sh`, `macos/install-AppArbiterGate.sh`, `macos/uninstall-AppArbiterGate.sh`, `macos/QUICKSTART.md`
+**Состав `AppArbiter-<версия>-win.zip` (18 файлов):** `AppArbiter.ps1`, `AppArbiter.Acl.ps1`, `AppArbiterSetup.ps1`, `AppArbiterConfig.ps1`, `AppArbiterShortcuts.ps1`, `Start-WorkApp.ps1`, `Install-AppArbiter.ps1`, `TrayIcon.ps1`, `Install-Tray.ps1`, `clients.catalog.json`, `INSTALL.cmd`, `QUICKSTART.md`, `LICENSE`, `docs/USER_INSTRUCTIONS.md`, `docs/ARCHITECTURE.md`, `docs/VPN_CLIENT_CATALOG.md`, `docs/AGENT-GUIDE.md`, `docs/agent-manifest.json`
+**Состав `AppArbiter-<версия>-macos.tar.gz` (10 файлов):** `AppArbiterGate.sh`, `install-AppArbiterGate.sh`, `uninstall-AppArbiterGate.sh`, `set-AppArbiterGateCheck.sh`, `QUICKSTART.md`, `USER_INSTRUCTIONS.md`, `AGENT-GUIDE.md`, `agent-manifest.json`, `TESTING.md`, `LICENSE`
 
 **Быстрый старт:** Windows — `AppArbiterSetup.ps1` (меню: Install/Update/Configure/Status/Uninstall), см. [docs/QUICKSTART.md](docs/QUICKSTART.md). macOS — `sh macos/install-AppArbiterGate.sh`, см. [macos/QUICKSTART.md](macos/QUICKSTART.md).
 
@@ -109,8 +109,8 @@ AppArbiter закрывает этот случай двумя компонен�
 из Releases содержит только Windows-поставку и папку `macos/` не включает;
 файлы macOS поставляются отдельным архивом `AppArbiter-<версия>-macos.tar.gz`.
 
-**Что проверено:** 94 проверки логики (`gate-test`, `install-test`) гоняются на Linux
-с заглушками `curl`/`osascript`/`open`. CI на macOS-раннере
+**Что проверено:** проверки логики (`gate-test.sh`, `install-test.sh`, `check-cli-test.sh`)
+гоняются на Linux с заглушками `curl`/`osascript`/`open`. CI на macOS-раннере
 (`.github/workflows/macos.yml`) добавляет то, что возможно только на macOS:
 `zsh -n` и `bash 3.2 -n`, JXA-разбор JSON, `plutil`, отсутствие
 `com.apple.quarantine` у локально собранного бандла и живую гео-пробу трёх сервисов.
@@ -150,7 +150,7 @@ AppArbiter закрывает этот случай двумя компонен�
 
 - `pwsh -NoProfile -File tools/check-ps.ps1` — синтаксис всех `*.ps1` и PSScriptAnalyzer с профилем Windows PowerShell 5.1.
 - `sh tools/check-sh.sh` — синтаксис `*.sh` в `sh`/`bash`/`zsh` и запрет конструкций bash 4+ (на macOS bash 3.2).
-- `sh macos/tests/gate-test.sh` и `sh macos/tests/install-test.sh` — 94 проверки логики Gate с заглушками внешних команд.
+- `sh macos/tests/gate-test.sh`, `sh macos/tests/install-test.sh` и `sh macos/tests/check-cli-test.sh` — проверки логики Gate с заглушками внешних команд.
 
 Всё перечисленное запускается на Linux; Windows и macOS для этих проверок не нужны.
 Функциональная проверка — на Windows 10/11 x64 с PowerShell 5.1 и на macOS 13+.

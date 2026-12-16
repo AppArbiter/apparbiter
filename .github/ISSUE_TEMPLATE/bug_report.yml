@@ -13,7 +13,7 @@ body:
     id: version
     attributes:
       label: Версия
-      description: Windows — из меню трея или заголовка установщика; macOS — из меню «О программе» или macos/QUICKSTART.md.
+      description: Windows — из меню трея или заголовка установщика; macOS — `grep G_VERSION AppArbiterGate.sh` (трея на macOS нет; QUICKSTART.md в корне архива).
       placeholder: "<версия из «О программе»>"
     validations:
       required: true

@@ -105,7 +105,7 @@ id|label|bundleid|path|country_enabled|country_mode|country_code|host_enabled|ho
 ## 6. Лог и доказательство работы
 
 ```text
-[launcher] 2026-12-12 14:30:12 app=notes verdict=RU services=cf:RU|ipapi:RU|ipinfo:RU|host=TCP corp.local:443:down action=launch
+[launcher] 2026-12-12 14:30:12 app=notes verdict=RU services=cf:RU|ipapi:RU|ipinfo:RU|host=tcp:corp.local:443:down action=launch
 ```
 
 - `action`: `launch`, `override`, `manual`, `cancel`, `error`, `noexe`;

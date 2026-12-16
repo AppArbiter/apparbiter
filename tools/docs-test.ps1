@@ -384,6 +384,30 @@ Check 'находка 23: ARCH — числа проверок убраны' (-n
 Check 'находка 23: ARCH — примеры логов фактические' ($arch23.Contains('AppArbiter <версия> started (event-driven; active: …, services: …)') -and $arch23.Contains('service: <App> exited, will stop <Service> in 2s') -and $arch23.Contains('appStartSettle=') -and -not $arch23.Contains('settle=Ns'))
 Check 'находка 23: ARCH — default personal Happ/FlClash/v2rayN' ($arch23.Contains('personal = Happ, FlClash, v2rayN'))
 Check 'находка 23: ARCH — статистика без .789' (-not $arch23.Contains('12:34:56.789'))
+# находка 24: состав поставки, манифест, AGENTS, macOS-доки и шаблон issue
+$bd24 = Read-Text 'tools/build-dist.py'
+$lay24 = @([regex]::Matches(([regex]::Match($bd24, '(?s)LAYOUT\s*=\s*\[(.*?)\n\]').Groups[1].Value), '\(\s*"[^"]+"\s*,\s*"([^"]+)"\s*\)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
+$mac24 = @([regex]::Matches(([regex]::Match($bd24, '(?s)MACOS_LAYOUT\s*=\s*\[(.*?)\n\]').Groups[1].Value), '\(\s*"[^"]+"\s*,\s*"([^"]+)"\s*\)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
+$readme24 = Read-Text 'README.md'
+$winLine24 = @($readme24 -split "`n" | Where-Object { $_.Contains('Состав `AppArbiter-<версия>-win.zip`') }) -join ' '
+$macLine24 = @($readme24 -split "`n" | Where-Object { $_.Contains('Состав `AppArbiter-<версия>-macos.tar.gz`') }) -join ' '
+$winRead24 = @([regex]::Matches($winLine24, '`([^`]+)`') | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -notlike '*<версия>*' } | Sort-Object)
+$macRead24 = @([regex]::Matches($macLine24, '`([^`]+)`') | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -notlike '*<версия>*' } | Sort-Object)
+Check 'находка 24: состав Windows в README = LAYOUT' (($winRead24 -join ',') -eq ($lay24 -join ','))
+Check 'находка 24: состав macOS в README = MACOS_LAYOUT' (($macRead24 -join ',') -eq ($mac24 -join ','))
+$agents24 = Read-Text 'AGENTS.md'
+$rootPs24 = @(Get-ChildItem -LiteralPath $repo -Filter '*.ps1' -File | ForEach-Object { $_.Name })
+$missingPs24 = @($rootPs24 | Where-Object { -not $agents24.Contains($_) })
+Check 'находка 24: AGENTS перечисляет все корневые .ps1' ($missingPs24.Count -eq 0)
+Check 'находка 24: CHANGELOG без заглушки' (-not (Read-Text 'CHANGELOG.md').Contains('(опишите изменение)'))
+Check 'находка 24: README — вкладки редактора и без 94 проверок' ($readme24.Contains('«Личное ПО», «Рабочее ПО», «Службы»') -and -not $readme24.Contains('отдельные вкладки «Программы», «Группы»') -and -not $readme24.Contains('94 проверки'))
+$macUi24 = Read-Text 'macos/USER_INSTRUCTIONS.md'
+Check 'находка 24: macOS USER без команд из архива' (-not $macUi24.Contains('sh macos/tests/') -and -not $macUi24.Contains('sh tools/check-sh.sh'))
+$macAg24 = Read-Text 'macos/AGENT-GUIDE.md'
+Check 'находка 24: macOS AGENT-GUIDE — формат host=tcp' ($macAg24.Contains('host=tcp:corp.local:443:down') -and -not $macAg24.Contains('host=TCP'))
+$bug24 = Read-Text '.github/ISSUE_TEMPLATE/bug_report.yml'
+Check 'находка 24: bug_report — версия macOS через G_VERSION' ($bug24.Contains('grep G_VERSION AppArbiterGate.sh') -and -not $bug24.Contains('macos/QUICKSTART.md'))
+Check 'находка 24: манифест локализуется и пути существуют в архиве' ((Read-Text 'tools/build-dist.py').Contains('def localize_manifest') -and (Read-Text 'tools/build-dist-test.py').Contains('пути манифеста Windows существуют в архиве') -and (Read-Text 'tools/build-dist-test.py').Contains('пути манифеста macOS существуют в архиве'))
 
 Check 'инструмент repo-meta' (Test-Path (Join-Path $repo 'tools/repo-meta.py'))
 Check 'CI: шаг метаданных' ((Read-Text '.github/workflows/docs.yml').Contains('repo-meta.py'))

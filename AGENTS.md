@@ -9,10 +9,12 @@
 
 Две платформы, один продукт:
 
-- **Windows** — утилита на PowerShell 5.1 + inline C# (`Add-Type`). Шесть `.ps1` в корне:
-  `AppArbiter.ps1` (монитор), `AppArbiterSetup.ps1` (установщик/меню), `Start-WorkApp.ps1`
-  (лаунчер с проверкой страны), `Install-AppArbiter.ps1`, `TrayIcon.ps1`, `Install-Tray.ps1`.
-  Каталог клиентов — `clients.catalog.json` (read-only).
+- **Windows** — утилита на PowerShell 5.1 + inline C# (`Add-Type`). Девять `.ps1` в корне:
+  `AppArbiter.ps1` (монитор), `AppArbiter.Acl.ps1` (схема ACL), `AppArbiterSetup.ps1`
+  (установщик/меню), `AppArbiterConfig.ps1` (редактор конфигурации), `AppArbiterShortcuts.ps1`
+  (Конструктор ярлыков), `Start-WorkApp.ps1` (лаунчер с проверкой страны), `Install-AppArbiter.ps1`,
+  `Install-Tray.ps1`, `TrayIcon.ps1`. Каталог клиентов — `clients.catalog.json` (read-only),
+  вход установки — `INSTALL.cmd`.
 - **macOS** — только Gate (проверка страны перед запуском), POSIX `sh` в `macos/`.
   Сторожа процессов на macOS нет и не планируется: Endpoint Security требует подписи
   и notarization. Версия macOS живёт отдельно (`G_VERSION` в `macos/AppArbiterGate.sh`).
@@ -36,6 +38,9 @@
 | Файл | Ответственность | Не трогать без нужды |
 |---|---|---|
 | `AppArbiter.ps1` | ProcessGuard, ServiceManager, Logger, config | формат логов, имена мутексов |
+| `AppArbiter.Acl.ps1` | единая схема ACL папки данных и защита скриптов | список защищаемых файлов |
+| `AppArbiterConfig.ps1` | редактор конфигурации (WinForms), `-Validate`, `editor.log` | формат `config.json` v2 |
+| `AppArbiterShortcuts.ps1` | Конструктор ярлыков, `launchers.json` v3, `-Validate` | формат `launchers.json`, `shortcuts.log` |
 | `TrayIcon.ps1` | NotifyIcon, меню, статистика, balloon | парсинг `stats.log` / `monitor.log` |
 | `Install-AppArbiter.ps1` | папка ProgramData, ACL, задача Планировщика | имя задачи и параметры запуска |
 | `Install-Tray.ps1` | ярлык в Startup | — |
@@ -74,13 +79,13 @@
 4. Regression checklist — `docs/ARCHITECTURE.md` §11; результат прикладывать в формате «пункт → факт/вывод из `monitor.log`».
 5. Любая правка поведения проходит через OpenSpec: дельта в `openspec/changes/<id>/specs/`, после реализации — archive/sync в `openspec/specs/`. Архитектурные решения и regression checklist обновляются в `docs/ARCHITECTURE.md`.
 6. `openspec validate` — зелёный по затронутым спекам/изменениям.
-7. macOS-код: `sh tools/check-sh.sh` (синтаксис + запрет bash 4+), `sh macos/tests/gate-test.sh` и `sh macos/tests/install-test.sh` (94 проверки логики с заглушками). `macos/tests/macos-smoke.sh` — только на Darwin, на Linux пропускается.
+7. macOS-код: `sh tools/check-sh.sh` (синтаксис + запрет bash 4+), `sh macos/tests/gate-test.sh`, `sh macos/tests/install-test.sh` и `sh macos/tests/check-cli-test.sh` (проверки логики с заглушками). `macos/tests/macos-smoke.sh` — только на Darwin, на Linux пропускается.
 8. BOM у `.sh` быть не должно (в отличие от `.ps1`); переводы строк — LF.
 
 ## Версии и история
 
 - Каждое изменение поведения — запись в `CHANGELOG.md` + повышение версии. Формат — Keep a Changelog, секции «Добавлено / Изменено / Исправлено / Удалено»; до выпуска изменения копятся в `## [Не выпущено]`.
-- Версия Windows живёт в `$AppVersion` в `AppArbiter.ps1`, `TrayIcon.ps1` и `AppArbiterSetup.ps1` и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md` — менять синхронно. Для смены версии есть `python3 tools/bump-version.py <X.Y.Z>`: обновляет все якоря (PS-файлы, `G_VERSION` macOS, README, ARCHITECTURE, заголовок USER_INSTRUCTIONS, пример лога в AGENT-GUIDE), вставляет раздел в CHANGELOG и запускает `docs-test`; `--dry-run` показывает список файлов, `--self-test` проверяет сам инструмент. Версия macOS (вид `macos-N.M`) независима и живёт в `G_VERSION` в `macos/AppArbiterGate.sh` (grep по номеру, а не только заголовок: макеты меню и примеры в устранении неполадок тоже содержат версию).
+- Версия Windows живёт в `$AppVersion` в пяти файлах (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`, `AppArbiterConfig.ps1`, `AppArbiterShortcuts.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md` — менять синхронно. Для смены версии есть `python3 tools/bump-version.py <X.Y.Z>`: обновляет все якоря (PS-файлы, `G_VERSION` macOS, README, ARCHITECTURE, заголовок USER_INSTRUCTIONS, пример лога в AGENT-GUIDE), вставляет раздел в CHANGELOG и запускает `docs-test`; `--dry-run` показывает список файлов, `--self-test` проверяет сам инструмент. Версия macOS (вид `macos-N.M`) независима и живёт в `G_VERSION` в `macos/AppArbiterGate.sh` (grep по номеру, а не только заголовок: макеты меню и примеры в устранении неполадок тоже содержат версию).
 - SemVer: 1.x — обратно совместимые изменения; ломающее изменение контракта (имя мутекса, формат лога, ключ config) — 2.0.
 - Коммит, меняющий поведение, содержит bump версии, запись в CHANGELOG и archive/sync OpenSpec в том же коммите. `git commit` и `git push` — отдельными вызовами.
 
