@@ -52,14 +52,16 @@ jobs:
 
       - name: Собрать дистрибутивы Windows и macOS
         run: |
-          python3 tools/build-dist.py --out dist --zip "AppArbiter-${VER}-win.zip" \
-            --macos-out dist-macos --macos-tar "AppArbiter-${VER}-macos.tar.gz"
+          # build-dist.py запрещает --out внутри репозитория (находка 06): только $RUNNER_TEMP
+          python3 tools/build-dist.py --out "$RUNNER_TEMP/dist" --zip "$RUNNER_TEMP/AppArbiter-${VER}-win.zip" \
+            --macos-out "$RUNNER_TEMP/dist-macos" --macos-tar "$RUNNER_TEMP/AppArbiter-${VER}-macos.tar.gz"
 
       - name: Проверить состав архива
         run: |
           python3 - <<'PY'
-          import zipfile, sys
-          names = zipfile.ZipFile(f"AppArbiter-{__import__('os').environ['VER']}-win.zip").namelist()
+          import os, zipfile, sys
+          path = os.path.join(os.environ['RUNNER_TEMP'], f"AppArbiter-{os.environ['VER']}-win.zip")
+          names = zipfile.ZipFile(path).namelist()
           required = {'AppArbiter.ps1', 'AppArbiter.Acl.ps1', 'AppArbiterSetup.ps1', 'TrayIcon.ps1',
                       'clients.catalog.json', 'INSTALL.cmd', 'QUICKSTART.md', 'LICENSE',
                       'docs/USER_INSTRUCTIONS.md', 'docs/ARCHITECTURE.md'}
@@ -75,7 +77,8 @@ jobs:
           python3 - <<'PY'
           import os, tarfile, sys
           ver = os.environ['VER']
-          with tarfile.open(f'AppArbiter-{ver}-macos.tar.gz') as t:
+          path = os.path.join(os.environ['RUNNER_TEMP'], f'AppArbiter-{ver}-macos.tar.gz')
+          with tarfile.open(path) as t:
               members = t.getmembers()
           names = {m.name for m in members}
           required = {'AppArbiterGate.sh', 'install-AppArbiterGate.sh',
@@ -119,7 +122,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ASSETS="AppArbiter-${VER}-win.zip AppArbiter-${VER}-win.zip.sha256 AppArbiter-${VER}-macos.tar.gz AppArbiter-${VER}-macos.tar.gz.sha256"
+          ASSETS="$RUNNER_TEMP/AppArbiter-${VER}-win.zip $RUNNER_TEMP/AppArbiter-${VER}-win.zip.sha256 $RUNNER_TEMP/AppArbiter-${VER}-macos.tar.gz $RUNNER_TEMP/AppArbiter-${VER}-macos.tar.gz.sha256"
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release upload "${TAG}" ${ASSETS} --clobber
             gh release edit "${TAG}" --title "AppArbiter ${VER}" --notes-file RELEASE_NOTES.md
