@@ -3,6 +3,33 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.77] — 2026-12-16
+
+### Исправлено (находка 64)
+- **CI проверяет дистрибутив и все Windows-харнессы на push/PR.**
+  `docs.yml` теперь запускает `build-dist.py` (Windows и macOS вне репозитория)
+  с проверкой `broken links: NONE`, `.ps1 без BOM: NONE`, `macOS .sh без +x: NONE`,
+  а также `gate-test.ps1`, `config-editor-test.ps1`, `service-policy-test.ps1`,
+  `monitor-guard-test.ps1` — раньше они были зелёными только локально.
+- `tools/build-dist.py`: `localize_manifest` приводит пути `docs` в
+  `agent-manifest.json` к раскладке каждого архива (лишние для платформы ключи
+  убираются), поэтому пути манифеста внутри архива существуют.
+- `tools/build-dist-test.py` 20 → 29: реальная сборка Windows+macOS, состав
+  архивов по LAYOUT/MACOS_LAYOUT, пути `docs` манифеста внутри zip/tar.
+- Actions запинены по SHA (checkout v4.4.0, setup-node v4.4.0, setup-python
+  v5.6.0), PSScriptAnalyzer — `-RequiredVersion 1.25.0`; сбои smoke и linux-джобы
+  `macos.yml` дают `::error::`-аннотации; `gate-test.ps1` использует
+  `[System.IO.Path]::GetTempPath()` вместо `$env:TEMP`.
+- `docs-test` 270 → 280.
+
+### OpenSpec
+- `install-and-startup`: ADDED «CI validates distribution and Windows harnesses»
+  (4 сценария); дельта `ci-dist-and-harnesses` заархивирована.
+
+### Проверки
+- `tools/build-dist-test.py` — 29 ok; `docs-test` — 280/280; все PowerShell- и
+  macOS-харнессы зелёные; `check-ps.ps1` и `check-sh.sh` — 0 находок.
+
 ## [1.20.76] — 2026-12-16
 
 ### Исправлено (находка 63)

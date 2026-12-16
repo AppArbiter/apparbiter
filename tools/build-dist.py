@@ -13,6 +13,7 @@
 """
 import argparse
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -145,6 +146,51 @@ def check_bom(out: Path) -> list[str]:
 DIST_MARKER = ".apparbiter-dist"
 
 
+def localize_manifest(out: Path, layout) -> dict:
+    """Приводит пути docs в agent-manifest.json к раскладке архива (находка 64)."""
+    src2dst = {s: d for s, d in layout}
+    dsts = {d for _, d in layout}
+    dst_by_name: dict[str, list[str]] = {}
+    for _, d in layout:
+        dst_by_name.setdefault(Path(d).name, []).append(d)
+    manifest_dst = src2dst.get("docs/agent-manifest.json")
+    if not manifest_dst:
+        return {}
+    path = out / manifest_dst
+    if not path.is_file():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    docs = data.get("docs")
+    changed = {}
+    if isinstance(docs, dict):
+        new_docs = {}
+        for key, val in docs.items():
+            target = None
+            if key == "quickstartWindows":
+                target = src2dst.get("docs/QUICKSTART.md")
+            elif key == "quickstartMacos":
+                target = src2dst.get("macos/QUICKSTART.md")
+            elif isinstance(val, str):
+                if val in src2dst:
+                    target = src2dst[val]
+                elif val in dsts:
+                    target = val
+                else:
+                    cands = dst_by_name.get(Path(val).name, [])
+                    if len(cands) == 1:
+                        target = cands[0]
+            if target:
+                new_docs[key] = target
+                if target != val:
+                    changed[key] = target
+            else:
+                changed[key] = None
+        data["docs"] = new_docs
+    if changed:
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return changed
+
+
 def check_out_path(out: Path, what: str = "--out", force: bool = False) -> None:
     """Защита от опасных целей сборки: удаление этих каталогов необратимо (находка 06)."""
     home = Path.home().resolve()
@@ -192,6 +238,7 @@ def build_tree(layout, out: Path, executable: bool = False, force: bool = False,
             shutil.copyfile(s, d)  # побайтово, BOM сохраняется
             if executable and d.suffix == ".sh":
                 d.chmod(0o755)
+        localize_manifest(tmp, layout)
         marker = tmp / DIST_MARKER
         marker.write_text("apparbiter-dist\n", encoding="utf-8")
         files = sorted(

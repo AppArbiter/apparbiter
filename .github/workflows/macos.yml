@@ -42,7 +42,7 @@ jobs:
     # не начав ни одного шага.
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Версия macOS и shell
         run: |
@@ -91,7 +91,15 @@ jobs:
 
 
       - name: macOS-специфичные проверки
-        run: sh macos/tests/macos-smoke.sh
+        run: |
+          set +e
+          sh macos/tests/macos-smoke.sh > /tmp/macos-smoke.log 2>&1
+          rc=$?
+          cat /tmp/macos-smoke.log
+          if [ $rc -ne 0 ]; then
+            grep -E 'FAIL|ОШИБКА|error' /tmp/macos-smoke.log | head -5 | sed 's/^/::error::/'
+          fi
+          exit $rc
 
       - name: Сводка в отчёт запуска
         if: always()
@@ -121,12 +129,36 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Синтаксис и переносимость
-        run: sh tools/check-sh.sh
+        run: |
+          set +e
+          sh tools/check-sh.sh > /tmp/check-sh.log 2>&1
+          rc=$?
+          cat /tmp/check-sh.log
+          if [ $rc -ne 0 ]; then grep -E 'FAIL|ОШИБКА|error' /tmp/check-sh.log | head -5 | sed 's/^/::error::/'; fi
+          exit $rc
       - name: Логика Gate
-        run: sh macos/tests/gate-test.sh
+        run: |
+          set +e
+          sh macos/tests/gate-test.sh > /tmp/linux-gate-test.log 2>&1
+          rc=$?
+          cat /tmp/linux-gate-test.log
+          if [ $rc -ne 0 ]; then grep -E 'FAIL|ОШИБКА|error' /tmp/linux-gate-test.log | head -5 | sed 's/^/::error::/'; fi
+          exit $rc
       - name: Конструктор проверок
-        run: sh macos/tests/check-cli-test.sh
+        run: |
+          set +e
+          sh macos/tests/check-cli-test.sh > /tmp/linux-check-cli-test.log 2>&1
+          rc=$?
+          cat /tmp/linux-check-cli-test.log
+          if [ $rc -ne 0 ]; then grep -E 'FAIL|ОШИБКА|error' /tmp/linux-check-cli-test.log | head -5 | sed 's/^/::error::/'; fi
+          exit $rc
       - name: Установка и удаление
-        run: sh macos/tests/install-test.sh
+        run: |
+          set +e
+          sh macos/tests/install-test.sh > /tmp/linux-install-test.log 2>&1
+          rc=$?
+          cat /tmp/linux-install-test.log
+          if [ $rc -ne 0 ]; then grep -E 'FAIL|ОШИБКА|error' /tmp/linux-install-test.log | head -5 | sed 's/^/::error::/'; fi
+          exit $rc

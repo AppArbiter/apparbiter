@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Публичный код без внутренних данных
         env:
@@ -30,7 +30,7 @@ jobs:
         shell: pwsh
         run: |
           Set-PSRepository PSGallery -InstallationPolicy Trusted
-          Install-Module PSScriptAnalyzer -Scope CurrentUser -Force -ErrorAction Stop
+          Install-Module PSScriptAnalyzer -RequiredVersion 1.25.0 -Scope CurrentUser -Force -ErrorAction Stop
 
       - name: Ссылки и версии
         shell: pwsh
@@ -42,9 +42,36 @@ jobs:
       - name: Защита сборки дистрибутива (находка 06)
         run: python3 tools/build-dist-test.py
 
+      - name: Сборка дистрибутива Windows и macOS (находка 64)
+        run: |
+          set -e
+          LOG="$RUNNER_TEMP/dist.log"
+          python3 tools/build-dist.py --out "$RUNNER_TEMP/dist-ci" --zip "$RUNNER_TEMP/AppArbiter-ci-win.zip" \
+            --macos-out "$RUNNER_TEMP/dist-macos-ci" --macos-tar "$RUNNER_TEMP/AppArbiter-ci-macos.tar.gz" | tee "$LOG"
+          grep -q 'broken links: NONE' "$LOG"
+          grep -q 'macOS broken links: NONE' "$LOG"
+          grep -q '.ps1 без BOM: NONE' "$LOG"
+          grep -q 'macOS .sh без +x: NONE' "$LOG"
+
       - name: Линтер PowerShell 5.1
         shell: pwsh
         run: ./tools/check-ps.ps1
+
+      - name: Логика Gate и конструктора (Windows)
+        shell: pwsh
+        run: ./tools/gate-test.ps1
+
+      - name: Редактор конфигурации
+        shell: pwsh
+        run: ./tools/config-editor-test.ps1
+
+      - name: Политика служб
+        shell: pwsh
+        run: ./tools/service-policy-test.ps1
+
+      - name: Сторож процессов и логи
+        shell: pwsh
+        run: ./tools/monitor-guard-test.ps1
 
       - name: Сторож ярлыков личного VPN
         shell: pwsh
@@ -70,7 +97,7 @@ jobs:
         run: python3 tools/bump-version.py --self-test
 
       - name: Node для OpenSpec
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
 

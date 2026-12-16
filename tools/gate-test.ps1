@@ -293,7 +293,7 @@ $sorted = @($names | Sort-Object)
 Check 'список отсортирован по названию' ((($names -join '|') -eq ($sorted -join '|')))
 
 Write-Host '--- конструктор: старый формат читается ---'
-$tmp = Join-Path $env:TEMP ('arb-gate-' + [guid]::NewGuid().ToString('N'))
+$tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('arb-gate-' + [guid]::NewGuid().ToString('N'))
 New-Item -Path $tmp -ItemType Directory -Force | Out-Null
 $oldCfg = Join-Path $tmp 'old.json'
 @{ version = 2; apps = @(@{ id = 'a1'; label = 'A'; exePath = 'C:\a.exe'; check = @{ type = 'country'; allow = @('RU'); onFail = 'warn' }; locations = @('desktop') }) } |

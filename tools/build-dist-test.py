@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """build-dist-test.py — защита путей, маркер и атомарность сборки (находка 06)."""
+import importlib.util
+import json
 import shutil
 import subprocess
+import tarfile
 import sys
 import tempfile
 import zipfile
@@ -59,15 +62,34 @@ def main() -> int:
         check("чужой существующий каталог отказано", r.returncode != 0 and "маркера" in r.stderr, r.stderr)
         check("чужой каталог не тронут", (foreign / "keep.txt").read_text(encoding="utf-8") == "keep")
 
+        spec = importlib.util.spec_from_file_location("build_dist_mod", script)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
         dist = tmp / "dist-x"
+        mac_dist = tmp / "dist-mac-x"
         zpath = tmp / "out.zip"
-        r = run("--out", str(dist), "--zip", str(zpath))
+        tpath = tmp / "out.tar.gz"
+        r = run("--out", str(dist), "--zip", str(zpath), "--macos-out", str(mac_dist), "--macos-tar", str(tpath))
         check("сборка в новый --out", r.returncode == 0, r.stderr + r.stdout)
-        check("маркер сборки создан", (dist / ".apparbiter-dist").is_file())
+        check("сборка: broken links NONE", "broken links: NONE" in r.stdout and "macOS broken links: NONE" in r.stdout, r.stdout[-500:])
+        check("сборка: .ps1 без BOM NONE", ".ps1 без BOM: NONE" in r.stdout)
+        check("сборка: macOS .sh без +x NONE", "macOS .sh без +x: NONE" in r.stdout)
+        check("маркер сборки создан", (dist / ".apparbiter-dist").is_file() and (mac_dist / ".apparbiter-dist").is_file())
         check("файлы поставки на месте", (dist / "AppArbiter.ps1").is_file() and (dist / "docs" / "agent-manifest.json").is_file())
         with zipfile.ZipFile(zpath) as z:
             names = set(z.namelist())
+            win_manifest = json.loads(z.read("docs/agent-manifest.json").decode("utf-8"))
         check("маркер не входит в zip", ".apparbiter-dist" not in names and "AppArbiter.ps1" in names)
+        check("состав Windows-архива совпадает с LAYOUT", names == {d for _, d in mod.LAYOUT}, f"{len(names)} vs {len(mod.LAYOUT)}")
+        check("пути манифеста Windows существуют в архиве", all(v in names for v in win_manifest["docs"].values()), str(win_manifest.get("docs")))
+        with tarfile.open(tpath, "r:gz") as tar:
+            mnames = {m.name for m in tar.getmembers()}
+            mac_manifest = json.loads(tar.extractfile("agent-manifest.json").read().decode("utf-8"))
+        check("состав macOS-архива совпадает с MACOS_LAYOUT", mnames == {d for _, d in mod.MACOS_LAYOUT}, f"{len(mnames)} vs {len(mod.MACOS_LAYOUT)}")
+        check("пути манифеста macOS существуют в архиве", all(v in mnames for v in mac_manifest["docs"].values()), str(mac_manifest.get("docs")))
+        check("манифест Windows: user и quickstartWindows", win_manifest["docs"].get("user") == "docs/USER_INSTRUCTIONS.md" and win_manifest["docs"].get("quickstartWindows") == "QUICKSTART.md", str(win_manifest.get("docs")))
+        check("манифест macOS: agent и quickstartMacos", mac_manifest["docs"].get("agent") == "AGENT-GUIDE.md" and mac_manifest["docs"].get("quickstartMacos") == "QUICKSTART.md", str(mac_manifest.get("docs")))
 
         (dist / "extra.txt").write_text("stale", encoding="utf-8")
         r = run("--out", str(dist))
