@@ -215,6 +215,78 @@ Ok 'находка 42: старый ярлык без source не удалён' 
 Ok 'находка 42: исходник помечает записи установщика' ($src.Contains("`$rec['source'] = 'installer'"))
 Remove-Item -LiteralPath $f42Root -Recurse -Force -ErrorAction SilentlyContinue
 
+Write-Host '--- находка 50: неизвестные поля, записи без id, атомарная запись ---'
+$ctorSrc = [System.IO.File]::ReadAllText((Join-Path $repo 'AppArbiterShortcuts.ps1'))
+function Get-CtorFunctionText([string]$name) {
+    $ast = [System.Management.Automation.Language.Parser]::ParseInput($ctorSrc, [ref]$null, [ref]$null)
+    $fn = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true) | Select-Object -First 1
+    if (-not $fn) { throw "функция $name не найдена в AppArbiterShortcuts.ps1" }
+    return $fn.Extent.Text
+}
+foreach ($n in @('Get-Prop', 'Get-List', 'ConvertTo-OrderedMap', 'Read-Launchers', 'Save-Launchers')) {
+    . ([scriptblock]::Create((Get-CtorFunctionText $n)))
+}
+$script:ShortcutLogLines = @()
+function Add-LauncherLog([string]$m) { $script:ShortcutLogLines += [string]$m }
+$f50Dir = Join-Path ([System.IO.Path]::GetTempPath()) ('arb-f50-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $f50Dir -Force | Out-Null
+$f50Path = Join-Path $f50Dir 'launchers.json'
+@{ version = 3; customTop = 'keep'; apps = @(
+    [ordered]@{ id = 'a'; label = 'A'; exePath = 'C:\a.exe'; args = ''; note = 'x'; workDir = 'C:\w'
+        check = [ordered]@{ customFlag = 'keepme'; country = [ordered]@{ enabled = $true; mode = 'allow'; code = 'RU'; extra = 'c' }
+            host = [ordered]@{ enabled = $false; method = 'tcp'; host = ''; port = 443; url = ''; expect = 'up'; timeoutSec = 3; extraH = 1 }; onFail = 'block' }
+        guard = $false; locations = @('desktop'); source = 'installer' },
+    [ordered]@{ label = 'NoId'; exePath = 'C:\no.exe'; args = ''; note = 'noid'
+        check = [ordered]@{ onFail = 'block'; country = [ordered]@{ enabled = $true; mode = 'allow'; code = 'RU' }; host = [ordered]@{ enabled = $false } }
+        locations = @('desktop') }
+) } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $f50Path -Encoding UTF8
+$apps50 = @(Read-Launchers $f50Path)
+Ok 'находка 50: запись без id не отброшена' ($apps50.Count -eq 2)
+Ok 'находка 50: запись без id попала в лог' (($script:ShortcutLogLines -join ' ') -match 'запись без id')
+Save-Launchers $f50Path $apps50
+$saved50 = Get-Content -LiteralPath $f50Path -Raw -Encoding UTF8 | ConvertFrom-Json
+$ra50 = @($saved50.apps | Where-Object { $_.id -eq 'a' })[0]
+Ok 'находка 50: note/workDir сохранены' ($ra50.note -eq 'x' -and $ra50.workDir -eq 'C:\w')
+Ok 'находка 50: check.customFlag сохранён' ($ra50.check.customFlag -eq 'keepme')
+Ok 'находка 50: неизвестные поля country/host сохранены' ($ra50.check.country.extra -eq 'c' -and $ra50.check.host.extraH -eq 1)
+Ok 'находка 50: source сохранён' ($ra50.source -eq 'installer')
+Ok 'находка 50: version и верхнее поле сохранены' ($saved50.version -eq 3 -and $saved50.customTop -eq 'keep')
+$noid50 = @($saved50.apps | Where-Object { -not $_.id })
+Ok 'находка 50: запись без id сохранена в файле' ($noid50.Count -eq 1)
+Ok 'находка 50: поля записи без id сохранены' ($noid50[0].note -eq 'noid')
+Ok 'находка 50: .bak создан после сохранения' (Test-Path -LiteralPath ($f50Path + '.bak'))
+
+# сбой записи (Set-Content бросает) не повреждает исходный файл
+$before50 = Get-Content -LiteralPath $f50Path -Raw -Encoding UTF8
+$script:F50Fail = $false
+function Set-Content {
+    param([string]$LiteralPath, [string]$Path, $Value, [string]$Encoding, [switch]$Force, [switch]$NoNewline)
+    if ($script:F50Fail) { throw 'disk full' }
+    if ($LiteralPath) { Microsoft.PowerShell.Management\Set-Content -LiteralPath $LiteralPath -Value $Value -Encoding $Encoding }
+    else { Microsoft.PowerShell.Management\Set-Content -Path $Path -Value $Value -Encoding $Encoding }
+}
+$script:F50Fail = $true
+$threw50 = $false
+try { Save-Launchers $f50Path $apps50 } catch { $threw50 = $true }
+$script:F50Fail = $false
+$after50 = Get-Content -LiteralPath $f50Path -Raw -Encoding UTF8
+Ok 'находка 50: сбой записи пробрасывается' $threw50
+Ok 'находка 50: исходный файл не повреждён при сбое' ($after50 -eq $before50)
+Ok 'находка 50: .tmp не остался после сбоя' (-not (Test-Path -LiteralPath ($f50Path + '.tmp')))
+Remove-Item function:Set-Content -ErrorAction SilentlyContinue
+
+# правка записи по id (как из карточки, без _raw) сохраняет неизвестные поля
+Save-Launchers $f50Path @([pscustomobject]@{
+    id = 'a'; label = 'A2'; exePath = 'C:\a2.exe'; args = ''
+    country = @{ enabled = $true; mode = 'allow'; code = 'RU' }
+    host = @{ enabled = $false; method = 'tcp'; host = ''; port = 443; url = ''; expect = 'up'; timeoutSec = 3 }
+    onFail = 'block'; guard = $false; locations = @('desktop'); source = 'installer'
+})
+$edit50 = Get-Content -LiteralPath $f50Path -Raw -Encoding UTF8 | ConvertFrom-Json
+$ea50 = @($edit50.apps | Where-Object { $_.id -eq 'a' })[0]
+Ok 'находка 50: правка по id сохраняет note/workDir/customFlag' ($ea50.label -eq 'A2' -and $ea50.note -eq 'x' -and $ea50.workDir -eq 'C:\w' -and $ea50.check.customFlag -eq 'keepme')
+Remove-Item -LiteralPath $f50Dir -Recurse -Force -ErrorAction SilentlyContinue
+
 Write-Host '--- удаление ярлыков (замечание 1 / находка 37) ---'
 Ok 'удаление снимает ярлык конструктора' ((Get-FunctionText 'Remove-LauncherShortcuts').Contains('Конструктор ярлыков.lnk'))
 . ([scriptblock]::Create((Get-FunctionText 'Remove-LauncherShortcuts')))

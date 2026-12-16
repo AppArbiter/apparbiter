@@ -14,7 +14,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppName    = 'AppArbiter'
-$AppVersion = '1.20.61'
+$AppVersion = '1.20.62'
 $AppTitle   = "$AppName $AppVersion — конструктор ярлыков"
 $DataDir    = Join-Path $env:ProgramData 'AppArbiter'
 if (-not $ConfigPath) { $ConfigPath = Join-Path $DataDir 'launchers.json' }
@@ -48,6 +48,18 @@ function Get-List($Object, [string]$Name) {
     return @($v)
 }
 
+# Запись launchers.json как упорядоченный словарь: неизвестные поля сохраняются (находка 50).
+function ConvertTo-OrderedMap($Object) {
+    $map = [ordered]@{}
+    if ($null -eq $Object) { return $map }
+    if ($Object -is [System.Collections.IDictionary]) {
+        foreach ($k in @($Object.Keys)) { $map[[string]$k] = $Object[$k] }
+        return $map
+    }
+    foreach ($p in $Object.PSObject.Properties) { $map[$p.Name] = $p.Value }
+    return $map
+}
+
 # Читает launchers.json версии 1 и 2, приводит к единому виду.
 function Get-CountryItems {
     # ISO 3166-1 alpha-2 + русское название; отсортировано по названию.
@@ -67,7 +79,8 @@ function Read-Launchers([string]$Path) {
     foreach ($a in @($cfg.apps)) {
         if ($null -eq $a) { continue }
         $id = [string](Get-Prop $a 'id')
-        if (-not $id) { continue }
+        $label = [string](Get-Prop $a 'label')
+        if (-not $id) { Add-LauncherLog ("запись без id ('{0}') сохранена" -f $label) }
         $check = Get-Prop $a 'check'
         $country = @{ enabled = $true; mode = 'allow'; code = 'RU' }
         $hostc = @{ enabled = $false; method = 'tcp'; host = ''; port = 443; url = ''; expect = 'up'; timeoutSec = 3 }
@@ -104,7 +117,7 @@ function Read-Launchers([string]$Path) {
         $locs = @(Get-List $a 'locations' | ForEach-Object { [string]$_ } | Where-Object { $_ })
         $apps += [pscustomobject]@{
             id        = $id
-            label     = [string](Get-Prop $a 'label')
+            label     = $label
             exePath   = [string](Get-Prop $a 'exePath')
             args      = [string](Get-Prop $a 'args')
             country   = $country
@@ -113,47 +126,84 @@ function Read-Launchers([string]$Path) {
             guard     = [bool](Get-Prop $a 'guard')
             source    = [string](Get-Prop $a 'source')
             locations = @($locs)
+            _raw      = $a
         }
     }
     return $apps
 }
 
 function Save-Launchers([string]$Path, $Apps) {
+    # Слияние с существующим файлом: неизвестные поля записей/check/верхнего уровня
+    # и версия сохраняются, известные поля обновляются (находка 50).
+    $existing = $null
+    $doc = [ordered]@{}
+    if (Test-Path -LiteralPath $Path) {
+        try {
+            $existing = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($existing) { $doc = ConvertTo-OrderedMap $existing }
+        } catch { Write-Verbose ("launchers.json не прочитан для слияния: {0}" -f $_.Exception.Message) }
+    }
+    if (-not $doc.Contains('version')) { $doc['version'] = 3 }
+    else {
+        $ver = 0
+        if (-not [int]::TryParse([string]$doc['version'], [ref]$ver) -or $ver -lt 3) { $doc['version'] = 3 }
+    }
+    $existingApps = @()
+    if ($existing -and $existing.PSObject.Properties.Name -contains 'apps') { $existingApps = @($existing.apps) }
     $out = @()
     foreach ($a in @($Apps)) {
-        $rec = [ordered]@{
-            id        = $a.id
-            label     = $a.label
-            exePath   = $a.exePath
-            args      = $a.args
-            check     = [ordered]@{
-                country = [ordered]@{
-                    enabled = [bool]$a.country.enabled
-                    mode    = [string]$a.country.mode
-                    code    = [string]$a.country.code
-                }
-                host    = [ordered]@{
-                    enabled    = [bool]$a.host.enabled
-                    method     = [string]$a.host.method
-                    host       = [string]$a.host.host
-                    port       = [int]$a.host.port
-                    url        = [string]$a.host.url
-                    expect     = [string]$a.host.expect
-                    timeoutSec = [int]$a.host.timeoutSec
-                }
-                onFail  = $a.onFail
-            }
-            guard     = [bool]$a.guard
-            locations = @($a.locations)
+        $raw = $null
+        if ($a.PSObject.Properties.Name -contains '_raw' -and $a._raw) { $raw = $a._raw }
+        elseif ([string]$a.id) {
+            $raw = $existingApps | Where-Object {
+                $_.PSObject.Properties.Name -contains 'id' -and [string]$_.id -eq [string]$a.id
+            } | Select-Object -First 1
         }
+        $rec = [ordered]@{}
+        if ($raw) { $rec = ConvertTo-OrderedMap $raw }
+        if ([string]$a.id) { $rec['id'] = [string]$a.id }
+        $rec['label'] = [string]$a.label
+        $rec['exePath'] = [string]$a.exePath
+        $rec['args'] = [string]$a.args
+        $rawCheck = $null
+        if ($rec.Contains('check')) { $rawCheck = $rec['check'] }
+        $check = ConvertTo-OrderedMap $rawCheck
+        if ($check.Contains('country')) { $country = ConvertTo-OrderedMap $check['country'] } else { $country = [ordered]@{} }
+        $country['enabled'] = [bool]$a.country.enabled
+        $country['mode'] = [string]$a.country.mode
+        $country['code'] = [string]$a.country.code
+        $check['country'] = $country
+        if ($check.Contains('host')) { $hostc = ConvertTo-OrderedMap $check['host'] } else { $hostc = [ordered]@{} }
+        $hostc['enabled'] = [bool]$a.host.enabled
+        $hostc['method'] = [string]$a.host.method
+        $hostc['host'] = [string]$a.host.host
+        $hostc['port'] = [int]$a.host.port
+        $hostc['url'] = [string]$a.host.url
+        $hostc['expect'] = [string]$a.host.expect
+        $hostc['timeoutSec'] = [int]$a.host.timeoutSec
+        $check['host'] = $hostc
+        $check['onFail'] = $a.onFail
+        $rec['check'] = $check
+        $rec['guard'] = [bool]$a.guard
+        $rec['locations'] = @($a.locations)
         # source переживает сохранение конструктором (находка 42); у старых записей поля нет
         if ($a.PSObject.Properties.Name -contains 'source' -and [string]$a.source) { $rec['source'] = [string]$a.source }
         $out += $rec
     }
+    $doc['apps'] = @($out)
     $dir = Split-Path -Parent $Path
     if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -Path $dir -ItemType Directory -Force | Out-Null }
-    $json = @{ version = 3; apps = $out } | ConvertTo-Json -Depth 8
-    Set-Content -LiteralPath $Path -Value $json -Encoding UTF8
+    $json = $doc | ConvertTo-Json -Depth 12
+    $tmp = $Path + '.tmp'
+    try {
+        if (Test-Path -LiteralPath $Path) { Copy-Item -LiteralPath $Path -Destination ($Path + '.bak') -Force }
+        Set-Content -LiteralPath $tmp -Value $json -Encoding UTF8
+        Move-Item -LiteralPath $tmp -Destination $Path -Force
+    } catch {
+        if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+        Add-LauncherLog ("ошибка записи: {0}" -f $_.Exception.Message)
+        throw
+    }
     Add-LauncherLog ("сохранено записей: {0} -> {1}" -f @($out).Count, $Path)
 }
 
@@ -727,6 +777,8 @@ $btnCreate.add_Click({
     $n = 0
     $skipped = @()
     foreach ($a in @($script:Apps)) {
+        # запись без id (сохранена как есть, находка 50) ярлыка не создаёт
+        if (-not $a.id) { continue }
         foreach ($loc in @($a.locations)) {
             if (New-Shortcut $a $loc) { $n++ } else { $skipped += $loc }
         }

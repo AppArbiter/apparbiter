@@ -422,7 +422,7 @@ Check 'конструктор: файл в репозитории' (Test-Path $c
 $ctorSrc = ''
 if (Test-Path $ctorPath) { $ctorSrc = Get-Content $ctorPath -Raw }
 Check 'конструктор: режим -Validate' ($ctorSrc -match '\[switch\]\$Validate')
-Check 'конструктор: пишет launchers.json версии 3' ($ctorSrc -match 'version = 3')
+Check 'конструктор: пишет launchers.json версии 3' ($ctorSrc -match "\['version'\]\s*=\s*3")
 Check 'конструктор: спрашивает «Если проверка не прошла»' ($ctorSrc -match 'Если проверка не прошла')
 $buildSrc2 = Get-Content (Join-Path $repo 'tools/build-dist.py') -Raw
 Check 'поставка: конструктор включён' ($buildSrc2 -match 'AppArbiterShortcuts.ps1')

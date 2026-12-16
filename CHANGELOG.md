@@ -3,6 +3,34 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.62] — 2026-12-16
+
+### Исправлено (находка 50)
+- **Конструктор ярлыков больше не теряет неизвестные поля и записи без `id`.**
+  `Save-Launchers` пересобирал запись из фиксированного набора полей (`note`,
+  `workDir`, `check.*` исчезали), `Read-Launchers` молча отбрасывал записи без `id`.
+- `AppArbiterShortcuts.ps1`: `ConvertTo-OrderedMap`; `Read-Launchers` сохраняет
+  запись без `id` (предупреждение в `shortcuts.log`) и прикрепляет исходный объект
+  `_raw`; `Save-Launchers` сливает известные поля с существующим файлом по `_raw`
+  или `id`, сохраняя неизвестные поля записей, `check`/`country`/`host`, верхнего
+  уровня и `version` (не ниже 3). Кнопка «Создать ярлыки» пропускает записи без `id`.
+- **Запись `launchers.json` стала атомарной:** копия в `.bak`, запись в `.tmp`,
+  `Move-Item -Force`; при сбое `.tmp` удаляется, исходный файл остаётся целым,
+  ошибка пишется в `shortcuts.log`.
+- `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`: поведение конструктора.
+
+### OpenSpec
+- `geo-launcher`: ADDED «Shortcut builder preserves unknown fields and writes
+  atomically» (5 сценариев); дельта `shortcuts-preserve-unknown-fields`
+  заархивирована.
+
+### Проверки
+- `tools/launcher-guard-test.ps1` 113 → 127: неизвестные поля записи/`check`/
+  `country`/`host`/верхнего уровня и `version` переживают `Read-Launchers` +
+  `Save-Launchers`; запись без `id` сохранена и залогирована; `.bak` создан; при
+  сбое `Set-Content` исходный файл цел и `.tmp` удалён; правка по `id` сохраняет
+  неизвестные поля. `docs-test` 237 → 239.
+
 ## [1.20.61] — 2026-12-16
 
 ### Исправлено (находка 42)
