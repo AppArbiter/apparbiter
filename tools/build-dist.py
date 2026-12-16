@@ -18,6 +18,7 @@ import re
 import shutil
 import sys
 import tarfile
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -141,20 +142,83 @@ def check_bom(out: Path) -> list[str]:
     return bad
 
 
-def build_tree(layout, out: Path, executable: bool = False) -> list[str]:
+DIST_MARKER = ".apparbiter-dist"
+
+
+def check_out_path(out: Path, what: str = "--out", force: bool = False) -> None:
+    """Защита от опасных целей сборки: удаление этих каталогов необратимо (находка 06)."""
+    home = Path.home().resolve()
+    reasons = []
+    if out == Path(out.anchor):
+        reasons.append("корень файловой системы")
+    if out == REPO:
+        reasons.append("каталог репозитория")
+    if out in REPO.parents:
+        reasons.append("родительский каталог репозитория")
+    if REPO in out.parents:
+        reasons.append("путь внутри репозитория")
+    if out == home or out in home.parents:
+        reasons.append("домашний каталог или его предок")
+    try:
+        if out.is_mount():
+            reasons.append("точка монтирования")
+    except OSError:
+        pass
+    if reasons:
+        sys.exit(f"отказ: {what} {out} — {', '.join(reasons)}; удаление каталога небезопасно")
     if out.exists():
-        shutil.rmtree(out)
-    out.mkdir(parents=True)
-    for src, dst in layout:
-        s = REPO / src
-        if not s.is_file():
-            sys.exit(f"нет файла: {src}")
-        d = out / dst
-        d.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(s, d)  # побайтово, BOM сохраняется
-        if executable and d.suffix == ".sh":
-            d.chmod(0o755)
-    return sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file())
+        if not out.is_dir():
+            sys.exit(f"отказ: {what} {out} существует и не является каталогом")
+        if not (out / DIST_MARKER).is_file() and not force:
+            sys.exit(
+                f"отказ: {what} {out} существует, но не является сборкой AppArbiter "
+                f"(нет маркера {DIST_MARKER}); укажите другой путь или --force"
+            )
+
+
+def build_tree(layout, out: Path, executable: bool = False, force: bool = False,
+               what: str = "--out") -> list[str]:
+    check_out_path(out, what, force)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix=out.name + ".tmp-", dir=str(out.parent)))
+    backup = None
+    try:
+        for src, dst in layout:
+            s = REPO / src
+            if not s.is_file():
+                sys.exit(f"нет файла: {src}")
+            d = tmp / dst
+            d.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(s, d)  # побайтово, BOM сохраняется
+            if executable and d.suffix == ".sh":
+                d.chmod(0o755)
+        marker = tmp / DIST_MARKER
+        marker.write_text("apparbiter-dist\n", encoding="utf-8")
+        files = sorted(
+            p.relative_to(tmp).as_posix()
+            for p in tmp.rglob("*")
+            if p.is_file() and p != marker
+        )
+        # Атомарная замена: прежний каталог уводим в сторону, новый ставим на место.
+        if out.exists():
+            backup = out.parent / (out.name + ".old-" + str(os.getpid()))
+            n = 1
+            while backup.exists():
+                backup = out.parent / (out.name + ".old-" + str(os.getpid()) + "-" + str(n))
+                n += 1
+            os.replace(out, backup)
+        try:
+            os.replace(tmp, out)
+        except BaseException:
+            if backup is not None and backup.exists() and not out.exists():
+                os.replace(backup, out)
+            raise
+        if backup is not None:
+            shutil.rmtree(backup)
+        return files
+    finally:
+        if tmp.exists():
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 def write_sha256(path: Path) -> str:
@@ -171,13 +235,21 @@ def main() -> None:
     ap.add_argument("--zip", help="куда положить zip (имя обычно AppArbiter-<ver>-win.zip)")
     ap.add_argument("--macos-out", help="папка дистрибутива macOS (пересоздаётся)")
     ap.add_argument("--macos-tar", help="куда положить tar.gz (AppArbiter-<ver>-macos.tar.gz)")
+    ap.add_argument("--force", action="store_true",
+                    help="перезаписать существующий --out/--macos-out без маркера сборки")
     args = ap.parse_args()
     if args.macos_tar and not args.macos_out:
         sys.exit("--macos-tar требует --macos-out")
 
     version = read_version()
     out = Path(args.out).resolve()
-    files = build_tree(LAYOUT, out)
+    mout = Path(args.macos_out).resolve() if args.macos_out else None
+    check_out_path(out, "--out", args.force)
+    if mout is not None:
+        check_out_path(mout, "--macos-out", args.force)
+        if mout == out:
+            sys.exit("--out и --macos-out не могут совпадать")
+    files = build_tree(LAYOUT, out, force=args.force)
 
     changed = fix_links(out)
     broken = check_links(out)
@@ -202,8 +274,7 @@ def main() -> None:
         print(f"sha256: {digest}")
 
     if args.macos_tar:
-        mout = Path(args.macos_out).resolve()
-        mfiles = build_tree(MACOS_LAYOUT, mout, executable=True)
+        mfiles = build_tree(MACOS_LAYOUT, mout, executable=True, force=args.force, what="--macos-out")
         mchanged = fix_links(mout)
         mbroken = check_links(mout)
         print(f"macOS файлов: {len(mfiles)}")
