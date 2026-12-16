@@ -13,8 +13,21 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# Страховка от необработанных ошибок (находка 16): консоль скрыта, поэтому пишем
+# в shortcuts.log и пытаемся показать MessageBox.
+trap {
+    $m = $_.Exception.Message
+    try { Add-LauncherLog ("необработанная ошибка: {0}" -f $m) } catch { Write-Verbose ("shortcuts.log: " + $_.Exception.Message) }
+    try {
+        if (-not ('System.Windows.Forms.MessageBox' -as [type])) { Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop }
+        [void][System.Windows.Forms.MessageBox]::Show("Ошибка Конструктора ярлыков: $m", 'AppArbiter', 'OK', 'Error')
+    } catch { Write-Verbose ("MessageBox: " + $_.Exception.Message) }
+    exit 1
+}
+
 $AppName    = 'AppArbiter'
-$AppVersion = '1.20.64'
+$AppVersion = '1.20.65'
 $AppTitle   = "$AppName $AppVersion — конструктор ярлыков"
 $DataDir    = Join-Path $env:ProgramData 'AppArbiter'
 if (-not $ConfigPath) { $ConfigPath = Join-Path $DataDir 'launchers.json' }
@@ -84,7 +97,15 @@ function Get-CountryItems {
 function Read-Launchers([string]$Path) {
     $apps = @()
     if (-not (Test-Path -LiteralPath $Path)) { return $apps }
-    $cfg = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
+    $rawText = ''
+    try { $rawText = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 }
+    catch { throw "launchers.json: не читается: $($_.Exception.Message)" }
+    if ($null -eq $rawText -or -not $rawText.Trim()) { throw 'launchers.json: файл пуст' }
+    $cfg = $null
+    try { $cfg = $rawText | ConvertFrom-Json }
+    catch { throw "launchers.json: JSON не разбирается: $($_.Exception.Message)" }
+    if ($null -eq $cfg) { return $apps }
+    if ($cfg.PSObject.Properties.Name -notcontains 'apps') { return $apps }
     foreach ($a in @($cfg.apps)) {
         if ($null -eq $a) { continue }
         $id = [string](Get-Prop $a 'id')
@@ -244,7 +265,14 @@ function New-Shortcut($Entry, [string]$Location) {
 }
 
 if ($Validate) {
-    $apps = Read-Launchers $ConfigPath
+    try {
+        $apps = Read-Launchers $ConfigPath
+    } catch {
+        $vmsg = $_.Exception.Message
+        Add-LauncherLog ("-Validate: {0}" -f $vmsg)
+        [Console]::Error.WriteLine($vmsg)
+        exit 1
+    }
     Write-Host ("конфиг: {0}" -f $ConfigPath)
     Write-Host ("записей: {0}" -f @($apps).Count)
     foreach ($a in $apps) {
@@ -645,6 +673,7 @@ function Show-EntryCard($Entry) {
     return $script:CardResult
 }
 
+try {
 $script:Apps = @(Read-Launchers $ConfigPath)
 
 $form = New-Object System.Windows.Forms.Form
@@ -675,7 +704,11 @@ function Refresh-List {
     $list.BeginUpdate()
     $list.Items.Clear()
     foreach ($a in @($script:Apps)) {
-        $it = New-Object System.Windows.Forms.ListViewItem $a.label
+        $dispLabel = [string]$a.label
+        if (-not $a.id) {
+            if ($dispLabel) { $dispLabel = $dispLabel + ' (без id)' } else { $dispLabel = '(без id)' }
+        }
+        $it = New-Object System.Windows.Forms.ListViewItem $dispLabel
         [void]$it.SubItems.Add($a.exePath)
         $checkText = 'нет'
         if ($a.guard) { $checkText = 'личный VPN' }
@@ -812,3 +845,14 @@ Refresh-List
 $lblStatus.Text = "Ярлыков: $(@($script:Apps).Count). Конфиг: $ConfigPath"
 [void]$form.ShowDialog()
 $form.Dispose()
+} catch {
+    $msg = $_.Exception.Message
+    Add-LauncherLog ("ошибка запуска: {0}" -f $msg)
+    $shown = "Ошибка запуска Конструктора ярлыков: $msg"
+    if ($msg -match '^launchers\.json:\s*(.*)$') { $shown = 'Не удалось прочитать launchers.json: ' + $Matches[1] }
+    try {
+        if (-not ('System.Windows.Forms.MessageBox' -as [type])) { Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop }
+        [void][System.Windows.Forms.MessageBox]::Show($shown + "`r`n`r`nЛог: $ShortcutLog", $AppTitle, 'OK', 'Error')
+    } catch { Write-Verbose ("MessageBox: " + $_.Exception.Message) }
+    exit 1
+}

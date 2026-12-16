@@ -3,6 +3,30 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.65] — 2026-12-16
+
+### Исправлено (находка 16)
+- **Конструктор ярлыков больше не падает молча на битом `launchers.json`.**
+  После скрытия консоли файл читался без `try`/`trap`: битый JSON или ошибка
+  разбора завершали процесс без окна и без строки в `shortcuts.log`.
+- `AppArbiterShortcuts.ps1`: `trap` в начале файла (строка в `shortcuts.log`,
+  попытка MessageBox, код 1); `Read-Launchers` при пустом файле или битом JSON
+  бросает управляемую ошибку `launchers.json: …`; `-Validate` при ошибке чтения
+  пишет в `shortcuts.log` и stderr, выходит с кодом 1; старт GUI (`Read-Launchers`
+  + построение окна) обёрнут в `try/catch` — MessageBox «Не удалось прочитать
+  launchers.json: …» (или «Ошибка запуска…»), запись в лог, код 1. Запись без
+  `id` показывается в списке как «… (без id)».
+- `docs/ARCHITECTURE.md`: поведение конструктора при ошибке чтения.
+
+### OpenSpec
+- `geo-launcher`: ADDED «Shortcut builder reports read errors» (5 сценариев);
+  дельта `shortcuts-read-error-handling` заархивирована.
+
+### Проверки
+- `tools/launcher-guard-test.ps1` 133 → 135: битый JSON и пустой файл —
+  управляемая ошибка `launchers.json: …`. `docs-test` 243 → 248: `trap`,
+  `Read-Launchers` в `try`, MessageBox, метка «(без id)», ARCHITECTURE.
+
 ## [1.20.64] — 2026-12-16
 
 ### Исправлено (находка 14)

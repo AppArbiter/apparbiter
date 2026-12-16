@@ -310,6 +310,18 @@ Ok 'находка 51: нечисловой port → 443 (чтение не па
 Ok 'находка 51: валидные port/timeout сохранены' ([int]$r3.host.port -eq 8443 -and [int]$r3.host.timeoutSec -eq 5)
 Ok 'находка 51: предупреждение о диапазоне в логе' (($script:ShortcutLogLines -join ' ') -match 'вне диапазона')
 Ok 'находка 51: карточка ограничивает port' ($ctorSrc.Contains('$portVal -lt 1 -or $portVal -gt 65535'))
+
+Write-Host '--- находка 16: битый launchers.json — управляемая ошибка ---'
+$f16Broken = Join-Path $f51Dir 'broken.json'
+Set-Content -LiteralPath $f16Broken -Value '{ not json' -Encoding UTF8
+$f16Threw = $false; $f16Msg = ''
+try { [void](Read-Launchers $f16Broken) } catch { $f16Threw = $true; $f16Msg = $_.Exception.Message }
+Ok 'находка 16: битый JSON — управляемая ошибка с launchers.json' ($f16Threw -and $f16Msg -match 'launchers\.json' -and $f16Msg -match 'JSON не разбирается')
+$f16Empty = Join-Path $f51Dir 'empty.json'
+Set-Content -LiteralPath $f16Empty -Value '' -Encoding UTF8
+$f16Threw2 = $false; $f16Msg2 = ''
+try { [void](Read-Launchers $f16Empty) } catch { $f16Threw2 = $true; $f16Msg2 = $_.Exception.Message }
+Ok 'находка 16: пустой файл — управляемая ошибка' ($f16Threw2 -and $f16Msg2 -match 'launchers\.json' -and $f16Msg2 -match 'файл пуст')
 Remove-Item -LiteralPath $f51Dir -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Host '--- удаление ярлыков (замечание 1 / находка 37) ---'

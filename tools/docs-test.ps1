@@ -226,6 +226,12 @@ Check 'находка 51: ARCHITECTURE — диапазоны port/timeoutSec' (
 Check 'находка 51: USER_INSTRUCTIONS — диапазоны port/timeoutSec' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('Порт проверяется в диапазоне'))
 Check 'находка 14: macOS USER_INSTRUCTIONS — уникальный id не-ASCII приложений' ((Read-Text 'macos/USER_INSTRUCTIONS.md').Contains('Для не-ASCII имени — `app-<8 hex>`'))
 Check 'находка 14: macOS AGENT-GUIDE — уникальный id при --app' ((Read-Text 'macos/AGENT-GUIDE.md').Contains('для не-ASCII имени или коллизии слагов'))
+$ctor16 = Read-Text 'AppArbiterShortcuts.ps1'
+Check 'находка 16: trap в конструкторе' ($ctor16 -match '(?m)^\s*trap\s*\{')
+Check 'находка 16: чтение launchers.json в try' ($ctor16 -match '(?s)try\s*\{\s*\$script:Apps\s*=\s*@\(Read-Launchers \$ConfigPath\)')
+Check 'находка 16: MessageBox про ошибку чтения' ($ctor16.Contains('Не удалось прочитать launchers.json'))
+Check 'находка 16: запись без id показывается как «(без id)»' ($ctor16.Contains("' (без id)'"))
+Check 'находка 16: ARCHITECTURE — ошибка чтения launchers.json в конструкторе' ((Read-Text 'docs/ARCHITECTURE.md').Contains('Ошибка чтения `launchers.json` показывает MessageBox'))
 Check 'находка 31: ARCHITECTURE — службы установщика/Status по правилам монитора' ((Read-Text 'docs/ARCHITECTURE.md').Contains('(`Get-ClientServices`) вычисляются по той же логике, что `Resolve-AppConfig` монитора'))
 Check 'находка 32: ARCHITECTURE — уже «Вручную» пропускаются до Set-Service' ((Read-Text 'docs/ARCHITECTURE.md').Contains('`Apply-ServiceStartup` пропускает до `Set-Service`: тип не меняется, служба не останавливается'))
 Check 'находка 32: USER_INSTRUCTIONS — службы уже «Вручную» не трогаются' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('Службы, которые уже стоят «Вручную», установщик не трогает: тип не меняется и служба'))
