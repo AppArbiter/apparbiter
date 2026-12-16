@@ -241,6 +241,7 @@ Check 'находка 44: параметр -Gui убран из установщ
 Check 'находка 44: AGENT-GUIDE без -Gui' (-not (Read-Text 'docs/AGENT-GUIDE.md').Contains('-Gui'))
 Check 'находка 44: Show-Menu упоминает Validate' ((Read-Text 'AppArbiterSetup.ps1').Contains('Validate   — проверить config.json и launchers.json'))
 Check 'находка 44: ProgramData проверяется внутри try' ((Read-Text 'AppArbiterSetup.ps1').Contains('if ($env:ProgramData) {') -and (Read-Text 'AppArbiterSetup.ps1').Contains('Переменная окружения ProgramData не задана'))
+Check 'находка 57: macOS plist экранируется' ((Read-Text 'macos/install-AppArbiterGate.sh').Contains('gate_xml_escape()') -and (Read-Text 'macos/install-AppArbiterGate.sh').Contains('_w_xml=$(gate_xml_escape "$_w_name")'))
 Check 'находка 31: ARCHITECTURE — службы установщика/Status по правилам монитора' ((Read-Text 'docs/ARCHITECTURE.md').Contains('(`Get-ClientServices`) вычисляются по той же логике, что `Resolve-AppConfig` монитора'))
 Check 'находка 32: ARCHITECTURE — уже «Вручную» пропускаются до Set-Service' ((Read-Text 'docs/ARCHITECTURE.md').Contains('`Apply-ServiceStartup` пропускает до `Set-Service`: тип не меняется, служба не останавливается'))
 Check 'находка 32: USER_INSTRUCTIONS — службы уже «Вручную» не трогаются' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('Службы, которые уже стоят «Вручную», установщик не трогает: тип не меняется и служба'))

@@ -9,7 +9,7 @@
 #
 # Рабочее ПО: NGate и IVA Connect. Citrix исключён. VPN-клиенты не предлагаются.
 
-G_VERSION='macos-1.78'
+G_VERSION='macos-1.79'
 G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}"
 G_LOG_DIR="${APPARBITER_LOG_DIR:-$HOME/Library/Logs/AppArbiter}"
 G_CONF="$G_DATA_DIR/launchers.conf"
@@ -83,6 +83,12 @@ gate_bundle_id() {
     gate_plist_value "$1/Contents/Info.plist" CFBundleIdentifier
 }
 
+# Экранирование текста для XML Info.plist (находка 57): имя «Tom & Jerry» с
+# сырым & делает plist невалидным.
+gate_xml_escape() {
+    printf '%s' "$1" | sed "s/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g; s/\"/\&quot;/g; s/'/\&apos;/g"
+}
+
 gate_target_icon() {
     _ti_plist="$1/Contents/Info.plist"
     [ -f "$_ti_plist" ] || return 1
@@ -146,6 +152,8 @@ gate_make_wrapper() {
 
     _w_bid=$(gate_bundle_id "$_w_target")
     [ -n "$_w_bid" ] || _w_bid=''
+    _w_xml=$(gate_xml_escape "$_w_name")
+    _w_bid_xml=$(gate_xml_escape "$_w_bid")
 
     cat > "$_w_bundle/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -153,9 +161,9 @@ gate_make_wrapper() {
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>$_w_name</string>
+    <string>$_w_xml</string>
     <key>CFBundleDisplayName</key>
-    <string>$_w_name</string>
+    <string>$_w_xml</string>
     <key>CFBundleIdentifier</key>
     <string>com.apparbiter.gate.$_w_id</string>
     <key>CFBundleVersion</key>

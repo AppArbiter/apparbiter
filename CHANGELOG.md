@@ -3,6 +3,27 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.70] — 2026-12-16
+
+### Исправлено (находка 57)
+- **macOS: имя приложения с `&` или `<` больше не ломает `Info.plist`.** Имя
+  обёртки подставлялось в XML как есть: «Tom & Jerry.app» давал невалидный plist
+  (`ExpatError`), LaunchServices такой бандл не запускал.
+- `macos/install-AppArbiterGate.sh`: `gate_xml_escape` (`&`, `<`, `>`, `"`, `'`);
+  `CFBundleName`/`CFBundleDisplayName` пишутся через `_w_xml`, идентификатор — через
+  `_w_bid_xml`.
+- `macos/tests/install-test.sh` 72 → 78: «Tom & Jerry.app» и «A <B> & C.app» —
+  сущности в plist, валидность и точное исходное имя через `plistlib`;
+  `docs-test` 263 → 264.
+
+### OpenSpec
+- `geo-launcher`: ADDED «macOS Info.plist XML escaping» (2 сценария); дельта
+  `macos-plist-xml-escape` заархивирована.
+
+### Проверки
+- `sh macos/tests/install-test.sh` — 78 PASS, 0 FAIL; `sh tools/check-sh.sh` —
+  0 находок; `tools/docs-test.ps1` — 264/264.
+
 ## [1.20.69] — 2026-12-16
 
 ### Исправлено (находка 44)

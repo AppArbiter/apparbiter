@@ -206,6 +206,20 @@ assert_true '--guard: ping, ожидание down' "$(grep -q '^notes|Notes|[^|]
 OUTG3=$(sh "$ROOT/macos/install-AppArbiterGate.sh" --app "$APPS/Notes.app" --guard-method dig 2>&1); RCG=$?
 assert_true '--guard-method мусор → код 2' "$([ "$RCG" -eq 2 ] && echo 1 || echo 0)"
 
+printf '\nЭкранирование Info.plist (находка 57):\n'
+mkdir -p "$APPS/Tom & Jerry.app/Contents" "$APPS/A <B> & C.app/Contents"
+cp "$APPS/Notes.app/Contents/Info.plist" "$APPS/Tom & Jerry.app/Contents/Info.plist"
+cp "$APPS/Notes.app/Contents/Info.plist" "$APPS/A <B> & C.app/Contents/Info.plist"
+sh "$ROOT/macos/install-AppArbiterGate.sh" --app "$APPS/Tom & Jerry.app" --app "$APPS/A <B> & C.app" --to desktop --yes >/dev/null 2>&1
+P1="$DESK/AppArbiter Gate — Tom & Jerry.app/Contents/Info.plist"
+P2="$DESK/AppArbiter Gate — A <B> & C.app/Contents/Info.plist"
+assert_true 'xml: обёртка Tom & Jerry создана' "$([ -f "$P1" ] && echo 1 || echo 0)"
+assert_true 'xml: обёртка A <B> & C создана' "$([ -f "$P2" ] && echo 1 || echo 0)"
+assert_true 'xml: & экранирован в plist' "$(grep -q 'Tom &amp; Jerry' "$P1" && echo 1 || echo 0)"
+assert_true 'xml: < и > экранированы в plist' "$(grep -q 'A &lt;B&gt; &amp; C' "$P2" && echo 1 || echo 0)"
+assert_true 'xml: plist Tom & Jerry валиден (plistlib)' "$(python3 -c 'import plistlib,sys; d=plistlib.load(open(sys.argv[1],"rb")); raise SystemExit(0 if d.get("CFBundleName")=="AppArbiter Gate — Tom & Jerry" and d.get("CFBundleDisplayName")=="AppArbiter Gate — Tom & Jerry" else 1)' "$P1" && echo 1 || echo 0)"
+assert_true 'xml: plist A <B> & C валиден (plistlib)' "$(python3 -c 'import plistlib,sys; d=plistlib.load(open(sys.argv[1],"rb")); raise SystemExit(0 if d.get("CFBundleName")=="AppArbiter Gate — A <B> & C" else 1)' "$P2" && echo 1 || echo 0)"
+
 printf '\nИТОГ: %s PASS, %s FAIL\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1
 exit 0
