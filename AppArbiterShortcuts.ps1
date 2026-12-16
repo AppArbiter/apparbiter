@@ -14,7 +14,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppName    = 'AppArbiter'
-$AppVersion = '1.20.62'
+$AppVersion = '1.20.63'
 $AppTitle   = "$AppName $AppVersion — конструктор ярлыков"
 $DataDir    = Join-Path $env:ProgramData 'AppArbiter'
 if (-not $ConfigPath) { $ConfigPath = Join-Path $DataDir 'launchers.json' }
@@ -58,6 +58,15 @@ function ConvertTo-OrderedMap($Object) {
     }
     foreach ($p in $Object.PSObject.Properties) { $map[$p.Name] = $p.Value }
     return $map
+}
+
+# Число в диапазоне: нечисловое/вне диапазона заменяется дефолтом с записью в лог (находка 51).
+function ConvertTo-RangeInt($Value, [int]$Default, [int]$Min, [int]$Max, [string]$What, [string]$Id) {
+    if ($null -eq $Value -or [string]$Value -eq '') { return $Default }
+    $n = 0
+    if ([int]::TryParse([string]$Value, [ref]$n) -and $n -ge $Min -and $n -le $Max) { return $n }
+    Add-LauncherLog ("запись '{0}': {1}='{2}' вне диапазона {3}..{4} — используется {5}" -f $Id, $What, $Value, $Min, $Max, $Default)
+    return $Default
 }
 
 # Читает launchers.json версии 1 и 2, приводит к единому виду.
@@ -108,10 +117,12 @@ function Read-Launchers([string]$Path) {
                 $mm = [string](Get-Prop $hc 'method')
                 if ($mm -eq 'ping' -or $mm -eq 'http') { $hostc.method = $mm }
                 $hh = [string](Get-Prop $hc 'host'); if ($hh) { $hostc.host = $hh }
-                $pp = Get-Prop $hc 'port'; if ($pp) { $hostc.port = [int]$pp }
+                $pp = Get-Prop $hc 'port'
+                $hostc.port = ConvertTo-RangeInt $pp 443 1 65535 'port' $id
                 $uu = [string](Get-Prop $hc 'url'); if ($uu) { $hostc.url = $uu }
                 $ee = [string](Get-Prop $hc 'expect'); if ($ee -eq 'down') { $hostc.expect = 'down' }
-                $ts = Get-Prop $hc 'timeoutSec'; if ($ts) { $hostc.timeoutSec = [int]$ts }
+                $ts = Get-Prop $hc 'timeoutSec'
+                $hostc.timeoutSec = ConvertTo-RangeInt $ts 3 1 30 'timeoutSec' $id
             }
         }
         $locs = @(Get-List $a 'locations' | ForEach-Object { [string]$_ } | Where-Object { $_ })
@@ -501,7 +512,11 @@ function Show-EntryCard($Entry) {
             default { $cboMethod.SelectedIndex = 0 }
         }
         $tHost.Text = [string]$Entry.host.host
-        if ($Entry.host.port) { $numPort.Value = [int]$Entry.host.port }
+        if ($Entry.host.port) {
+            $portVal = [int]$Entry.host.port
+            if ($portVal -lt 1 -or $portVal -gt 65535) { $portVal = 443 }
+            $numPort.Value = $portVal
+        }
         $tUrl.Text = [string]$Entry.host.url
         if ($Entry.host.expect -eq 'down') { $rbDown.Checked = $true } else { $rbUp.Checked = $true }
         # личный VPN: смысл проверки обратный — хост должен быть НЕдоступен; пользователь

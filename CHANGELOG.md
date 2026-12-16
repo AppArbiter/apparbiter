@@ -3,6 +3,33 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.63] — 2026-12-16
+
+### Исправлено (находка 51)
+- **Конструктор ярлыков больше не падает на порте/таймауте вне диапазона.**
+  `Read-Launchers` приводил `port`/`timeoutSec` через `[int]` без проверки: порт
+  70000 ронял `Show-EntryCard` на `NumericUpDown.Value`, нечисловой порт ронял
+  чтение целиком. `Test-LaunchersFile` диапазоны не проверял.
+- `AppArbiterShortcuts.ps1`: `ConvertTo-RangeInt` — нечисловое/вне диапазона
+  значение заменяется дефолтом с предупреждением в `shortcuts.log`; `port`
+  1..65535 (иначе 443), `timeoutSec` 1..30 (иначе 3); карточка ограничивает порт
+  перед присвоением `NumericUpDown.Value`.
+- `AppArbiterSetup.ps1` — `Test-LaunchersFile`: `host.port` вне 1..65535 и
+  `host.timeoutSec` вне 1..30 дают ошибку (`ok = false`).
+- Сохранение `timeoutSec` существующей записи в карточке уже действует с 1.20.20
+  (находка 56); теперь это покрыто тестом.
+- `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`: диапазоны и поведение валидатора.
+
+### OpenSpec
+- `geo-launcher`: ADDED «Launcher port and timeout ranges» (5 сценариев); дельта
+  `range-validation-port-timeout` заархивирована.
+
+### Проверки
+- `tools/launcher-guard-test.ps1` 127 → 133: port 70000/нечисловой → 443,
+  timeoutSec 99 → 3, валидные значения сохранены, предупреждение в логе, clamp в
+  карточке. `tools/install-flow-test.ps1` 86 → 89: валидатор отклоняет 70000/99 и
+  принимает границы 65535/30. `docs-test` 239 → 241.
+
 ## [1.20.62] — 2026-12-16
 
 ### Исправлено (находка 50)

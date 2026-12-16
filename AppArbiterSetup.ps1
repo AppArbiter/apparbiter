@@ -36,7 +36,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.62'
+$AppVersion   = '1.20.63'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -2640,6 +2640,19 @@ function Test-LaunchersFile([string]$Path) {
             $e = [string]$check.host.expect
             if (@('up', 'down') -notcontains $e) {
                 $issues += [ordered]@{ level = 'error'; text = "${id}: host.expect '${e}' (нужно up|down)" }
+            }
+            $hv = $check.host
+            if ($hv.PSObject.Properties.Name -contains 'port' -and [string]$hv.port -ne '') {
+                $pv = 0
+                if (-not [int]::TryParse([string]$hv.port, [ref]$pv) -or $pv -lt 1 -or $pv -gt 65535) {
+                    $issues += [ordered]@{ level = 'error'; text = "${id}: host.port '$($hv.port)' (нужно 1..65535)" }
+                }
+            }
+            if ($hv.PSObject.Properties.Name -contains 'timeoutSec' -and [string]$hv.timeoutSec -ne '') {
+                $tv = 0
+                if (-not [int]::TryParse([string]$hv.timeoutSec, [ref]$tv) -or $tv -lt 1 -or $tv -gt 30) {
+                    $issues += [ordered]@{ level = 'error'; text = "${id}: host.timeoutSec '$($hv.timeoutSec)' (нужно 1..30)" }
+                }
             }
         }
         if ($check.PSObject.Properties.Name -contains 'country' -and $check.country -and $check.country.enabled) {

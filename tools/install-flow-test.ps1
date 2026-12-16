@@ -240,6 +240,17 @@ $vGood = Join-Path $vRoot 'good.json'
     ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $vGood -Encoding UTF8
 $vG = Test-LaunchersFile $vGood
 Ok 'validate: валидный launchers.json → ok=true' ((Get-ValidateOk $true $vG) -eq $true)
+$vRange = Join-Path $vRoot 'range.json'
+@{ version = 3; apps = @(@{ id = 'r'; label = 'R'; exePath = $vApp; locations = @('desktop'); check = @{ country = @{ enabled = $false }; host = @{ enabled = $true; method = 'tcp'; host = 'h'; port = 70000; url = ''; expect = 'up'; timeoutSec = 99 }; onFail = 'block' } }) } |
+    ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $vRange -Encoding UTF8
+$vR = Test-LaunchersFile $vRange
+Ok 'validate: port 70000 → ok=false (находка 51)' ((-not [bool]$vR.ok) -and (@($vR.issues | Where-Object { $_.text -match 'host\.port' }).Count -ge 1))
+Ok 'validate: timeoutSec 99 → ok=false (находка 51)' (@($vR.issues | Where-Object { $_.text -match 'host\.timeoutSec' }).Count -ge 1)
+$vRangeOk = Join-Path $vRoot 'range-ok.json'
+@{ version = 3; apps = @(@{ id = 'r'; label = 'R'; exePath = $vApp; locations = @('desktop'); check = @{ country = @{ enabled = $false }; host = @{ enabled = $true; method = 'tcp'; host = 'h'; port = 65535; url = ''; expect = 'up'; timeoutSec = 30 }; onFail = 'block' } }) } |
+    ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $vRangeOk -Encoding UTF8
+$vRO = Test-LaunchersFile $vRangeOk
+Ok 'validate: границы 65535/30 валидны' ([bool]$vRO.ok)
 Remove-Item -LiteralPath $vRoot -Recurse -Force -ErrorAction SilentlyContinue
 $ivSrc = Get-FunctionText 'Invoke-Validate'
 Ok 'validate: итог считается через Get-ValidateOk' ($ivSrc.Contains('$ok = Get-ValidateOk $configOk $l'))

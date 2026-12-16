@@ -20,7 +20,7 @@ function Get-FunctionText([string]$File, [string[]]$Names) {
 foreach ($t in (Get-FunctionText 'Start-WorkApp.ps1' @('Normalize-Country','Get-Verdict','Get-CountryDecision','Get-GateAction','Get-EntryValue','Get-LaunchArguments','Invoke-GeoProbe','Format-SuccessReport','Test-TcpPort','Test-IcmpHost','Test-HttpHost','Test-HostCheck'))) {
     . ([ScriptBlock]::Create($t))
 }
-foreach ($t in (Get-FunctionText 'AppArbiterShortcuts.ps1' @('Get-Prop','Get-List','ConvertTo-OrderedMap','Get-CountryItems','Read-Launchers','Save-Launchers','Add-LauncherLog'))) {
+foreach ($t in (Get-FunctionText 'AppArbiterShortcuts.ps1' @('Get-Prop','Get-List','ConvertTo-OrderedMap','ConvertTo-RangeInt','Get-CountryItems','Read-Launchers','Save-Launchers','Add-LauncherLog'))) {
     . ([ScriptBlock]::Create($t))
 }
 foreach ($t in (Get-FunctionText 'AppArbiterSetup.ps1' @('New-GuardCheck'))) {

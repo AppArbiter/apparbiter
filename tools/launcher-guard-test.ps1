@@ -223,7 +223,7 @@ function Get-CtorFunctionText([string]$name) {
     if (-not $fn) { throw "функция $name не найдена в AppArbiterShortcuts.ps1" }
     return $fn.Extent.Text
 }
-foreach ($n in @('Get-Prop', 'Get-List', 'ConvertTo-OrderedMap', 'Read-Launchers', 'Save-Launchers')) {
+foreach ($n in @('Get-Prop', 'Get-List', 'ConvertTo-OrderedMap', 'ConvertTo-RangeInt', 'Read-Launchers', 'Save-Launchers')) {
     . ([scriptblock]::Create((Get-CtorFunctionText $n)))
 }
 $script:ShortcutLogLines = @()
@@ -286,6 +286,31 @@ $edit50 = Get-Content -LiteralPath $f50Path -Raw -Encoding UTF8 | ConvertFrom-Js
 $ea50 = @($edit50.apps | Where-Object { $_.id -eq 'a' })[0]
 Ok 'находка 50: правка по id сохраняет note/workDir/customFlag' ($ea50.label -eq 'A2' -and $ea50.note -eq 'x' -and $ea50.workDir -eq 'C:\w' -and $ea50.check.customFlag -eq 'keepme')
 Remove-Item -LiteralPath $f50Dir -Recurse -Force -ErrorAction SilentlyContinue
+
+Write-Host '--- находка 51: диапазоны port/timeoutSec ---'
+$f51Dir = Join-Path ([System.IO.Path]::GetTempPath()) ('arb-f51-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $f51Dir -Force | Out-Null
+$f51Path = Join-Path $f51Dir 'launchers.json'
+@{ version = 3; apps = @(
+    [ordered]@{ id = 'r1'; label = 'R1'; exePath = 'C:\r.exe'; args = ''; guard = $false; locations = @('desktop')
+        check = [ordered]@{ country = @{ enabled = $true; mode = 'allow'; code = 'RU' }; host = [ordered]@{ enabled = $true; method = 'tcp'; host = 'h'; port = 70000; url = ''; expect = 'up'; timeoutSec = 99 }; onFail = 'block' } },
+    [ordered]@{ id = 'r2'; label = 'R2'; exePath = 'C:\r2.exe'; args = ''; guard = $false; locations = @('desktop')
+        check = [ordered]@{ country = @{ enabled = $true; mode = 'allow'; code = 'RU' }; host = [ordered]@{ enabled = $true; method = 'tcp'; host = 'h'; port = 'abc'; url = ''; expect = 'up'; timeoutSec = 2 }; onFail = 'block' } },
+    [ordered]@{ id = 'r3'; label = 'R3'; exePath = 'C:\r3.exe'; args = ''; guard = $false; locations = @('desktop')
+        check = [ordered]@{ country = @{ enabled = $true; mode = 'allow'; code = 'RU' }; host = [ordered]@{ enabled = $true; method = 'tcp'; host = 'h'; port = 8443; url = ''; expect = 'up'; timeoutSec = 5 }; onFail = 'block' } }
+) } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $f51Path -Encoding UTF8
+$script:ShortcutLogLines = @()
+$r51 = @(Read-Launchers $f51Path)
+$r1 = @($r51 | Where-Object { $_.id -eq 'r1' })[0]
+$r2 = @($r51 | Where-Object { $_.id -eq 'r2' })[0]
+$r3 = @($r51 | Where-Object { $_.id -eq 'r3' })[0]
+Ok 'находка 51: port 70000 → 443' ([int]$r1.host.port -eq 443)
+Ok 'находка 51: timeoutSec 99 → 3' ([int]$r1.host.timeoutSec -eq 3)
+Ok 'находка 51: нечисловой port → 443 (чтение не падает)' ([int]$r2.host.port -eq 443)
+Ok 'находка 51: валидные port/timeout сохранены' ([int]$r3.host.port -eq 8443 -and [int]$r3.host.timeoutSec -eq 5)
+Ok 'находка 51: предупреждение о диапазоне в логе' (($script:ShortcutLogLines -join ' ') -match 'вне диапазона')
+Ok 'находка 51: карточка ограничивает port' ($ctorSrc.Contains('$portVal -lt 1 -or $portVal -gt 65535'))
+Remove-Item -LiteralPath $f51Dir -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Host '--- удаление ярлыков (замечание 1 / находка 37) ---'
 Ok 'удаление снимает ярлык конструктора' ((Get-FunctionText 'Remove-LauncherShortcuts').Contains('Конструктор ярлыков.lnk'))
