@@ -303,6 +303,7 @@ Check 'старый check.type=country -> country.enabled' ($a.country.enabled -
 Check 'старый allow -> country.code' ($a.country.code -eq 'RU')
 Check 'onFail прочитан' ($a.onFail -eq 'warn')
 Check 'host по умолчанию выключен' ($a.host.enabled -eq $false)
+Check 'старая запись без source: поле пустое' ([string]$a.source -eq '')
 
 Write-Host '--- конструктор: новый формат сохраняется и читается ---'
 $newCfg = Join-Path $tmp 'new.json'
@@ -310,16 +311,18 @@ Save-Launchers $newCfg @([pscustomobject]@{
     id = 'b1'; label = 'B'; exePath = 'C:\b.exe'; args = '--x'
     country = @{ enabled = $true; mode = 'deny'; code = 'NL' }
     host = @{ enabled = $true; method = 'http'; host = 'corp.local'; port = 8443; url = 'https://corp.local/health'; expect = 'down'; timeoutSec = 4 }
-    onFail = 'allow'; locations = @('desktop','startmenu')
+    onFail = 'allow'; locations = @('desktop','startmenu'); source = 'ctor'
 })
 $b = @(Read-Launchers $newCfg)[0]
 Check 'страна: deny и код' (($b.country.mode -eq 'deny') -and ($b.country.code -eq 'NL'))
 Check 'хост: метод, порт, url, ожидание' (($b.host.method -eq 'http') -and ($b.host.port -eq 8443) -and ($b.host.url -eq 'https://corp.local/health') -and ($b.host.expect -eq 'down'))
 Check 'onFail allow сохранён' ($b.onFail -eq 'allow')
 Check 'места ярлыков сохранены' ((@($b.locations) -join ',') -eq 'desktop,startmenu')
+Check 'source переживает сохранение' ([string]$b.source -eq 'ctor')
 $rawJson = Get-Content -LiteralPath $newCfg -Raw -Encoding UTF8 | ConvertFrom-Json
 Check 'в файле version 3' ($rawJson.version -eq 3)
 Check 'в файле есть check.country.mode' ($rawJson.apps[0].check.country.mode -eq 'deny')
+Check 'в файле есть source' ($rawJson.apps[0].source -eq 'ctor')
 
 Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 

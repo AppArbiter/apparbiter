@@ -3,6 +3,36 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.61] — 2026-12-16
+
+### Исправлено (находка 42)
+- **Снятая галочка программы при переустановке теперь удаляет её ярлык.** При
+  слиянии `launchers.json` все прежние записи, не вошедшие в новый выбор,
+  переносились как «созданные конструктором» — установщик не различал свои записи
+  и записи конструктора, поэтому снять ярлык через установщик было нельзя.
+- `AppArbiterSetup.ps1`: записи установщика получают `source = "installer"`; при
+  переустановке не выбранные записи с `source = "installer"` удаляются из
+  `launchers.json`, их ярлыки `<label> (проверка VPN).lnk` снимаются (с
+  предупреждением). Записи конструктора (`source = "ctor"` или без поля) и старые
+  файлы без `source` сохраняются как раньше. Слияние выполняется и при пустом
+  выборе программ, если отмечен конструктор.
+- `AppArbiterShortcuts.ps1`: `Read-Launchers`/`Save-Launchers` сохраняют поле
+  `source`; новые записи конструктора получают `source = "ctor"`, при правке
+  источника запись сохраняет своё поле.
+- `USER_INSTRUCTIONS.md`, `docs/ARCHITECTURE.md`: формат `launchers.json` с
+  `source` и правило удаления снятых записей.
+
+### OpenSpec
+- `geo-launcher`: ADDED «Installer removes deselected installer shortcuts»
+  (4 сценария); дельта `installer-removes-deselected-shortcuts` заархивирована.
+
+### Проверки
+- `tools/launcher-guard-test.ps1` 101 → 113: снятая запись установщика удалена
+  вместе с ярлыком (desktop и Пуск), запись конструктора и её ярлык сохранены,
+  `source` пишется/сохраняется, legacy без `source` не трогается.
+- `tools/gate-test.ps1` 140 → 143: `source` отсутствует у старой записи,
+  переживает `Read-Launchers`/`Save-Launchers` и есть в JSON. `docs-test` 235 → 237.
+
 ## [1.20.60] — 2026-12-15
 
 ### Исправлено (находка 41)

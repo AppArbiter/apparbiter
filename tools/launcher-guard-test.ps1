@@ -161,6 +161,60 @@ Remove-Item -LiteralPath $script:DataDir -Recurse -Force -ErrorAction SilentlyCo
 
 Remove-Item -LiteralPath $script:DataDir -Recurse -Force -ErrorAction SilentlyContinue
 
+Write-Host '--- находка 42: снятая с установки запись установщика удаляется с ярлыком ---'
+$f42Root = Join-Path ([System.IO.Path]::GetTempPath()) ('arb-f42-' + [guid]::NewGuid().ToString('N'))
+$f42Desk = Join-Path $f42Root 'desktop'
+$f42Menu = Join-Path $f42Root 'programs/AppArbiter'
+$f42Data = Join-Path $f42Root 'data'
+New-Item -ItemType Directory -Path $f42Desk, $f42Menu, $f42Data -Force | Out-Null
+function Get-LauncherShortcutDir([string]$loc) {
+    if ($loc -eq 'startmenu') { return $f42Menu }
+    return $f42Desk
+}
+$script:DataDir = $f42Data
+Set-Content -LiteralPath (Join-Path $f42Desk 'A (проверка VPN).lnk') -Value 'x' -Encoding UTF8
+Set-Content -LiteralPath (Join-Path $f42Menu 'A (проверка VPN).lnk') -Value 'x' -Encoding UTF8
+Set-Content -LiteralPath (Join-Path $f42Desk 'B (проверка VPN).lnk') -Value 'x' -Encoding UTF8
+@{ version = 3; apps = @(
+    [ordered]@{ id = 'a'; label = 'A'; exePath = 'C:\a.exe'; args = ''; check = $oldCountry; locations = @('desktop', 'startmenu'); source = 'installer' },
+    [ordered]@{ id = 'b'; label = 'B'; exePath = 'C:\b.exe'; args = ''; check = $oldCountry; locations = @('desktop'); source = 'ctor' }
+) } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $f42Data 'launchers.json') -Encoding UTF8
+$script:WarnLog = @(); $script:CtorCalls = 0; $script:ShortcutCalls = @()
+Install-Launchers @{ apps = @(); locations = @('desktop'); ctor = $true }
+$j42 = Get-Content -LiteralPath (Join-Path $f42Data 'launchers.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+Ok 'находка 42: снятая запись установщика удалена' (@($j42.apps | Where-Object { $_.id -eq 'a' }).Count -eq 0)
+Ok 'находка 42: запись конструктора сохранена' (@($j42.apps | Where-Object { $_.id -eq 'b' }).Count -eq 1)
+Ok 'находка 42: source конструктора сохранён' ((@($j42.apps | Where-Object { $_.id -eq 'b' })[0].source) -eq 'ctor')
+Ok 'находка 42: ярлык A удалён с рабочего стола' (-not (Test-Path -LiteralPath (Join-Path $f42Desk 'A (проверка VPN).lnk')))
+Ok 'находка 42: ярлык A удалён из Пуска' (-not (Test-Path -LiteralPath (Join-Path $f42Menu 'A (проверка VPN).lnk')))
+Ok 'находка 42: ярлык B не тронут' (Test-Path -LiteralPath (Join-Path $f42Desk 'B (проверка VPN).lnk'))
+Ok 'находка 42: удаление попало в предупреждение' (($script:WarnLog -join ' ') -match "Ярлык 'A' снят")
+
+# выбранная запись установщика получает source=installer
+@{ version = 3; apps = @([ordered]@{ id = 'ngate2'; label = 'NGate2'; exePath = 'C:\ngate2.exe'; args = ''; check = $oldCountry; locations = @('desktop'); source = 'ctor' }) } |
+    ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $f42Data 'launchers.json') -Encoding UTF8
+$script:WarnLog = @(); $script:CtorCalls = 0; $script:ShortcutCalls = @()
+Install-Launchers @{ apps = @('ngate'); locations = @('desktop'); ctor = $false }
+$j42b = Get-Content -LiteralPath (Join-Path $f42Data 'launchers.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$sel42 = @($j42b.apps | Where-Object { $_.id -eq 'ngate' })
+Ok 'находка 42: выбранная запись помечена source=installer' ($sel42.Count -eq 1 -and $sel42[0].source -eq 'installer')
+Ok 'находка 42: соседняя запись конструктора сохранена' (@($j42b.apps | Where-Object { $_.id -eq 'ngate2' }).Count -eq 1)
+
+# старый файл без source — ничего не удаляется (как раньше)
+$f42Legacy = Join-Path $f42Root 'legacy'
+New-Item -ItemType Directory -Path $f42Legacy -Force | Out-Null
+$script:DataDir = $f42Legacy
+Set-Content -LiteralPath (Join-Path $f42Desk 'C (проверка VPN).lnk') -Value 'x' -Encoding UTF8
+@{ version = 3; apps = @([ordered]@{ id = 'c'; label = 'C'; exePath = 'C:\c.exe'; args = ''; check = $oldCountry; locations = @('desktop') }) } |
+    ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $f42Legacy 'launchers.json') -Encoding UTF8
+$script:WarnLog = @(); $script:CtorCalls = 0; $script:ShortcutCalls = @()
+Install-Launchers @{ apps = @(); locations = @('desktop'); ctor = $true }
+$j42c = Get-Content -LiteralPath (Join-Path $f42Legacy 'launchers.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+Ok 'находка 42: старая запись без source сохранена' (@($j42c.apps | Where-Object { $_.id -eq 'c' }).Count -eq 1)
+Ok 'находка 42: старый ярлык без source не удалён' (Test-Path -LiteralPath (Join-Path $f42Desk 'C (проверка VPN).lnk'))
+Ok 'находка 42: исходник помечает записи установщика' ($src.Contains("`$rec['source'] = 'installer'"))
+Remove-Item -LiteralPath $f42Root -Recurse -Force -ErrorAction SilentlyContinue
+
 Write-Host '--- удаление ярлыков (замечание 1 / находка 37) ---'
 Ok 'удаление снимает ярлык конструктора' ((Get-FunctionText 'Remove-LauncherShortcuts').Contains('Конструктор ярлыков.lnk'))
 . ([scriptblock]::Create((Get-FunctionText 'Remove-LauncherShortcuts')))

@@ -36,7 +36,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.60'
+$AppVersion   = '1.20.61'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -2049,7 +2049,7 @@ function Install-Launchers($sel) {
     # Находка 36: фактические места ярлыков каждой записи после слияния (для создания
     # и для удаления устаревших ярлыков)
     $recLocs = @{}
-    if ($entries.Count -gt 0 -or -not (Test-Path -LiteralPath $cfgPath)) {
+    if ($entries.Count -gt 0 -or $wantCtor -or -not (Test-Path -LiteralPath $cfgPath)) {
         # сохраняем правки из конструктора: проверки, аргументы и места ярлыков
         $existingApps = @()
         if (Test-Path -LiteralPath $cfgPath) {
@@ -2091,18 +2091,38 @@ function Install-Launchers($sel) {
             }
             # признак «ярлык личного VPN»: конструктор по нему требует «хост НЕдоступен»
             if ($e.ContainsKey('guard') -and $e.guard) { $rec['guard'] = $true }
+            $rec['source'] = 'installer'
             $merged += $rec
             $recLocs[[string]$e.id] = @($locs)
         }
-        # записи, созданные конструктором и не входящие в список установщика, не теряем
+        # записи конструктора (source != 'installer' или без поля) не теряем;
+        # записи установщика, снятые в этом запуске, удаляем вместе с ярлыками (находка 42)
         $knownIds = @($entries | ForEach-Object { $_.id })
+        $removedInstaller = @()
         foreach ($pa in $existingApps) {
             if (-not $pa.id) { continue }
             if ($knownIds -contains $pa.id) { continue }
+            $srcKind = ''
+            if ($pa.PSObject.Properties.Name -contains 'source') { $srcKind = [string]$pa.source }
+            if ($srcKind -eq 'installer') { $removedInstaller += $pa; continue }
             $merged += $pa
         }
         @{ version = 3; apps = $merged } | ConvertTo-Json -Depth 8 | Set-Content -Path $cfgPath -Encoding UTF8
         Show-Ok "Конфиг лаунчеров: $cfgPath"
+        foreach ($pa in $removedInstaller) {
+            $remLabel = [string]$pa.label
+            Show-Warn ("Ярлык '{0}' снят вместе с записью установщика." -f $remLabel)
+            if (-not $remLabel) { continue }
+            foreach ($loc in @('desktop', 'startmenu')) {
+                $dir = Get-LauncherShortcutDir $loc
+                if (-not $dir) { continue }
+                $lnkPath = Join-Path $dir ($remLabel + ' (проверка VPN).lnk')
+                if (Test-Path -LiteralPath $lnkPath) {
+                    Remove-Item -LiteralPath $lnkPath -Force -ErrorAction SilentlyContinue
+                    if (-not (Test-Path -LiteralPath $lnkPath)) { Show-Info ("Удалён ярлык снятой программы: {0}" -f $lnkPath) }
+                }
+            }
+        }
     }
 
     $scriptPath = Join-Path (Join-Path $DataDir 'launchers') $LauncherScript

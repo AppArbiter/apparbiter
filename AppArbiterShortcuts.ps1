@@ -14,7 +14,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppName    = 'AppArbiter'
-$AppVersion = '1.20.60'
+$AppVersion = '1.20.61'
 $AppTitle   = "$AppName $AppVersion — конструктор ярлыков"
 $DataDir    = Join-Path $env:ProgramData 'AppArbiter'
 if (-not $ConfigPath) { $ConfigPath = Join-Path $DataDir 'launchers.json' }
@@ -111,6 +111,7 @@ function Read-Launchers([string]$Path) {
             host      = $hostc
             onFail    = $onFail
             guard     = [bool](Get-Prop $a 'guard')
+            source    = [string](Get-Prop $a 'source')
             locations = @($locs)
         }
     }
@@ -120,7 +121,7 @@ function Read-Launchers([string]$Path) {
 function Save-Launchers([string]$Path, $Apps) {
     $out = @()
     foreach ($a in @($Apps)) {
-        $out += [ordered]@{
+        $rec = [ordered]@{
             id        = $a.id
             label     = $a.label
             exePath   = $a.exePath
@@ -145,6 +146,9 @@ function Save-Launchers([string]$Path, $Apps) {
             guard     = [bool]$a.guard
             locations = @($a.locations)
         }
+        # source переживает сохранение конструктором (находка 42); у старых записей поля нет
+        if ($a.PSObject.Properties.Name -contains 'source' -and [string]$a.source) { $rec['source'] = [string]$a.source }
+        $out += $rec
     }
     $dir = Split-Path -Parent $Path
     if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -Path $dir -ItemType Directory -Force | Out-Null }
@@ -678,6 +682,7 @@ $btnAdd.add_Click({
     $res = Show-EntryCard $null
     if (-not $res) { return }
     $res | Add-Member -NotePropertyName id -NotePropertyValue (New-EntryId $res.label) -Force
+    $res | Add-Member -NotePropertyName source -NotePropertyValue 'ctor' -Force
     $script:Apps = @($script:Apps) + $res
     Save-Launchers $ConfigPath $script:Apps
     Refresh-List
@@ -691,6 +696,9 @@ $btnEdit.add_Click({
     $res = Show-EntryCard $cur
     if (-not $res) { return }
     $res | Add-Member -NotePropertyName id -NotePropertyValue $id -Force
+    if ($cur -and $cur.PSObject.Properties.Name -contains 'source' -and [string]$cur.source) {
+        $res | Add-Member -NotePropertyName source -NotePropertyValue ([string]$cur.source) -Force
+    }
     $script:Apps = @($script:Apps | Where-Object { $_.id -ne $id }) + $res
     Save-Launchers $ConfigPath $script:Apps
     Refresh-List

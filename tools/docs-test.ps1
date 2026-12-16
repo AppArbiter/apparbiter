@@ -218,6 +218,8 @@ Check 'находка 21: ARCHITECTURE — чек-лист раннего отк
 Check 'находка 40: ARCHITECTURE — отмена в окне выбора прерывает установку' ((Read-Text 'docs/ARCHITECTURE.md').Contains('«Отмена» в окне выбора состава или клиентов → «Установка отменена.», консольного вопроса нет'))
 Check 'находка 40: USER_INSTRUCTIONS — отмена в окне выбора прерывает установку' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('**Отмена** в окне выбора состава или клиентов прерывает установку'))
 Check 'находка 41: ARCHITECTURE — карточка отвечает при поиске exe' ((Read-Text 'docs/ARCHITECTURE.md').Contains('во время поиска карточка «AppArbiter — установка» отвечает'))
+Check 'находка 42: ARCHITECTURE — source в launchers.json и удаление снятых записей' ((Read-Text 'docs/ARCHITECTURE.md').Contains('`source: "installer" | "ctor"` — источник записи (находка 42)'))
+Check 'находка 42: USER_INSTRUCTIONS — source в launchers.json' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('`source: "installer" | "ctor"` — кто создал запись'))
 Check 'находка 31: ARCHITECTURE — службы установщика/Status по правилам монитора' ((Read-Text 'docs/ARCHITECTURE.md').Contains('(`Get-ClientServices`) вычисляются по той же логике, что `Resolve-AppConfig` монитора'))
 Check 'находка 32: ARCHITECTURE — уже «Вручную» пропускаются до Set-Service' ((Read-Text 'docs/ARCHITECTURE.md').Contains('`Apply-ServiceStartup` пропускает до `Set-Service`: тип не меняется, служба не останавливается'))
 Check 'находка 32: USER_INSTRUCTIONS — службы уже «Вручную» не трогаются' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('Службы, которые уже стоят «Вручную», установщик не трогает: тип не меняется и служба'))
