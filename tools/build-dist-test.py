@@ -2,6 +2,7 @@
 """build-dist-test.py — защита путей, маркер и атомарность сборки (находка 06)."""
 import importlib.util
 import json
+import re
 import shutil
 import subprocess
 import tarfile
@@ -90,6 +91,18 @@ def main() -> int:
         check("пути манифеста macOS существуют в архиве", all(v in mnames for v in mac_manifest["docs"].values()), str(mac_manifest.get("docs")))
         check("манифест Windows: user и quickstartWindows", win_manifest["docs"].get("user") == "docs/USER_INSTRUCTIONS.md" and win_manifest["docs"].get("quickstartWindows") == "QUICKSTART.md", str(win_manifest.get("docs")))
         check("манифест macOS: agent и quickstartMacos", mac_manifest["docs"].get("agent") == "AGENT-GUIDE.md" and mac_manifest["docs"].get("quickstartMacos") == "QUICKSTART.md", str(mac_manifest.get("docs")))
+        # находка 22: в архиве нет markdown-ссылок, которые после переноса ведут на тот же файл
+        self_links = []
+        link_re = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)")
+        for md in sorted(dist.rglob("*.md")):
+            text = md.read_text(encoding="utf-8-sig")
+            for label, target in link_re.findall(text):
+                if target.startswith(("http://", "https://", "#", "mailto:")):
+                    continue
+                tp = (md.parent / target.split("#")[0]).resolve()
+                if tp == md.resolve():
+                    self_links.append(f"{md.relative_to(dist)} -> {target}")
+        check("сборка Windows: нет ссылок на самих себя", not self_links, "; ".join(self_links))
 
         (dist / "extra.txt").write_text("stale", encoding="utf-8")
         r = run("--out", str(dist))

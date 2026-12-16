@@ -3,6 +3,35 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.81] — 2026-12-16
+
+### Исправлено (находка 22)
+- **`USER_INSTRUCTIONS.md` приведён к фактическому поведению.** Исправлены советы,
+  ведущие к неверным действиям: удаление папки данных — через `-Action Uninstall`
+  (а не `Remove-Item` при `Deny` для `Users`); `groups[].members` содержит id клиентов,
+  а не службы; примеры логов — реальные строки `service: … exited, will stop …` /
+  `service: … stopped`; по умолчанию установщик ставит рабочую четвёрку и Happ.
+- **UI и конфигурация.** Вкладки редактора — «Личное ПО», «Рабочее ПО», «Службы»
+  (без галочки «наблюдать»); меню трея включает «Редактор конфигурации…»,
+  «Конструктор ярлыков…», «О программе»; `onFail = block` — блок с OK без кнопки «Да»;
+  список ярлыков — каталог ∩ найденные exe; описаны конструктор и `launchers.json` v3.
+- **Форматы и оценки.** `stats.log` — `yyyy-MM-dd HH:mm:ss  <victim>` (≈ 26 байт/строка,
+  ≈ 0,95 МБ в год вместо «40 КБ»); строка запуска — `AppArbiter <версия> started (…)`
+  без `v`; версия хранится в пяти файлах (добавлен `AppArbiterShortcuts.ps1`);
+  защищены пять скриптов + каталог и лаунчер.
+- **История и ссылки.** Раздел «Что нового» (1.13–1.20) убран из руководства
+  (история — в CHANGELOG); убраны dev-ссылки `openspec/`, `tools/`, `macos/tests/`;
+  `docs/VPN_CLIENT_CATALOG.md` — пометка «(не тестировался)»; в `docs/QUICKSTART.md`
+  и руководстве убрана ссылка на `macos/QUICKSTART.md` (само-ссылка в Windows-архиве).
+- **Сборка.** `build-dist.py`: `fix_links` больше не переписывает ссылку на сам файл;
+  `build-dist-test.py` 29 → 30 (нет само-ссылок в архиве).
+- **Проверки.** `docs-test` 290 → 306 (меню трея, вкладки, форматы логов, отсутствие
+  dev-ссылок и старых советов).
+
+### OpenSpec
+- `public-repo-hygiene`: ADDED «User instructions match shipped behavior» (3 сценария);
+  дельта `user-guide-factual-accuracy` заархивирована.
+
 ## [1.20.80] — 2026-12-16
 
 ### Исправлено (находка 69)

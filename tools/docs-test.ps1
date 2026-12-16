@@ -351,6 +351,27 @@ Check 'находка 68: редактор пишет editor.log в DataDir' ((R
 Check 'находка 68: ARCHITECTURE — мутекс трея Local' ((Read-Text 'docs/ARCHITECTURE.md').Contains('Local\AppArbiterTray_v1'))
 Check 'находка 69: INSTALL.cmd экранирует апостроф в пути' ((Read-Text 'INSTALL.cmd').Contains("%HERE:'=''%") -and (Read-Text 'INSTALL.cmd').Contains("%SELF:'=''%"))
 Check 'находка 69: обёртки возвращают код' ((Read-Text 'Install-AppArbiter.ps1').Contains('exit $LASTEXITCODE') -and (Read-Text 'Install-Tray.ps1').Contains('exit $LASTEXITCODE'))
+# находка 22: USER_INSTRUCTIONS — фактура, UI, логи и ссылки сверяются с кодом
+$ui22 = Read-Text 'USER_INSTRUCTIONS.md'
+$tray22 = Read-Text 'TrayIcon.ps1'
+$menuLabels22 = @([regex]::Matches($tray22, "ToolStripMenuItem\s+'([^']+)'") | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+$menuMissing22 = @($menuLabels22 | Where-Object { $_.Length -gt 0 -and -not $ui22.Contains($_) })
+Check 'находка 22: все пункты меню трея описаны в руководстве' (@($menuMissing22).Count -eq 0)
+Check 'находка 22: вкладки редактора — Личное ПО / Рабочее ПО / Службы' ($ui22.Contains('**Личное ПО**') -and $ui22.Contains('**Рабочее ПО**') -and $ui22.Contains('**Службы**') -and -not $ui22.Contains('Галочка «наблюдать» включает'))
+Check 'находка 22: onFail=block без кнопки Да' ($ui22.Contains('только кнопка OK, без «Да»') -and -not $ui22.Contains('«Да» — осознанный запуск (пишется в лог)'))
+Check 'находка 22: stats.log — фактический формат' ($ui22.Contains('2026-10-15 12:34:56  Happ') -and -not $ui22.Contains('12:34:56.789'))
+Check 'находка 22: оценка stats.log ≈0,95 МБ' ($ui22.Contains('0,95 МБ в год') -and -not $ui22.Contains('40 КБ в год'))
+Check 'находка 22: строка запуска без v и фиксированной версии' (-not $ui22.Contains('AppArbiter v1.15.0') -and $ui22.Contains('AppArbiter <версия> started'))
+Check 'находка 22: пять файлов версии' ($ui22.Contains('в пяти файлах') -and $ui22.Contains('AppArbiterShortcuts.ps1'))
+Check 'находка 22: логи служб — реальные строки' ($ui22.Contains('service: Happ exited, will stop HappService in 2s') -and -not $ui22.Contains('detected as stopped') -and -not $ui22.Contains('stop skipped') -and -not $ui22.Contains('status query failed: Access denied'))
+Check 'находка 22: members — id клиентов, не службы' (-not $ui22.Contains('**нет** имён служб') -and $ui22.Contains('`groups[].members` содержит **id клиентов**'))
+Check 'находка 22: ручное удаление — через Uninstall, не Remove-Item' (-not $ui22.Contains('Remove-Item C:\ProgramData\AppArbiter -Recurse -Force') -and $ui22.Contains('-Action Uninstall'))
+Check 'находка 22: USER без dev-ссылок' (-not $ui22.Contains('openspec/') -and -not $ui22.Contains('tools/') -and -not $ui22.Contains('macos/tests'))
+Check 'находка 22: защищённые скрипты — пять' ($ui22.Contains('пять скриптов') -and $ui22.Contains('AppArbiterShortcuts.ps1'))
+Check 'находка 22: каталог — пометка (не тестировался)' ((Read-Text 'docs/VPN_CLIENT_CATALOG.md').Contains('(не тестировался)') -and -not (Read-Text 'docs/VPN_CLIENT_CATALOG.md').Contains('«не проверялся»'))
+Check 'находка 22: VPN_CLIENT_CATALOG без dev-пути' (-not (Read-Text 'docs/VPN_CLIENT_CATALOG.md').Contains('openspec/'))
+Check 'находка 22: ARCH — stats.log без миллисекунд/40 КБ' (-not (Read-Text 'docs/ARCHITECTURE.md').Contains('12:34:56.789') -and -not (Read-Text 'docs/ARCHITECTURE.md').Contains('~40 КБ в год') -and (Read-Text 'docs/ARCHITECTURE.md').Contains('0,95 МБ в год'))
+Check 'находка 22: build-dist не делает само-ссылок' ((Read-Text 'tools/build-dist.py').Contains('candidates[0].resolve() == md.resolve()'))
 
 Check 'инструмент repo-meta' (Test-Path (Join-Path $repo 'tools/repo-meta.py'))
 Check 'CI: шаг метаданных' ((Read-Text '.github/workflows/docs.yml').Contains('repo-meta.py'))

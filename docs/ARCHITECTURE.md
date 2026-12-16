@@ -1,6 +1,6 @@
 # AppArbiter — техническое описание для передачи в разработку
 
-**Версия:** 1.20.80
+**Версия:** 1.20.81
 **Платформа:** Windows 10/11
 **Стек:** PowerShell 5.1 + C# (inline через `Add-Type`)
 
@@ -129,7 +129,7 @@ C:\ProgramData\AppArbiter\
   ```
 - Пишет в `stats.log` в формате:
   ```
-  YYYY-MM-DD HH:mm:ss.fff  <victim>  <conflict>
+  YYYY-MM-DD HH:mm:ss  <victim>
   ```
 - Потокобезопасен (`lock`).
 - При первом создании `monitor.log` пишет BOM (UTF-8), чтобы PowerShell корректно читал.
@@ -473,14 +473,14 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force
 
 ### 7.2. `stats.log`
 
-Формат: `YYYY-MM-DD HH:mm:ss.fff  <victim>  <conflict>`
+Формат: `YYYY-MM-DD HH:mm:ss  <victim>`
 
 Пример:
 ```
-2026-10-15 12:34:56.789  Happ  ngateclient
+2026-10-15 12:34:56  Happ
 ```
 
-Используется треем для окна «Статистика». Не ротируется — при 100 конфликтах в день ~40 КБ в год.
+Используется треем для окна «Статистика». Не ротируется — при 100 конфликтах в день ≈ 0,95 МБ в год (≈ 26 байт на строку).
 
 ### 7.3. `tray.log`
 

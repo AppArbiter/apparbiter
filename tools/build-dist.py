@@ -61,7 +61,7 @@ MACOS_LAYOUT = [
     ("LICENSE", "LICENSE"),
 ]
 
-LINK_RE = re.compile(r"\]\(([^)\s]+)\)")
+LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)")
 
 
 def read_version() -> str:
@@ -98,7 +98,7 @@ def fix_links(out: Path) -> list[str]:
         original = text
 
         def repl(m: re.Match) -> str:
-            target = m.group(1)
+            label, target = m.group(1), m.group(2)
             if target.startswith(("http://", "https://", "#", "mailto:")):
                 return m.group(0)
             path_part, _, anchor = target.partition("#")
@@ -109,10 +109,13 @@ def fix_links(out: Path) -> list[str]:
             candidates = by_name.get(Path(path_part).name, [])
             if len(candidates) != 1:
                 return m.group(0)
+            if candidates[0].resolve() == md.resolve():
+                # ссылка ведёт на сам файл после переноса — оставляем текст, не само-ссылку
+                return label
             new = Path(
                 os.path.relpath(candidates[0], md.parent)
             ).as_posix()
-            return "](" + new + ("#" + anchor if anchor else "") + ")"
+            return "[" + label + "](" + new + ("#" + anchor if anchor else "") + ")"
 
         text = LINK_RE.sub(repl, text)
         if text != original:
@@ -126,7 +129,7 @@ def check_links(out: Path) -> list[str]:
     broken = []
     for md in sorted(out.rglob("*.md")):
         text = md.read_bytes().decode("utf-8-sig")
-        for target in LINK_RE.findall(text):
+        for _, target in LINK_RE.findall(text):
             if target.startswith(("http://", "https://", "#", "mailto:")):
                 continue
             path_part = target.partition("#")[0]
