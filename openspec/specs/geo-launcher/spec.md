@@ -791,3 +791,17 @@ HTTP-проверка хоста SHALL следовать редиректам (
 
 - **WHEN** в существующей записи port не число или вне 1..65535, timeout вне 1..30
 - **THEN** Gate использует 443 и 3 соответственно
+
+### Requirement: macOS launch fallback by config path
+
+Запасной запуск приложения в `AppArbiterGate.sh` (`gate_launch`) SHALL после неудачи `open -b <bundle id>` открывать путь из конфига (`open <путь>`), а поиск по имени (`open -a <basename>`) SHALL использоваться только третьим уровнем, если открыть путь не удалось.
+
+#### Scenario: Bundle id failed
+
+- **WHEN** `open -b <id>` завершился ошибкой
+- **THEN** второй вызов — `open <путь из конфига>`, не `open -a <имя>`
+
+#### Scenario: Path failed
+
+- **WHEN** не сработали и `-b`, и путь
+- **THEN** только тогда вызывается `open -a <basename>`

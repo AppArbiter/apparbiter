@@ -63,6 +63,8 @@ cat > "$STUB/open" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" >> "$STUB_LOG"
 [ "${FAKE_OPEN_FAIL-}" = '1' ] && exit 1
+if [ "${FAKE_OPEN_FAIL_B-}" = '1' ] && [ "$1" = '-b' ]; then exit 1; fi
+if [ "${FAKE_OPEN_FAIL_PATH-}" = '1' ] && [ "$1" != '-b' ] && [ "$1" != '-a' ]; then exit 1; fi
 exit 0
 EOF
 chmod +x "$STUB/curl" "$STUB/osascript" "$STUB/open"
@@ -483,6 +485,23 @@ rm -f "$APPARBITER_LOG_DIR/launcher.log" "$STUB_LOG"
 gate_main 'happ2'
 assert_eq 'сторож HTTP: 403 → cancel' "$(sed -n 's/.*action=\([a-z]*\).*/\1/p' "$APPARBITER_LOG_DIR/launcher.log")" 'cancel'
 assert_true 'сторож HTTP: окно блокировки' "$(grep -q 'заблокирован' "$STUB_LOG" && echo 1 || echo 0)"
+
+printf '\nЗапасной запуск по пути из конфига (находка 62):\n'
+: > "$STUB_LOG"
+FAKE_OPEN_FAIL_B=1
+export FAKE_OPEN_FAIL_B
+gate_launch 'com.example.app' '/Applications/Corp.app'
+unset FAKE_OPEN_FAIL_B
+LOG62=$(cat "$STUB_LOG")
+assert_true 'запасной запуск: сначала open -b' "$(printf '%s' "$LOG62" | sed -n '1p' | grep -q '^-b ' && echo 1 || echo 0)"
+assert_true 'запасной запуск: затем путь из конфига' "$(printf '%s' "$LOG62" | sed -n '2p' | grep -q '^/Applications/Corp.app$' && echo 1 || echo 0)"
+assert_true 'запасной запуск: нет open -a по имени' "$(printf '%s' "$LOG62" | grep -q '^-a ' && echo 0 || echo 1)"
+: > "$STUB_LOG"
+FAKE_OPEN_FAIL_PATH=1
+export FAKE_OPEN_FAIL_PATH
+gate_launch '' '/Applications/Corp.app'
+unset FAKE_OPEN_FAIL_PATH
+assert_true 'запасной запуск: имя — только третий уровень' "$(grep -q '^-a Corp$' "$STUB_LOG" && echo 1 || echo 0)"
 
 printf '\nИТОГ: %s PASS, %s FAIL\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1

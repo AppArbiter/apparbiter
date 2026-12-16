@@ -3,6 +3,24 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.75] — 2026-12-16
+
+### Исправлено (находка 62)
+- **macOS: запасной запуск идёт по пути из конфига, а не по имени.** Если
+  `open -b <bundle id>` не сработал, Gate открывал `open -a <basename>` через
+  LaunchServices и мог запустить другую копию приложения.
+- `AppArbiterGate.sh`: `gate_launch` — `open -b <id>` → `open <путь>` →
+  `open -a <имя>` (имя только третьим уровнем).
+- `macos/tests/gate-test.sh` 166 → 170: заглушка `open` падает на `-b` и на пути;
+  проверяется порядок: `-b`, затем путь, затем имя; `docs-test` 268 → 269.
+
+### OpenSpec
+- `geo-launcher`: ADDED «macOS launch fallback by config path» (2 сценария);
+  дельта `macos-launch-fallback-path` заархивирована.
+
+### Проверки
+- `sh macos/tests/gate-test.sh` — 170 PASS; `sh tools/check-sh.sh` — 0 находок.
+
 ## [1.20.74] — 2026-12-16
 
 ### Исправлено (находка 61)

@@ -17,7 +17,7 @@
 #   APPARBITER_DATA_DIR, APPARBITER_LOG_DIR, APPARBITER_CONF
 #   APPARBITER_CURL, APPARBITER_OSASCRIPT, APPARBITER_OPEN
 
-G_VERSION='macos-1.83'
+G_VERSION='macos-1.84'
 G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}"
 G_LOG_DIR="${APPARBITER_LOG_DIR:-$HOME/Library/Logs/AppArbiter}"
 G_CONF="${APPARBITER_CONF:-$G_DATA_DIR/launchers.conf}"
@@ -781,8 +781,17 @@ gate_launch() {
             return 0
         fi
     fi
-    _l_name=$(basename "$2" .app)
-    "$G_OPEN" -a "$_l_name" 2>/dev/null
+    # Запасной вариант — путь из конфига, а не поиск по имени в LaunchServices
+    # (находка 62: open -a <имя> мог запустить другую копию приложения).
+    if [ -n "$2" ]; then
+        if "$G_OPEN" "$2" 2>/dev/null; then
+            return 0
+        fi
+        _l_name=$(basename "$2" .app)
+        "$G_OPEN" -a "$_l_name" 2>/dev/null
+        return $?
+    fi
+    return 1
 }
 
 # ---------- основной поток ----------
