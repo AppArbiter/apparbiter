@@ -1,4 +1,4 @@
-# monitor-guard-test.ps1 — поведение монитора по исходнику AppArbiter.ps1.
+﻿# monitor-guard-test.ps1 — поведение монитора по исходнику AppArbiter.ps1.
 # C#-класс ProcessGuard/ServiceManager использует Windows API и в Linux-харнессе
 # не компилируется, поэтому проверяется структура кода: какие ветки и вызовы есть.
 # Контракт — openspec/specs/process-conflict-guard и service-sync.
@@ -177,6 +177,22 @@ Ok 'OnProcessStart: общее имя с personal → обработка как 
 Write-Host '--- находка 55: learned ignore без пути не действует ---'
 Ok 'Attribute: ignore без PathContains пропускается' ($src.Contains('if (r.Action == "ignore" && !string.IsNullOrEmpty(r.PathContains) && LearnedMatches(r, name, path, parentName)) return "ignore";'))
 Ok 'Resolve-AppConfig: ignore без pathContains не передаётся в монитор' ($src.Contains("if ([string]`$r.action -eq 'ignore' -and -not ([string]`$pc).Trim())") -and $src.Contains('learned ignore без pathContains'))
+
+Write-Host '--- 1.20.86: процессы служб (Session 0) не убиваются ---'
+$isSvc86 = Get-Method 'IsServiceSession'
+$noteSvc86 = Get-Method 'NoteServiceProcess'
+$isRun86 = Get-Method 'IsRunning'
+$handle86 = Get-Method 'HandlePersonal'
+$workRun86 = Get-Method 'WorkRunning'
+Ok 'IsServiceSession: SessionId == 0' ($isSvc86.Contains('p.SessionId == 0') -and $isSvc86.Contains('Process.GetProcessById(pid)'))
+Ok 'NoteServiceProcess: лог один раз на имя' ($noteSvc86.Contains('_serviceSkipLogged.Add(name)') -and $noteSvc86.Contains("service-process: пропуск '"))
+Ok 'OnProcessStart пропускает процесс службы до матчинга' ($onStart.Contains('int pid = Convert.ToInt32(e.NewEvent.Properties["ProcessID"].Value);') -and $onStart.IndexOf('IsServiceSession(pid)') -gt 0 -and $onStart.IndexOf('IsServiceSession(pid)') -lt $onStart.IndexOf('if (_workNames.Contains(name))'))
+Ok 'HandlePersonal пропускает процесс службы' ($handle86.Contains('if (IsServiceSession(pid)) { NoteServiceProcess(name, pid); return; }'))
+Ok 'CheckInitialState пропускает процесс службы' ($checkInit.Contains('if (IsServiceSession(pid)) { NoteServiceProcess(name, pid); continue; }'))
+Ok 'PersonalRunning пропускает процесс службы' ($persRun.Contains('if (IsServiceSession(p)) continue;'))
+Ok 'WorkRunning пропускает процесс службы' ($workRun86.Contains('if (IsServiceSession(pid)) continue;'))
+Ok 'IsRunning не считает процесс службы запущенным GUI' ($isRun86.Contains('if (!IsServiceSession(pid)) return true;'))
+Ok 'KillNewcomer/KillAndWarn/KillFirstAmbiguous защищены' ($killNew.Contains('if (IsServiceSession(pid))') -and $killWarn.Contains('if (IsServiceSession(pid))') -and $killAmb.Contains('if (IsServiceSession(pid))'))
 
 Write-Host "итог: $script:pass ok, $script:fail FAIL"
 if ($script:fail -gt 0) { exit 1 }

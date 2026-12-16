@@ -345,7 +345,7 @@ foreach ($line68 in ((Read-Text 'docs/VPN_CLIENT_CATALOG.md') -split "`n")) {
 }
 Check 'находка 68: confidence каталога = маркеру таблицы' (@($bad68).Count -eq 0)
 Check 'находка 68: AmneziaVPN-service в документе' ((Read-Text 'docs/VPN_CLIENT_CATALOG.md').Contains('`AmneziaVPN-service`'))
-Check 'находка 68: serviceOnly в каталоге (5 матчеров, включая happd)' (([regex]::Matches((Read-Text 'clients.catalog.json'), '"serviceOnly": true')).Count -eq 5 -and (Read-Text 'clients.catalog.json').Contains('"name": "happd", "serviceOnly": true'))
+Check 'находка 68: serviceOnly в каталоге (6 матчеров, включая happd и ivpn-service)' (([regex]::Matches((Read-Text 'clients.catalog.json'), '"serviceOnly": true')).Count -eq 6 -and (Read-Text 'clients.catalog.json').Contains('"name": "happd", "serviceOnly": true') -and (Read-Text 'clients.catalog.json').Contains('"name": "ivpn-service", "serviceOnly": true'))
 Check 'находка 68: нет мёртвых MaxLogBytes/StartupGraceSec' (-not (Read-Text 'AppArbiter.ps1').Contains('$MaxLogBytes') -and -not (Read-Text 'AppArbiter.ps1').Contains("Match('StartupGraceSec')") -and -not (Read-Text 'AppArbiterSetup.ps1').Contains("-contains 'StartupGraceSec'"))
 Check 'находка 68: редактор пишет editor.log в DataDir' ((Read-Text 'AppArbiterConfig.ps1').Contains("Join-Path `$DataDir 'editor.log'"))
 Check 'находка 68: ARCHITECTURE — мутекс трея Local' ((Read-Text 'docs/ARCHITECTURE.md').Contains('Local\AppArbiterTray_v1'))
@@ -494,6 +494,15 @@ Check 'фидбек: руководство — меню, статус, авто
 Check 'фидбек: happd serviceOnly и fallback' ((Read-Text 'clients.catalog.json').Contains('"name": "happd", "serviceOnly": true') -and $tray.Contains('-and $m.serviceOnly') -and (Read-Text 'docs/ARCHITECTURE.md').Contains('happd` в каталоге помечен `serviceOnly: true'))
 Check 'фидбек: ARCH — новые пункты, статус, docs' ((Read-Text 'docs/ARCHITECTURE.md').Contains('Открыть папку программы') -and (Read-Text 'docs/ARCHITECTURE.md').Contains('Copy-Documentation') -and (Read-Text 'docs/ARCHITECTURE.md').Contains('Format-StatusProcesses'))
 Check 'фидбек: AGENT-GUIDE и каталог обновлены' ((Read-Text 'docs/AGENT-GUIDE.md').Contains('«Рабочее ПО»') -and (Read-Text 'docs/VPN_CLIENT_CATALOG.md').Contains('Happ `happd`'))
+
+Write-Host '--- 1.20.86: процессы служб (Session 0) не убиваются ---'
+$mon86 = Read-Text 'AppArbiter.ps1'
+Check '1.20.86: IsServiceSession проверяет SessionId == 0' ($mon86.Contains('private static bool IsServiceSession(int pid)') -and $mon86.Contains('return p.SessionId == 0;'))
+Check '1.20.86: NoteServiceProcess — лог один раз на имя' ($mon86.Contains('private static void NoteServiceProcess(string name, int pid)') -and $mon86.Contains("_serviceSkipLogged.Add(name)") -and $mon86.Contains("service-process: пропуск '"))
+Check '1.20.86: guard в OnProcessStart/HandlePersonal/KillNewcomer/KillAndWarn/KillFirstAmbiguous/CheckInitialState' (([regex]::Matches($mon86, 'if \(IsServiceSession\(pid\)\)')).Count -ge 6)
+Check '1.20.86: PersonalRunning/WorkRunning/IsRunning игнорируют Session 0' ($mon86.Contains('if (IsServiceSession(p)) continue;') -and $mon86.Contains('if (IsServiceSession(pid)) continue;') -and $mon86.Contains('if (!IsServiceSession(pid)) return true;'))
+Check '1.20.86: ivpn-service в каталоге serviceOnly' ((Read-Text 'clients.catalog.json').Contains('"name": "ivpn-service", "serviceOnly": true'))
+Check '1.20.86: документация про Session 0 guard' ((Read-Text 'docs/ARCHITECTURE.md').Contains('Процессы служб (Session 0) не убиваются') -and (Read-Text 'docs/VPN_CLIENT_CATALOG.md').Contains('IVPN `ivpn-service`') -and (Read-Text 'USER_INSTRUCTIONS.md').Contains('service-process: пропуск'))
 
 Write-Host '--- поставка ---'
 $dist = Read-Text 'tools/build-dist.py'

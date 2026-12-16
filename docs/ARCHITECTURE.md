@@ -1,6 +1,6 @@
 # AppArbiter — техническое описание для передачи в разработку
 
-**Версия:** 1.20.85
+**Версия:** 1.20.86
 **Платформа:** Windows 10/11
 **Стек:** PowerShell 5.1 + C# (inline через `Add-Type`)
 
@@ -107,7 +107,8 @@ C:\ProgramData\AppArbiter\
   - если найдены — убивает новичка через `taskkill /F /T /PID` (дерево процессов); правило симметрично: рабочий старт при активном личном закрывает рабочий процесс (лог `conflict: … [newcomer]`), личный при активном рабочем — личный; приоритет у уже работающей группы;
   - пишет в `monitor.log` и `stats.log`;
   - показывает `MessageBox` в отдельном STA-потоке: одно окно на серию убийств (жертвы копятся ~0,7 с и перечисляются в одном окне «Закрыто: Happ, xray»); пока окно открыто — новых окон нет; повторные события по PID окно не дублируют.
-- **Демоны служб не матчатся (фидбек 16.12).** `happd` в каталоге помечен `serviceOnly: true` (как `tailscaled`, `mullvad-*`, `zerotier-one_x64`), поэтому монитор не пытается убить процесс службы `HappService` через `taskkill` (раньше это давало `ERROR: could not kill 'happd'` и лишние строки в `stats.log` каждую минуту); службой управляет только `ServiceManager` через `ServiceController`.
+- **Демоны служб не матчатся (фидбек 16.12).** `happd` в каталоге помечен `serviceOnly: true` (как `ivpn-service`, `tailscaled`, `mullvad-*`, `zerotier-one_x64`), поэтому монитор не пытается убить процесс службы `HappService` через `taskkill` (раньше это давало `ERROR: could not kill 'happd'` и лишние строки в `stats.log` каждую минуту); службой управляет только `ServiceManager` через `ServiceController`.
+- **Процессы служб (Session 0) не убиваются (1.20.86).** `ProcessGuard.IsServiceSession` проверяет `Process.SessionId == 0`; такие процессы пропускаются в `OnProcessStart`, `HandlePersonal`, `KillNewcomer`, `KillAndWarn`, `KillFirstAmbiguous`, `CheckInitialState`, а `PersonalRunning`, `WorkRunning` и `IsRunning` не считают их запущенными GUI-клиентами. При первом пропуске имени пишется `service-process: пропуск '<name>' (pid=…) — процесс службы (Session 0), им управляет ServiceManager`; повторные рестарты службы не засоряют `monitor.log`/`stats.log`. Это общая защита для служб с тем же именем процесса, что у GUI (`wireguard`, `v2rayA`, `netbird`, `freelan`), в дополнение к `serviceOnly` в каталоге.
 - **Стартовая проверка** (`CheckInitialState`): если на момент запуска монитора работает рабочая группа, завершаются обнаруженные процессы личной группы; если рабочая не запущена — личные не трогаются (спека `process-conflict-guard`).
 
 ### 3.3. `ServiceManager` — синхронизация служб

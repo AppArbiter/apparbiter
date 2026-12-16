@@ -495,6 +495,12 @@ Check 'serviceOnly: GUI tailscale-ipn остаётся в PersonalNames' ($pn68 
 Check 'serviceOnly: службы клиентов сохраняются' ((@($c.ServiceNames) -contains 'Tailscale') -and (@($c.ServiceNames) -contains 'MullvadVPN') -and (@($c.ServiceNames) -contains 'ZeroTierOneService'))
 Check 'serviceOnly: в MatcherSpecs нет tailscaled' (@($c.MatcherSpecs | Where-Object { $_ -like "*`ttailscaled`t*" }).Count -eq 0)
 
+Write-Host '--- 1.20.86: ivpn-service serviceOnly ---'
+$cIv86 = WithConfig ([pscustomobject]@{ activeClients = @('ivpn') })
+Check 'serviceOnly: ivpn-service не в PersonalNames' (@($cIv86.PersonalNames) -notcontains 'ivpn-service')
+Check 'serviceOnly: GUI ivpn остаётся в PersonalNames' (@($cIv86.PersonalNames) -contains 'ivpn')
+Check 'serviceOnly: служба IVPN сохраняется в ServiceNames' (@($cIv86.ServiceNames) -contains 'IVPN')
+
 Remove-Item $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host ''
 Write-Host ("Итого: {0} ok, {1} FAIL" -f $script:pass, $script:fail)

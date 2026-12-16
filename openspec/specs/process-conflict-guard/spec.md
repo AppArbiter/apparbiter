@@ -261,12 +261,11 @@
 
 ### Requirement: Service-only processes excluded from matcher specs
 
-`Resolve-AppConfig` SHALL исключать из `WorkNames`, `PersonalNames` и `MatcherSpecs` матчеры с `serviceOnly: true` (Happ `happd`, Tailscale `tailscaled`, Mullvad `mullvad-gui`/`mullvad-daemon`, ZeroTier `zerotier-one_x64`), сохраняя службы в `ServiceApps`/`ServiceNames`. Трей SHALL также скрывать такие процессы в «Статус приложений». Каталог SHALL помечать такие процессы `serviceOnly: true`, а редактор SHALL писать `editor.log` в `$DataDir` и ставить `trap` до загрузки WinForms.
-
+`Resolve-AppConfig` SHALL исключать из `WorkNames`, `PersonalNames` и `MatcherSpecs` матчеры с `serviceOnly: true` (Happ `happd`, IVPN `ivpn-service`, Tailscale `tailscaled`, Mullvad `mullvad-gui`/`mullvad-daemon`, ZeroTier `zerotier-one_x64`), сохраняя службы в `ServiceApps`/`ServiceNames`. Трей SHALL скрывать такие процессы в «Статус приложений».
 #### Scenario: Daemons are not matchers
 
-- **WHEN** активны `tailscale`, `mullvad`, `zerotier`
-- **THEN** `tailscaled`, `mullvad-gui`, `mullvad-daemon`, `zerotier-one_x64` не входят в `PersonalNames` и `MatcherSpecs`, а службы `Tailscale`, `MullvadVPN`, `ZeroTierOneService` остаются в `ServiceNames`
+- **WHEN** активны `tailscale`, `mullvad`, `zerotier`, `ivpn`
+- **THEN** `tailscaled`, `mullvad-gui`, `mullvad-daemon`, `zerotier-one_x64`, `ivpn-service` не входят в `PersonalNames` и `MatcherSpecs`, а службы `Tailscale`, `MullvadVPN`, `ZeroTierOneService`, `IVPN` остаются в `ServiceNames`
 
 #### Scenario: Happ service daemon is not a victim
 
@@ -295,3 +294,21 @@
 
 - **WHEN** программа указывает две службы и запускается
 - **THEN** в `monitor.log` появляются две строки `service rule: <app> -> <svc>`, обе службы запускаются по правилам
+
+### Requirement: Service process sessions are never killed
+
+ProcessGuard SHALL NOT завершать процессы Windows-служб (SessionId 0), даже если имя совпадает с матчером, и SHALL не считать их запущенными GUI-клиентами (event handler, стартовая проверка, `PersonalRunning`/`WorkRunning`/`IsRunning`, убийцы). Они не попадают в `stats.log` и окно конфликта, а в `monitor.log` один раз пишется `service-process: пропуск '<имя>'`. Службами управляет только `ServiceManager` через `ServiceController`.
+#### Scenario: Same-name service process is skipped
+
+- **WHEN** служба запускает процесс `wireguard` в Session 0, а имя `wireguard` есть в матчерах
+- **THEN** монитор пишет один раз `service-process: пропуск 'wireguard' …`, не вызывает `taskkill`, не пишет `conflict` и не добавляет строку в `stats.log`
+
+#### Scenario: Service stop is clean
+
+- **WHEN** программа закрыта и её служба больше не нужна
+- **THEN** `ServiceManager` останавливает службу через `ServiceController.Stop()`, а не убивает её процесс; восстановление службы (recovery) не запускается
+
+#### Scenario: GUI in user session still tracked
+
+- **WHEN** пользователь запустил GUI-программу с тем же именем, что у службы, в своей сессии (SessionId > 0)
+- **THEN** GUI-процесс по-прежнему отслеживается и участвует в разрешении конфликтов

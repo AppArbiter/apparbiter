@@ -61,7 +61,7 @@
     { "id": "protonvpn", "label": "Proton VPN", "category": "vpn", "defaultGroup": "personal", "confidence": "check",
       "match": [ { "name": "ProtonVPN.Client" } ], "service": "ProtonVPNService" },
     { "id": "ivpn", "label": "IVPN", "category": "vpn", "defaultGroup": "personal", "confidence": "check",
-      "match": [ { "name": "ivpn" }, { "name": "ivpn-service" } ], "service": "IVPN" },
+      "match": [ { "name": "ivpn" }, { "name": "ivpn-service", "serviceOnly": true } ], "service": "IVPN" },
     { "id": "softether", "label": "SoftEther VPN Client", "category": "vpn", "defaultGroup": "personal", "confidence": "check",
       "match": [ { "name": "vpncmgr" }, { "name": "vpnclient" } ], "service": "SEVPNCLIENT" },
     { "id": "amnezia", "label": "AmneziaVPN", "category": "vpn", "defaultGroup": "personal", "confidence": "varies",

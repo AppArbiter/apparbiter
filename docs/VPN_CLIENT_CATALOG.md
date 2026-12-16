@@ -15,8 +15,11 @@
 работает у вас, поддержку уточним и переведём в проверенные.
 
 Демоны/процессы служб (`serviceOnly: true` в `match`) не входят в матчеры монитора:
-их гасит и перезапускает собственная служба (Happ `happd`, Tailscale `tailscaled`, Mullvad
-`mullvad-gui`/`mullvad-daemon`, ZeroTier `zerotier-one_x64`).
+их гасит и перезапускает собственная служба (Happ `happd`, IVPN `ivpn-service`, Tailscale
+`tailscaled`, Mullvad `mullvad-gui`/`mullvad-daemon`, ZeroTier `zerotier-one_x64`).
+Кроме того, `ProcessGuard` не убивает процессы служб в Session 0 даже при совпадении имени
+с GUI-матчером (`IsServiceSession`): службами управляет только `ServiceManager` через
+`ServiceController`, поэтому восстановление службы (recovery) не запускается.
 
 Имена процессов даны **без `.exe`** (как их видит `Get-ProcessesByName`). Службы — короткое имя (Name), не DisplayName.
 

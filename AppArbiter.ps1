@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.0
 $ErrorActionPreference = 'SilentlyContinue'
 
-$AppVersion = '1.20.85'
+$AppVersion = '1.20.86'
 
 # Один экземпляр монитора (имя совпадает с проверкой в TrayIcon.ps1)
 $mutex = New-Object System.Threading.Mutex($false, 'Global\AppArbiterMonitor_v1')
@@ -538,7 +538,8 @@ $fallbackJson = @'
     "name": "ivpn"
    },
    {
-    "name": "ivpn-service"
+    "name": "ivpn-service",
+    "serviceOnly": true
    }
   ],
   "service": "IVPN"
@@ -1416,9 +1417,46 @@ public static class ProcessGuard
         return "ambiguous";
     }
 
+    // 1.20.86: процесс службы (Session 0) никогда не убивается ProcessGuard и не
+    // считается запущенным GUI-клиентом. Убийство процесса службы SCM воспринимает
+    // как сбой и (при recovery) перезапускает службу — получался цикл «конфликт →
+    // taskkill → рестарт службы через минуту → конфликт». Службами управляет только
+    // ServiceManager через ServiceController (Start/Stop).
+    private static readonly HashSet<string> _serviceSkipLogged = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    private static bool IsServiceSession(int pid)
+    {
+        try
+        {
+            using (var p = Process.GetProcessById(pid))
+            {
+                return p.SessionId == 0;
+            }
+        }
+        catch { return false; }
+    }
+
+    private static void NoteServiceProcess(string name, int pid)
+    {
+        lock (_serviceSkipLogged)
+        {
+            if (!_serviceSkipLogged.Add(name)) return;
+        }
+        Log("service-process: пропуск '" + name + "' (pid=" + pid + ") — процесс службы (Session 0), им управляет ServiceManager");
+    }
+
     private static bool IsRunning(string processName)
     {
-        try { return Process.GetProcessesByName(processName).Length > 0; }
+        try
+        {
+            foreach (var proc in Process.GetProcessesByName(processName))
+            {
+                int pid = proc.Id;
+                proc.Dispose();
+                if (!IsServiceSession(pid)) return true;
+            }
+            return false;
+        }
         catch { return false; }
     }
 
@@ -1451,6 +1489,7 @@ public static class ProcessGuard
             {
                 int pid = proc.Id;
                 proc.Dispose();
+                if (IsServiceSession(pid)) continue;
                 if (WorkProcessMatches(pid, n)) return true;
             }
         }
@@ -1463,6 +1502,7 @@ public static class ProcessGuard
         {
             string name = GetBaseName(Convert.ToString(e.NewEvent.Properties["ProcessName"].Value));
             int pid = Convert.ToInt32(e.NewEvent.Properties["ProcessID"].Value);
+            if (IsServiceSession(pid)) { NoteServiceProcess(name, pid); return; }
 
             if (_workNames.Contains(name))
             {
@@ -1495,6 +1535,7 @@ public static class ProcessGuard
     // Личный процесс при активной рабочей группе: убить (конфликт) либо kill-first для неоднозначного.
     private static void HandlePersonal(int pid, string name)
     {
+        if (IsServiceSession(pid)) { NoteServiceProcess(name, pid); return; }
         string attr = Attribute(pid, name);
         if (attr == "ignore") { Log("learned-ignore: '" + name + "' (pid=" + pid + ")"); return; }
         if (attr == "ambiguous") { KillFirstAmbiguous(pid, name); return; }
@@ -1503,6 +1544,7 @@ public static class ProcessGuard
 
     private static void KillFirstAmbiguous(int pid, string name)
     {
+        if (IsServiceSession(pid)) { NoteServiceProcess(name, pid); return; }
         lock (_reportInProgress)
         {
             if (_reportInProgress.Contains(pid)) return;
@@ -1583,6 +1625,7 @@ public static class ProcessGuard
                 {
                     int pid = proc.Id;
                     proc.Dispose();
+                    if (IsServiceSession(pid)) { NoteServiceProcess(name, pid); continue; }
                     HandlePersonal(pid, name);
                 }
             }
@@ -1601,6 +1644,7 @@ public static class ProcessGuard
             {
                 int p = proc.Id;
                 proc.Dispose();
+                if (IsServiceSession(p)) continue;
                 if (Attribute(p, name) == "ignore") continue;
                 return true;
             }
@@ -1611,6 +1655,7 @@ public static class ProcessGuard
     // Программа рабочей группы стартует при работающем личном VPN: новичок — жертва.
     private static void KillNewcomer(int pid, string name)
     {
+        if (IsServiceSession(pid)) { NoteServiceProcess(name, pid); return; }
         lock (_reportInProgress)
         {
             if (_reportInProgress.Contains(pid)) return;
@@ -1629,6 +1674,7 @@ public static class ProcessGuard
 
     private static void KillAndWarn(int pid, string name)
     {
+        if (IsServiceSession(pid)) { NoteServiceProcess(name, pid); return; }
         lock (_reportInProgress)
         {
             if (_reportInProgress.Contains(pid)) return;

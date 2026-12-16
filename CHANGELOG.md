@@ -3,6 +3,38 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.86] — 2026-12-16
+
+### Исправлено (защита процессов служб, фидбек 16.12)
+- **Процессы Windows-служб (Session 0) больше не убиваются монитором.**
+  В `ProcessGuard` добавлены `IsServiceSession(pid)` (`Process.SessionId == 0`) и
+  `NoteServiceProcess`; процессы служб пропускаются в `OnProcessStart`,
+  `HandlePersonal`, `KillNewcomer`, `KillAndWarn`, `KillFirstAmbiguous` и
+  `CheckInitialState`, а `PersonalRunning`, `WorkRunning` и `IsRunning` не считают
+  их запущенными GUI-клиентами. В `monitor.log` один раз на имя пишется
+  `service-process: пропуск '<имя>' (pid=…) — процесс службы (Session 0), им управляет ServiceManager`.
+  Это исключает цикл «конфликт → taskkill процесса службы → SCM recovery →
+  рестарт службы через минуту → ошибка/статистика» для всех служб, включая
+  случаи, когда имя процесса службы совпадает с именем GUI (`wireguard`,
+  `v2rayA`, `netbird`, `freelan`).
+- **Каталог:** `ivpn-service` помечен `serviceOnly: true` (теперь 6 serviceOnly-матчеров:
+  `happd`, `ivpn-service`, `tailscaled`, `mullvad-gui`, `mullvad-daemon`,
+  `zerotier-one_x64`); встроенный fallback-каталог синхронизирован.
+- **Основной функционал сохранён:** конфликты GUI-программ по-прежнему разрешаются
+  закрытием новичка с окном/статистикой; `ServiceManager` запускает и останавливает
+  парные службы только через `ServiceController` (`Start`/`Stop`, `StopDelay` 2 с).
+- Документация: `docs/ARCHITECTURE.md`, `docs/VPN_CLIENT_CATALOG.md`,
+  `USER_INSTRUCTIONS.md`; OpenSpec `process-conflict-guard` — ADDED «Service process
+  sessions are never killed», MODIFIED «Service-only processes excluded from matcher specs».
+- **Проверки:** `docs-test` 349/349 (+6), `monitor-guard-test` 74 ok (+9),
+  `service-policy-test` 178 ok (+3); `validate --all --strict` 9/9,
+  `openspec-check.py` — 0 ошибок/0 предупреждений, `pendingCount: 0`.
+
+### OpenSpec
+- `process-conflict-guard`: ADDED «Service process sessions are never killed» (3 сценария),
+  MODIFIED «Service-only processes excluded from matcher specs» (IVPN `ivpn-service`);
+  дельта `service-session-guard` заархивирована.
+
 ## [1.20.85] — 2026-12-16
 
 ### Исправлено (фидбек после проверки на Windows, 16.12.2026)

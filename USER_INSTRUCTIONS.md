@@ -1,4 +1,4 @@
-﻿# AppArbiter 1.20.85
+﻿# AppArbiter 1.20.86
 
 Монитор, который не даёт одновременно работать программам из двух групп. Плюс автоматическое управление связанными службами Windows, иконка в трее и статистика срабатываний.
 
@@ -714,6 +714,10 @@ Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
 - Службы управляются только через `ServiceController`; `groups[].members` содержит
   id клиентов (например, `happ`, `ngate`), а не имена служб; службы задаются в
   `clientOverrides.<id>.services` / `customClients[].services`.
+- Процессы служб идут в Session 0: монитор их не убивает и не считает запущенным
+  GUI-клиентом (в `monitor.log` один раз пишется `service-process: пропуск '<имя>' …`),
+  поэтому recovery службы не срабатывает; демоны вроде `happd` и `ivpn-service` также
+  помечены в каталоге `serviceOnly: true`.
 
 **Редактор конфигурации не открывается, реакции на клик нет.**
 - `C:\ProgramData\AppArbiter\editor.log` — текст ошибки, если окно редактора упало при запуске.
