@@ -100,6 +100,20 @@ APPA_ERR=$(run corp --host-timeout "$(printf '3\n4')" 2>&1); RC=$?
 assert_eq 'host-timeout с переводом строки → код 2' "$RC" '2'
 assert_eq 'конфиг не изменён (timeout nl)' "$(cat "$CONF")" "$before"
 
+printf '\nСправка до установки и без строк кода (находка 59):\n'
+NOCONF="$WORK/no-such.conf"
+OUT59=$(APPARBITER_CONF="$NOCONF" APPARBITER_DATA_DIR="$WORK" sh "$CLI" --help 2>&1); RC59=$?
+assert_eq '--help без конфига → код 0' "$RC59" '0'
+assert_contains 'справка содержит «Использование»' "$OUT59" 'Использование:'
+case "$OUT59" in *'G_DATA_DIR='*) bad 'справка без строк кода (G_DATA_DIR=)' ;; *) ok 'справка без строк кода (G_DATA_DIR=)' ;; esac
+case "$OUT59" in *'G_CONF='*) bad 'справка без строк кода (G_CONF=)' ;; *) ok 'справка без строк кода (G_CONF=)' ;; esac
+OUT59=$(run --help 2>&1); RC59=$?
+assert_eq '--help с конфигом → код 0' "$RC59" '0'
+assert_contains 'справка с конфигом: «Использование»' "$OUT59" 'Использование:'
+case "$OUT59" in *'G_DATA_DIR='*) bad 'справка с конфигом без строк кода' ;; *) ok 'справка с конфигом без строк кода' ;; esac
+OUT59=$(APPARBITER_CONF="$NOCONF" APPARBITER_DATA_DIR="$WORK" sh "$CLI" -h 2>&1); RC59=$?
+assert_eq '-h без конфига → код 0' "$RC59" '0'
+
 printf '\nИТОГ: %s PASS, %s FAIL\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1
 exit 0

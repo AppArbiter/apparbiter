@@ -26,7 +26,7 @@ G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}
 G_CONF="${APPARBITER_CONF:-$G_DATA_DIR/launchers.conf}"
 
 usage() {
-    sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'
+    awk 'NR > 1 { if ($0 !~ /^#/) exit; print }' "$0" | sed 's/^# \{0,1\}//'
 }
 
 fail() {
@@ -211,10 +211,12 @@ EOF
     show_one "$_a_id"
 }
 
+case "${1:-}" in
+    '-h'|'--help') usage; exit 0 ;;
+esac
 conf_read_all
 case "${1:-}" in
     '') list_all; exit 0 ;;
-    '-h'|'--help') usage; exit 0 ;;
 esac
 
 _id=$1

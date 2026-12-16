@@ -3,6 +3,25 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.72] — 2026-12-16
+
+### Исправлено (находка 59)
+- **`set-AppArbiterGateCheck.sh --help` работает до установки.** Раньше
+  `conf_read_all` вызывался до разбора аргументов: без конфига справка падала с
+  «Не найден конфиг лаунчеров» и кодом 1.
+- `set-AppArbiterGateCheck.sh`: `-h/--help` обрабатывается до `conf_read_all`;
+  `usage()` печатает только ведущие строки-комментарии (до первой не `#`), без
+  строк кода `G_DATA_DIR=`/`G_CONF=`; код 0.
+- `macos/tests/check-cli-test.sh` 37 → 45: `--help`/`-h` без конфига и с ним —
+  код 0, «Использование», нет строк кода; `docs-test` 265 → 266.
+
+### OpenSpec
+- `geo-launcher`: ADDED «set-AppArbiterGateCheck help before config» (2 сценария);
+  дельта `macos-set-check-help` заархивирована.
+
+### Проверки
+- `sh macos/tests/check-cli-test.sh` — 45 PASS; `sh tools/check-sh.sh` — 0 находок.
+
 ## [1.20.71] — 2026-12-16
 
 ### Исправлено (находка 58)
