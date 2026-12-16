@@ -5,8 +5,28 @@
 
 ## [1.20.71] — 2026-12-16
 
-### Изменено
-- (опишите изменение)
+### Исправлено (находка 58)
+- **macOS: поля `launchers.conf` проверяются на `|` и перевод строки.**
+  `--guard-host 'a|b'` или имя приложения с `|` давали строку из 16 полей, колонки
+  сдвигались, и Gate читал мусор как валидную запись.
+- `macos/install-AppArbiterGate.sh`: `gate_bad_field` (символ `|`, `\n`, `\r`);
+  проверка `--app`, `--guard-host/-port/-url`, интерактивных хоста/URL/порта и
+  финальная проверка полей в `gate_make_wrapper` — код 2, конфиг не меняется.
+- `macos/set-AppArbiterGateCheck.sh`: `fail_field` для `--host-name`,
+  `--host-port`, `--host-url`, `--host-timeout` — код 2 без изменения конфига.
+- `macos/AppArbiterGate.sh`: запись с числом полей > 15 или < 4 пропускается,
+  в `launcher.log` — предупреждение с id и «вместо 15»; записи из 4–15 полей
+  читаются как раньше.
+- Тесты: install-test 78 → 86, check-cli-test 30 → 37, gate-test 161 → 163;
+  `docs-test` 264 → 265.
+
+### OpenSpec
+- `geo-launcher`: ADDED «macOS launchers.conf field validation» (3 сценария);
+  дельта `macos-conf-field-validation` заархивирована.
+
+### Проверки
+- `sh macos/tests/install-test.sh` — 86 PASS; `check-cli-test.sh` — 37 PASS;
+  `gate-test.sh` — 163 PASS; `sh tools/check-sh.sh` — 0 находок.
 
 ## [1.20.70] — 2026-12-16
 
