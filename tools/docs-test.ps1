@@ -1,4 +1,4 @@
-# Харнесс документации и страницы «О программе».
+﻿# Харнесс документации и страницы «О программе».
 # Проверяет, что ссылки, контакты и номера версий не расходятся по файлам.
 # Запуск: pwsh -NoProfile -File tools/docs-test.ps1
 $ErrorActionPreference = 'Stop'
@@ -345,7 +345,7 @@ foreach ($line68 in ((Read-Text 'docs/VPN_CLIENT_CATALOG.md') -split "`n")) {
 }
 Check 'находка 68: confidence каталога = маркеру таблицы' (@($bad68).Count -eq 0)
 Check 'находка 68: AmneziaVPN-service в документе' ((Read-Text 'docs/VPN_CLIENT_CATALOG.md').Contains('`AmneziaVPN-service`'))
-Check 'находка 68: serviceOnly в каталоге (4 матчера)' (([regex]::Matches((Read-Text 'clients.catalog.json'), '"serviceOnly": true')).Count -eq 4)
+Check 'находка 68: serviceOnly в каталоге (5 матчеров, включая happd)' (([regex]::Matches((Read-Text 'clients.catalog.json'), '"serviceOnly": true')).Count -eq 5 -and (Read-Text 'clients.catalog.json').Contains('"name": "happd", "serviceOnly": true'))
 Check 'находка 68: нет мёртвых MaxLogBytes/StartupGraceSec' (-not (Read-Text 'AppArbiter.ps1').Contains('$MaxLogBytes') -and -not (Read-Text 'AppArbiter.ps1').Contains("Match('StartupGraceSec')") -and -not (Read-Text 'AppArbiterSetup.ps1').Contains("-contains 'StartupGraceSec'"))
 Check 'находка 68: редактор пишет editor.log в DataDir' ((Read-Text 'AppArbiterConfig.ps1').Contains("Join-Path `$DataDir 'editor.log'"))
 Check 'находка 68: ARCHITECTURE — мутекс трея Local' ((Read-Text 'docs/ARCHITECTURE.md').Contains('Local\AppArbiterTray_v1'))
@@ -476,6 +476,24 @@ Check 'guide: отсутствие launchers.json не ошибка' ($guide2.Co
 Check 'guide: Update -Silent восстанавливает трей' ($guide2.Contains('Тихий `-Action Update -Silent` восстанавливает ранее запущенный трей'))
 Check 'guide: манифест'       ($guide2.Contains('agent-manifest.json'))
 Check 'guide: метка UNKNOWN'  ($guide2.Contains('UNKNOWN:'))
+
+Write-Host '--- фидбек 16.12.2026: UI, документация, happd ---'
+$setup70 = Read-Text 'AppArbiterSetup.ps1'
+Check 'фидбек: легенда согласия служб не обрезается' ($setup70.Contains('$legend.Size = New-Object System.Drawing.Size(496, 36)') -and $setup70.Contains('ClientSize = New-Object System.Drawing.Size(520, 372)'))
+Check 'фидбек: установщик копирует QUICKSTART/LICENSE/docs' ($setup70.Contains('function Copy-Documentation') -and $setup70.Contains("foreach (`$name in @('QUICKSTART.md', 'LICENSE'))") -and ([regex]::Matches($setup70, 'Copy-Documentation')).Count -ge 3)
+Check 'фидбек: трей — Открыть папку программы и QUICKSTART.md' ($tray.Contains("ToolStripMenuItem 'Открыть папку программы'") -and $tray.Contains("ToolStripMenuItem 'Открыть QUICKSTART.md'"))
+Check 'фидбек: меню QUICKSTART над О программе' ($tray.IndexOf('$itemQuickstart.add_Click') -ge 0 -and $tray.IndexOf('$itemQuickstart.add_Click') -lt $tray.IndexOf('$itemAbout = New-Object'))
+Check 'фидбек: статус с заголовками и группами' ($tray.Contains('function Format-StatusProcesses') -and $tray.Contains("'Рабочее ПО'") -and $tray.Contains("'Личное ПО'") -and $tray.Contains('Group = $grp'))
+Check 'фидбек: About — автор и MIT' ($tray.Contains('Автор: Emvylton') -and $tray.Contains('Лицензия: MIT'))
+$ctor70 = Read-Text 'AppArbiterShortcuts.ps1'
+Check 'фидбек: страна неактивна без галки' ($ctor70.Contains('$syncCountryFields = {') -and $ctor70.Contains('$cboCountry.Enabled = $on'))
+$qs70 = Read-Text 'docs/QUICKSTART.md'
+Check 'фидбек: QUICKSTART — документация в папке программы' ($qs70.Contains('## 3.1. Документация в папке программы') -and $qs70.Contains('подпапка `docs\`'))
+$ui70 = Read-Text 'USER_INSTRUCTIONS.md'
+Check 'фидбек: руководство — меню, статус, автор/MIT' ($ui70.Contains('Открыть папку программы') -and $ui70.Contains('Открыть QUICKSTART.md') -and $ui70.Contains('«Рабочее ПО»') -and $ui70.Contains('лицензия MIT') -and $ui70.Contains('Проверять страну'))
+Check 'фидбек: happd serviceOnly и fallback' ((Read-Text 'clients.catalog.json').Contains('"name": "happd", "serviceOnly": true') -and $tray.Contains('-and $m.serviceOnly') -and (Read-Text 'docs/ARCHITECTURE.md').Contains('happd` в каталоге помечен `serviceOnly: true'))
+Check 'фидбек: ARCH — новые пункты, статус, docs' ((Read-Text 'docs/ARCHITECTURE.md').Contains('Открыть папку программы') -and (Read-Text 'docs/ARCHITECTURE.md').Contains('Copy-Documentation') -and (Read-Text 'docs/ARCHITECTURE.md').Contains('Format-StatusProcesses'))
+Check 'фидбек: AGENT-GUIDE и каталог обновлены' ((Read-Text 'docs/AGENT-GUIDE.md').Contains('«Рабочее ПО»') -and (Read-Text 'docs/VPN_CLIENT_CATALOG.md').Contains('Happ `happd`'))
 
 Write-Host '--- поставка ---'
 $dist = Read-Text 'tools/build-dist.py'

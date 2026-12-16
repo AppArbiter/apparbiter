@@ -68,8 +68,8 @@
 
 #### Scenario: Burst of victims in one window
 
-- **WHEN** в течение долей секунды убиты `Happ`, `happd` и `xray`
-- **THEN** показывается одно окно «Закрыто: Happ, happd, xray» (в `stats.log` — три строки), а не три отдельных окна
+- **WHEN** в течение долей секунды убиты `Happ` и `xray` (демон `happd` не матчится)
+- **THEN** показывается одно окно «Закрыто: Happ, xray» (в `stats.log` — две строки), а не два отдельных окна
 
 #### Scenario: While the window is open
 
@@ -85,7 +85,6 @@
 
 - **WHEN** монитор запущен без прав администратора и происходит конфликт
 - **THEN** `taskkill` возвращает `exit=5` (Access denied), это пишется в лог, процесс не убит
-
 ### Requirement: Initial state check
 
 Монитор SHALL при старте и после восстановления WMI-подписки проверять текущее состояние (`CheckInitialState`): если рабочая группа уже запущена — завершить все обнаруженные процессы личной группы; если рабочая группа не запущена — ничего не завершать.
@@ -262,18 +261,22 @@
 
 ### Requirement: Service-only processes excluded from matcher specs
 
-`Resolve-AppConfig` SHALL исключать из `WorkNames`, `PersonalNames` и `MatcherSpecs` матчеры с `serviceOnly: true` (Tailscale `tailscaled`, Mullvad `mullvad-gui`/`mullvad-daemon`, ZeroTier `zerotier-one_x64`), сохраняя службы клиентов в `ServiceApps`/`ServiceNames` для `ServiceManager`. Каталог SHALL помечать такие процессы `serviceOnly: true`, а редактор SHALL писать `editor.log` в `$DataDir` и ставить `trap` до загрузки WinForms.
+`Resolve-AppConfig` SHALL исключать из `WorkNames`, `PersonalNames` и `MatcherSpecs` матчеры с `serviceOnly: true` (Happ `happd`, Tailscale `tailscaled`, Mullvad `mullvad-gui`/`mullvad-daemon`, ZeroTier `zerotier-one_x64`), сохраняя службы в `ServiceApps`/`ServiceNames`. Трей SHALL также скрывать такие процессы в «Статус приложений». Каталог SHALL помечать такие процессы `serviceOnly: true`, а редактор SHALL писать `editor.log` в `$DataDir` и ставить `trap` до загрузки WinForms.
 
 #### Scenario: Daemons are not matchers
 
 - **WHEN** активны `tailscale`, `mullvad`, `zerotier`
 - **THEN** `tailscaled`, `mullvad-gui`, `mullvad-daemon`, `zerotier-one_x64` не входят в `PersonalNames` и `MatcherSpecs`, а службы `Tailscale`, `MullvadVPN`, `ZeroTierOneService` остаются в `ServiceNames`
 
+#### Scenario: Happ service daemon is not a victim
+
+- **WHEN** запущен `Happ` при работающем `ngateclient` и служба `HappService` держит процесс `happd`
+- **THEN** монитор убивает `Happ` (и `xray` с родителем `Happ`), но не `happd`; нет `ERROR: could not kill` и лишних строк в `stats.log`
+
 #### Scenario: Editor log and early trap
 
 - **WHEN** редактор запускается без WinForms/вне Windows
 - **THEN** `editor.log` пишется в `$DataDir`, ошибка до `Add-Type` ловится `trap` и попадает в лог
-
 ### Requirement: Service ownership
 
 Монитор SHALL строить правило службы на каждую пару «программа — служба» и SHALL останавливать службу после выхода программы только тогда, когда её не держит ни одна другая запущенная программа-владелец.

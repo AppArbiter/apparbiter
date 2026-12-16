@@ -12,7 +12,7 @@ Add-Type -AssemblyName System.Drawing
     Write-TrayLog ("исключение UI: {0}" -f $e.Exception.Message)
 })
 
-$AppVersion      = '1.20.84'
+$AppVersion      = '1.20.85'
 $AppName         = 'AppArbiter'
 $AppTitle        = "$AppName $AppVersion"
 # Контакты и ссылки: показываются в «О программе» и совпадают с документацией.
@@ -287,25 +287,46 @@ function Get-TrackedMatchers($Catalog, $Raw) {
                 foreach ($m in @($cc.match)) { if ($m -and $m.name) { $cm += $m } }
             }
             if (-not $cm) { continue }
-            $byId[$cid] = [pscustomobject]@{ id = $cid; match = $cm }
+            $cg = 'personal'
+            if ($cc.PSObject.Properties.Match('group').Count -gt 0 -and $cc.group) { $cg = [string]$cc.group }
+            $byId[$cid] = [pscustomobject]@{ id = $cid; match = $cm; defaultGroup = $cg }
+        }
+    }
+    # Находка 70: группа клиента из config.groups → defaultGroup каталога; нужна для
+    # заголовков «Рабочее ПО»/«Личное ПО» в окне «Статус приложений».
+    $groupsMap = @{}
+    if ($null -ne $Raw -and $Raw.PSObject.Properties.Match('groups').Count -gt 0 -and $Raw.groups) {
+        foreach ($g in @($Raw.groups)) {
+            if (-not $g -or -not $g.id) { continue }
+            foreach ($mbr in @($g.members)) { if ($mbr) { $groupsMap[[string]$mbr] = [string]$g.id } }
         }
     }
     $overrides = $null
     if ($null -ne $Raw -and $Raw.PSObject.Properties.Match('clientOverrides').Count -gt 0) { $overrides = $Raw.clientOverrides }
     foreach ($id in $active) {
         if (-not $byId.ContainsKey($id)) { continue }
-        $match = $byId[$id].match
+        $base = $byId[$id]
+        $match = $base.match
         if ($overrides -and $overrides.PSObject.Properties.Match($id).Count -gt 0) {
             $o = $overrides.$id
             if ($o -and $o.PSObject.Properties.Match('match').Count -gt 0 -and $o.match) { $match = $o.match }
         }
+        $grp = ''
+        if ($groupsMap.ContainsKey($id)) { $grp = [string]$groupsMap[$id] }
+        if (-not $grp -and $base.PSObject.Properties.Match('defaultGroup').Count -gt 0 -and $base.defaultGroup) { $grp = [string]$base.defaultGroup }
+        if (-not $grp) {
+            if ($base.PSObject.Properties.Match('category').Count -gt 0 -and $base.category -eq 'work') { $grp = 'work' } else { $grp = 'personal' }
+        }
         foreach ($m in @($match)) {
             if (-not $m -or -not $m.name) { continue }
+            # Находка 68: serviceOnly-процессы (демоны служб, например happd) не показываем
+            # и не считаем наблюдаемыми процессами — ими управляет только ServiceManager.
+            if ($m.PSObject.Properties.Match('serviceOnly').Count -gt 0 -and $m.serviceOnly) { continue }
             $pc = ''; $pn = ''; $cc2 = ''
             if ($m.PSObject.Properties.Match('pathContains').Count -gt 0 -and $m.pathContains) { $pc = [string]$m.pathContains }
             if ($m.PSObject.Properties.Match('parentName').Count -gt 0 -and $m.parentName) { $pn = [string]$m.parentName }
             if ($m.PSObject.Properties.Match('cmdlineContains').Count -gt 0 -and $m.cmdlineContains) { $cc2 = [string]$m.cmdlineContains }
-            $out += [pscustomobject]@{ Name = [string]$m.name; PathContains = $pc; ParentName = $pn; CmdlineContains = $cc2 }
+            $out += [pscustomobject]@{ Name = [string]$m.name; PathContains = $pc; ParentName = $pn; CmdlineContains = $cc2; Group = $grp }
         }
     }
     return $out
@@ -343,12 +364,13 @@ function Select-TrackedProcesses($Processes, $Matchers, $Learned) {
         }
         if ($ignored) { continue }
         $tracked = $false
+        $grp = ''
         foreach ($r in @($Learned)) {
             if ($r.action -ne 'monitor') { continue }
             if (-not [string]::Equals([string]$r.name, $name, [StringComparison]::OrdinalIgnoreCase)) { continue }
             if ($r.pathContains -and $path.IndexOf([string]$r.pathContains, [StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
             if ($r.parentName -and -not [string]::Equals([string]$r.parentName, $parent, [StringComparison]::OrdinalIgnoreCase)) { continue }
-            $tracked = $true; break
+            $tracked = $true; $grp = 'learned'; break
         }
         if (-not $tracked) {
             foreach ($m in @($Matchers)) {
@@ -356,12 +378,44 @@ function Select-TrackedProcesses($Processes, $Matchers, $Learned) {
                 if ($m.PathContains -and $path.IndexOf([string]$m.PathContains, [StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
                 if ($m.ParentName -and -not [string]::Equals([string]$m.ParentName, $parent, [StringComparison]::OrdinalIgnoreCase)) { continue }
                 if ($m.CmdlineContains -and $cmd.IndexOf([string]$m.CmdlineContains, [StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
-                $tracked = $true; break
+                $tracked = $true
+                if ($m.PSObject.Properties.Match('Group').Count -gt 0 -and $m.Group) { $grp = [string]$m.Group }
+                break
             }
         }
-        if ($tracked) { $out += $p }
+        if ($tracked) {
+            $out += [pscustomobject]@{
+                Name = $name; Id = [int]$p.Id; Path = $path; ParentName = $parent; Cmdline = $cmd
+                Group = $(if ($grp) { $grp } else { 'other' })
+            }
+        }
     }
     return $out
+}
+
+# Находка 70: текст окна «Статус приложений» с заголовками групп ПО.
+function Format-StatusProcesses($Processes) {
+    $list = @($Processes)
+    if ($list.Count -eq 0) { return 'Ничего из отслеживаемых приложений не запущено.' }
+    $sections = @(
+        @{ Key = 'work';     Title = 'Рабочее ПО' },
+        @{ Key = 'personal'; Title = 'Личное ПО' },
+        @{ Key = 'learned';  Title = 'Наблюдаемые по learned-правилам' },
+        @{ Key = 'other';    Title = 'Прочее наблюдаемое ПО' }
+    )
+    $known = @('work', 'personal', 'learned', 'other')
+    $otherItems = @($list | Where-Object { $known -notcontains ([string]$_.Group) })
+    $lines = @()
+    foreach ($s in $sections) {
+        $items = @($list | Where-Object { ([string]$_.Group) -eq $s.Key })
+        if ($s.Key -eq 'other') { $items = @($items) + $otherItems }
+        $items = @($items | Sort-Object Name, Id)
+        if ($items.Count -eq 0) { continue }
+        if ($lines.Count -gt 0) { $lines += '' }
+        $lines += ($s.Title + ':')
+        foreach ($it in $items) { $lines += ("  {0}  (PID {1})" -f $it.Name, $it.Id) }
+    }
+    return ($lines -join "`r`n")
 }
 
 # Снимок процессов с полями для атрибуции (имя без .exe, путь, родитель, командная строка).
@@ -505,22 +559,32 @@ function Show-About {
     $null = & $mkLink 'Последняя версия:' $AppLatestUrl 220
     $null = & $mkLink 'Почта:' $AppEmail 246
 
+    $lblCredits = New-Object System.Windows.Forms.Label
+    $lblCredits.Text = @(
+        'Автор: Emvylton (https://github.com/AppArbiter/apparbiter)',
+        'Лицензия: MIT — свободное использование, изменение и распространение с сохранением',
+        'уведомления об авторстве; программа поставляется «как есть», без гарантий (LICENSE).'
+    ) -join "`r`n"
+    $lblCredits.Location = New-Object System.Drawing.Point(14, 274)
+    $lblCredits.Size = New-Object System.Drawing.Size(600, 54)
+    $dlg.Controls.Add($lblCredits)
+
     $lblData = New-Object System.Windows.Forms.Label
-    $lblData.Text = "Папка данных: C:\ProgramData\AppArbiter (config.json, launchers.json, логи)"
+    $lblData.Text = "Папка данных: C:\ProgramData\AppArbiter (config.json, launchers.json, логи, QUICKSTART.md, docs\)"
     $lblData.ForeColor = [System.Drawing.Color]::DimGray
-    $lblData.Location = New-Object System.Drawing.Point(14, 274)
+    $lblData.Location = New-Object System.Drawing.Point(14, 336)
     $lblData.Size = New-Object System.Drawing.Size(600, 20)
     $dlg.Controls.Add($lblData)
 
     $ok = New-Object System.Windows.Forms.Button
     $ok.Text = 'Закрыть'
     $ok.Size = New-Object System.Drawing.Size(96, 28)
-    $ok.Location = New-Object System.Drawing.Point(518, 300)
+    $ok.Location = New-Object System.Drawing.Point(518, 366)
     $ok.DialogResult = [System.Windows.Forms.DialogResult]::OK
     $dlg.Controls.Add($ok)
     $dlg.AcceptButton = $ok
     $dlg.CancelButton = $ok
-    $dlg.ClientSize = New-Object System.Drawing.Size(628, 340)
+    $dlg.ClientSize = New-Object System.Drawing.Size(628, 406)
     [void]$dlg.ShowDialog()
     $dlg.Dispose()
 }
@@ -705,7 +769,7 @@ $itemShowLog.add_Click({
 })
 $menu.Items.Add($itemShowLog) | Out-Null
 
-$itemOpenFolder = New-Object System.Windows.Forms.ToolStripMenuItem 'Открыть папку лога'
+$itemOpenFolder = New-Object System.Windows.Forms.ToolStripMenuItem 'Открыть папку программы'
 $itemOpenFolder.add_Click({
     if (Test-Path $LogDir) {
         try { Start-Process explorer.exe $LogDir -ErrorAction Stop }
@@ -835,15 +899,27 @@ $menu.Items.Add($itemStats) | Out-Null
 
 $itemApps = New-Object System.Windows.Forms.ToolStripMenuItem 'Статус приложений'
 $itemApps.add_Click({
-    $running = @(Get-StatusProcesses | Sort-Object Name, Id)
-    if ($running.Count -gt 0) {
-        $text = ($running | ForEach-Object { "$($_.Name)  (PID $($_.Id))" }) -join "`r`n"
-    } else {
-        $text = 'Ничего из отслеживаемых приложений не запущено.'
-    }
+    $running = @(Get-StatusProcesses | Sort-Object Group, Name, Id)
+    $text = Format-StatusProcesses $running
     [System.Windows.Forms.MessageBox]::Show($text, "$AppTitle — Статус") | Out-Null
 })
 $menu.Items.Add($itemApps) | Out-Null
+
+$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator)) | Out-Null
+
+# Находка 70: краткое руководство из папки программы (копируется установщиком).
+$itemQuickstart = New-Object System.Windows.Forms.ToolStripMenuItem 'Открыть QUICKSTART.md'
+$itemQuickstart.add_Click({
+    $quick = Join-Path $ScriptDir 'QUICKSTART.md'
+    if (Test-Path -LiteralPath $quick) {
+        try { Start-Process notepad.exe $quick -ErrorAction Stop }
+        catch { Write-TrayLog "quickstart: не удалось открыть ($($_.Exception.Message))"; [void][System.Windows.Forms.MessageBox]::Show("Не удалось открыть QUICKSTART.md:`r`n$($_.Exception.Message)", $AppTitle) }
+    } else {
+        Write-TrayLog "quickstart: файл не найден — $quick"
+        [System.Windows.Forms.MessageBox]::Show("Файл QUICKSTART.md не найден в папке программы:`r`n$quick", $AppTitle) | Out-Null
+    }
+})
+$menu.Items.Add($itemQuickstart) | Out-Null
 
 $itemAbout = New-Object System.Windows.Forms.ToolStripMenuItem 'О программе'
 $itemAbout.add_Click({ Show-About })

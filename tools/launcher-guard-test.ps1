@@ -1,4 +1,4 @@
-# launcher-guard-test.ps1 — разбор сторожа личного VPN без Windows.
+﻿# launcher-guard-test.ps1 — разбор сторожа личного VPN без Windows.
 # Проверяет Get-GuardSelection, New-GuardCheck и места ярлыков.
 
 $ErrorActionPreference = 'Stop'
@@ -157,6 +157,10 @@ $il34 = Get-FunctionText 'Install-Launchers'
 Ok 'находка 34: нет раннего return после «ярлыки не созданы»' (-not ($il34 -match "ярлыки не созданы\.'\s*\r?\n\s*return"))
 Ok 'находка 34: выход по местам — только при наличии программ' ($il34 -match 'if \(\$locations\.Count -eq 0\) \{\s*\r?\n\s*if \(\$ids\.Count -gt 0\) \{')
 Ok 'находка 34: Install-ShortcutBuilder подставляет desktop сам' ((Get-FunctionText 'Install-ShortcutBuilder') -match "if \(\`$locs\.Count -eq 0\) \{ \`$locs = @\('desktop'\) \}")
+Write-Host '--- находка 70: поля страны неактивны без галки ---'
+$ctorSrc70 = [System.IO.File]::ReadAllText((Join-Path $repo 'AppArbiterShortcuts.ps1'))
+Ok 'конструктор: syncCountryFields и событие галки' ($ctorSrc70.Contains('$syncCountryFields = {') -and $ctorSrc70.Contains('$cbCountry.add_CheckedChanged({ & $syncCountryFields })'))
+Ok 'конструктор: cboCountry.Enabled зависит от галки' ($ctorSrc70.Contains('$cboCountry.Enabled = $on') -and $ctorSrc70.Contains('$rbAllow.Enabled = $on') -and $ctorSrc70.Contains('$rbDeny.Enabled = $on'))
 Remove-Item -LiteralPath $script:DataDir -Recurse -Force -ErrorAction SilentlyContinue
 
 Remove-Item -LiteralPath $script:DataDir -Recurse -Force -ErrorAction SilentlyContinue

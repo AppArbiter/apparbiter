@@ -3,6 +3,45 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.85] — 2026-12-16
+
+### Исправлено (фидбек после проверки на Windows, 16.12.2026)
+- **Окно перевода служб в «Вручную».** Легенда под списком служб теперь занимает две
+  строки (`Size 496×36`), окно выше на 42 px — текст больше не обрезается.
+- **Документация в папке программы.** `Copy-Documentation` копирует `QUICKSTART.md`
+  (или `docs/QUICKSTART.md` при запуске из репозитория), `LICENSE` и файлы `docs/`
+  в `C:\ProgramData\AppArbiter` при `Install` и `Update`.
+- **Меню трея.** «Открыть папку лога» → **«Открыть папку программы»** (логи, config,
+  QUICKSTART.md, docs\, LICENSE); над «О программе» добавлен пункт **«Открыть QUICKSTART.md»**.
+- **«Статус приложений».** Окно разбито на разделы **«Рабочее ПО»**, **«Личное ПО»**,
+  «Наблюдаемые по learned-правилам», «Прочее наблюдаемое ПО»; группа берётся из
+  `groups`/`defaultGroup`, `serviceOnly`-процессы скрыты.
+- **Happ/happd.** `happd` в каталоге помечен `serviceOnly: true` (как демоны служб
+  Tailscale/Mullvad/ZeroTier): монитор больше не пытается убить процесс `HappService`
+  через `taskkill`, не пишет `ERROR: could not kill 'happd'` и не добавляет лишние
+  строки в `stats.log` каждую минуту; службой управляет только `ServiceManager`.
+  Встроенный fallback-каталог обновлён (5 serviceOnly-матчеров).
+- **Конструктор ярлыков.** Без галки «Проверять страну» выпадающий список страны,
+  подпись ISO и радиокнопки «должна быть / должна быть НЕ» неактивны.
+- **QUICKSTART.md.** Добавлен раздел «Документация в папке программы» (QUICKSTART.md,
+  LICENSE и подпапка docs\ с подробными документами) и новые пункты меню трея.
+- **«О программе».** Добавлены автор `Emvylton` и лицензия MIT (со ссылкой на файл
+  `LICENSE` в папке программы), путь к папке данных упоминает QUICKSTART.md и docs\.
+- **Документация синхронизирована:** `USER_INSTRUCTIONS.md`, `docs/QUICKSTART.md`,
+  `docs/AGENT-GUIDE.md`, `docs/ARCHITECTURE.md`, `docs/VPN_CLIENT_CATALOG.md`.
+- **Проверки:** `docs-test` 343/343 (+12), `tray-test` 105 ok, `launcher-guard-test`
+  151 ok, `install-flow-test` 111 ok; OpenSpec `validate --all --strict` 9/9,
+  `openspec-check.py` — 0 ошибок/0 предупреждений, `pendingCount: 0`.
+
+### OpenSpec
+- `tray-ui`: ADDED «Status window groups processes by side», «Tray menu opens program
+  folder and quickstart»; `install-and-startup`: ADDED «Installer copies documentation»,
+  «Service startup hint is fully visible», MODIFIED «About dialog and contacts»;
+  `process-conflict-guard`: MODIFIED «Kill the newcomer», «Service-only processes
+  excluded from matcher specs»; `geo-launcher`: ADDED «Shortcut builder country
+  controls follow checkbox»; `public-repo-hygiene`: ADDED «Feedback docs stay in sync».
+  Дельта `feedback-2026-12-16` заархивирована.
+
 ## [1.20.84] — 2026-12-16
 
 ### Документация (находка 66)

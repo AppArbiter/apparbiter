@@ -1,6 +1,6 @@
 # AppArbiter — техническое описание для передачи в разработку
 
-**Версия:** 1.20.84
+**Версия:** 1.20.85
 **Платформа:** Windows 10/11
 **Стек:** PowerShell 5.1 + C# (inline через `Add-Type`)
 
@@ -106,7 +106,8 @@ C:\ProgramData\AppArbiter\
   - ищет запущенные процессы в противоположной группе;
   - если найдены — убивает новичка через `taskkill /F /T /PID` (дерево процессов); правило симметрично: рабочий старт при активном личном закрывает рабочий процесс (лог `conflict: … [newcomer]`), личный при активном рабочем — личный; приоритет у уже работающей группы;
   - пишет в `monitor.log` и `stats.log`;
-  - показывает `MessageBox` в отдельном STA-потоке: одно окно на серию убийств (жертвы копятся ~0,7 с и перечисляются в одном окне «Закрыто: Happ, happd, xray»); пока окно открыто — новых окон нет; повторные события по PID окно не дублируют.
+  - показывает `MessageBox` в отдельном STA-потоке: одно окно на серию убийств (жертвы копятся ~0,7 с и перечисляются в одном окне «Закрыто: Happ, xray»); пока окно открыто — новых окон нет; повторные события по PID окно не дублируют.
+- **Демоны служб не матчатся (фидбек 16.12).** `happd` в каталоге помечен `serviceOnly: true` (как `tailscaled`, `mullvad-*`, `zerotier-one_x64`), поэтому монитор не пытается убить процесс службы `HappService` через `taskkill` (раньше это давало `ERROR: could not kill 'happd'` и лишние строки в `stats.log` каждую минуту); службой управляет только `ServiceManager` через `ServiceController`.
 - **Стартовая проверка** (`CheckInitialState`): если на момент запуска монитора работает рабочая группа, завершаются обнаруженные процессы личной группы; если рабочая не запущена — личные не трогаются (спека `process-conflict-guard`).
 
 ### 3.3. `ServiceManager` — синхронизация служб
@@ -235,7 +236,7 @@ AppArbiter <версия>                [заголовок, bold, disabled]
 Статус: работает                    [disabled]
 ─────────────────────────────────
 Показать лог
-Открыть папку лога
+Открыть папку программы
 Очистить лог
 Очистить статистику
 ─────────────────────────────────
@@ -254,7 +255,8 @@ AppArbiter <версия>                [заголовок, bold, disabled]
 Статистика
 Статус приложений
 ─────────────────────────────────
-О программе                          [версия, ссылки, почта]
+Открыть QUICKSTART.md
+О программе                          [версия, автор Emvylton, лицензия MIT, ссылки, почта]
 ─────────────────────────────────
 Выход
 ```
@@ -262,7 +264,11 @@ AppArbiter <версия>                [заголовок, bold, disabled]
 **Технические детали:**
 - Заголовок с версией — `ToolStripMenuItem` с `Enabled=false` и полужирным шрифтом.
 - Подменю «Настройки» — динамическое, заполняется в `add_DropDownOpening`. Чтобы стрелка-треугольник отображалась сразу (не только при наведении), в него изначально добавлен placeholder-элемент `'_'`.
+- Пункт «Открыть папку программы» открывает `C:\ProgramData\AppArbiter` (логи, config.json, QUICKSTART.md, docs\, LICENSE).
+- Пункт «Открыть QUICKSTART.md» открывает `notepad.exe` на `QUICKSTART.md` из папки программы (копируется установщиком); ошибка/отсутствие файла пишется в `tray.log` и показывается MessageBox.
 - Пункт «Открыть config.json» — кликабельный, открывает `notepad.exe` с файлом.
+- «О программе» показывает описание компонентов, автора `Emvylton`, лицензию MIT (текст и файл `LICENSE` в папке программы), путь к папке данных и ссылки; `О программе` вызывается из `Show-About`.
+- «Статус приложений» (`Format-StatusProcesses`) печатает разделы «Рабочее ПО» и «Личное ПО» (а также «Наблюдаемые по learned-правилам» и «Прочее наблюдаемое ПО») по группе клиента из `groups`/`defaultGroup`; `serviceOnly`-процессы скрыты.
 - Пункт «Редактор конфигурации…» запускает `AppArbiterConfig.ps1` из папки трея отдельным процессом: `Start-Process powershell -ArgumentList "-NoProfile -STA -ExecutionPolicy Bypass -File …"` без `-WindowStyle Hidden` (с 1.12.3: `SW_HIDE` из STARTUPINFO скрывал форму редактора; консоль скрывает сам процесс). Трей не ждёт его; ошибка запуска пишется в `tray.log` и показывается MessageBox. Аналогично устроен запуск «Конструктора ярлыков…» (`AppArbiterShortcuts.ps1`, `-STA`).
 - UAC-операции (`start` / `stop` / `restart`) — через `Start-Process powershell -Verb RunAs`; текст команды строит
   чистая `Get-ElevatedCommand($action)` (находка 09): фильтр исключает самого помощника
@@ -317,7 +323,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File C:\Tools
 2. Настраивает ACL по единой схеме `AppArbiter.Acl.ps1`: `Users` — чтение/выполнение папки и создание файлов, файлы данных получают `Modify` по наследованию; пять скриптов (`AppArbiter.ps1`, `AppArbiter.Acl.ps1`, `TrayIcon.ps1`, `AppArbiterConfig.ps1`, `AppArbiterShortcuts.ps1`), `clients.catalog.json` и `launchers\Start-WorkApp.ps1` — с явным `Deny` записи/удаления для `Users` (смена ACL не запрещена).
 3. Останавливает прежнюю задачу `AppArbiterMonitor`.
 4. Убивает прежние процессы `powershell.exe` с `*AppArbiter.ps1*` в `CommandLine`.
-5. Копирует runtime-файлы (`$RuntimeFiles`: пять скриптов + `clients.catalog.json`) в `C:\ProgramData\AppArbiter\`, затем защищает их; лаунчер и Конструктор копируются отдельно (`launchers\Start-WorkApp.ps1`).
+5. Копирует runtime-файлы (`$RuntimeFiles`: пять скриптов + `clients.catalog.json`) в `C:\ProgramData\AppArbiter\`, затем защищает их; лаунчер и Конструктор копируются отдельно (`launchers\Start-WorkApp.ps1`). Также `Copy-Documentation` копирует `QUICKSTART.md`, `LICENSE` и содержимое `docs\` (USER_INSTRUCTIONS, ARCHITECTURE, VPN_CLIENT_CATALOG, AGENT-GUIDE, agent-manifest) — при Install и Update; трей открывает их из папки программы.
 6. Регистрирует задачу `AppArbiterMonitor`:
    - `-Execute 'powershell.exe'`
    - `-Argument '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "..."`

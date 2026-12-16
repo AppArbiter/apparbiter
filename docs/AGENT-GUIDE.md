@@ -219,7 +219,7 @@ $lnk.Save()
 `monitor.log` — запуск, конфликты, службы:
 
 ```text
-2026-12-11 14:37:59.433  [arb]  AppArbiter 1.20.84 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
+2026-12-11 14:37:59.433  [arb]  AppArbiter 1.20.85 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
 2026-12-11 14:41:02.115  [arb]  conflict: victim='xray' (pid=5312) [newcomer]
 ```
 
@@ -262,7 +262,12 @@ $lnk.Save()
 - «Статус приложений» (трей) — `Get-StatusProcesses`: те же слои (каталог или встроенная
   копия → customClients → clientOverrides → activeClients), уточнения матчеров и `learnedRules`
   (`monitor` виден, `ignore` скрыт) по `Win32_Process` (путь, родитель, командная строка);
-  чужой `xray` в список не попадает (находка 53).
+  чужой `xray` в список не попадает (находка 53). Окно разбито на разделы «Рабочее ПО» и
+  «Личное ПО» (плюс learned/прочее), `serviceOnly`-процессы (например, `happd`) скрыты.
+- Документация в папке программы (`C:\ProgramData\AppArbiter`): `QUICKSTART.md`, `LICENSE`
+  и `docs\` (USER_INSTRUCTIONS, ARCHITECTURE, VPN_CLIENT_CATALOG, AGENT-GUIDE, agent-manifest)
+  копируются установщиком при Install и Update; трей открывает их пунктами «Открыть папку
+  программы» и «Открыть QUICKSTART.md» (над «О программе»).
 - Записи каталога «Xray-core CLI» и «sing-box CLI» — голые матчеры по имени, в
   `activeClients` по умолчанию не входят; добавили в наблюдаемые — любой процесс с этим
   именем считается личным без вопросов.

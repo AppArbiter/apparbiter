@@ -27,7 +27,7 @@ trap {
 }
 
 $AppName    = 'AppArbiter'
-$AppVersion = '1.20.84'
+$AppVersion = '1.20.85'
 $AppTitle   = "$AppName $AppVersion — конструктор ярлыков"
 $DataDir    = Join-Path $env:ProgramData 'AppArbiter'
 if (-not $ConfigPath) { $ConfigPath = Join-Path $DataDir 'launchers.json' }
@@ -661,6 +661,17 @@ function Show-EntryCard($Entry) {
     $cbHost.add_CheckedChanged({ & $syncCheckFields })
     $cboMethod.add_SelectedIndexChanged({ & $syncCheckFields })
 
+    # Находка 70: без галки «Проверять страну» выпадающий список страны и выбор
+    # «должна быть / должна быть НЕ» неактивны.
+    $syncCountryFields = {
+        $on = [bool]$cbCountry.Checked
+        $cboCountry.Enabled = $on
+        $lblIso.Enabled = $on
+        $rbAllow.Enabled = $on
+        $rbDeny.Enabled = $on
+    }
+    $cbCountry.add_CheckedChanged({ & $syncCountryFields })
+
     if ($Entry) {
         $tLabel.Text = $Entry.label
         $tExe.Text = $Entry.exePath
@@ -701,6 +712,7 @@ function Show-EntryCard($Entry) {
     }
 
     & $syncCheckFields
+    & $syncCountryFields
 
     if ($Entry -and $Entry.guard) {
         $lblMsg.ForeColor = [System.Drawing.Color]::DimGray

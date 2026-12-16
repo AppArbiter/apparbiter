@@ -15,7 +15,7 @@
 работает у вас, поддержку уточним и переведём в проверенные.
 
 Демоны/процессы служб (`serviceOnly: true` в `match`) не входят в матчеры монитора:
-их гасит и перезапускает собственная служба (Tailscale `tailscaled`, Mullvad
+их гасит и перезапускает собственная служба (Happ `happd`, Tailscale `tailscaled`, Mullvad
 `mullvad-gui`/`mullvad-daemon`, ZeroTier `zerotier-one_x64`).
 
 Имена процессов даны **без `.exe`** (как их видит `Get-ProcessesByName`). Службы — короткое имя (Name), не DisplayName.

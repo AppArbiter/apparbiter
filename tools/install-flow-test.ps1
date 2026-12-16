@@ -1,4 +1,4 @@
-# install-flow-test.ps1 — какие сообщения печатает установка и в каком порядке.
+﻿# install-flow-test.ps1 — какие сообщения печатает установка и в каком порядке.
 # Windows-команды (задачи, права, копирование) заменены заглушками: проверяется
 # только последовательность шагов и то, где выполняется поиск программ.
 
@@ -61,6 +61,7 @@ function Stop-ScheduledTask { param($TaskName, $ErrorAction) }
 function Stop-MonitorProcesses { }
 function Set-DataAcl { }
 function Copy-RuntimeFiles { }
+function Copy-Documentation { }
 function Get-ExistingConfig { return $null }
 function Build-Config($selection, $existing) { return @{} }
 function Save-Config($cfg) { }

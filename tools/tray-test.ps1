@@ -1,4 +1,4 @@
-# tray-test.ps1 — поведение трея по исходнику TrayIcon.ps1 (находка 09).
+﻿# tray-test.ps1 — поведение трея по исходнику TrayIcon.ps1 (находка 09).
 # Трей использует WinForms/планировщик, поэтому на Linux проверяем чистую функцию
 # Get-ElevatedCommand (AST-вырезка) и структуру Invoke-Elevated.
 
@@ -138,7 +138,8 @@ $cfg53 = [pscustomobject]@{
     learnedRules = @([pscustomobject]@{ action = 'monitor'; name = 'singbox'; pathContains = 'C:\VPN'; parentName = '' })
 }
 $m53 = @(Get-TrackedMatchers $catalog53 $cfg53)
-Ok 'матчеры: Happ/Happd/xray (у xray parentName=Happ)' ((@($m53 | Where-Object { $_.Name -eq 'Happ' }).Count -eq 1) -and (@($m53 | Where-Object { $_.Name -eq 'xray' -and $_.ParentName -eq 'Happ' }).Count -eq 1))
+Ok 'матчеры: Happ/xray (happd serviceOnly, у xray parentName=Happ)' ((@($m53 | Where-Object { $_.Name -eq 'Happ' }).Count -eq 1) -and (@($m53 | Where-Object { $_.Name -eq 'xray' -and $_.ParentName -eq 'Happ' }).Count -eq 1) -and (@($m53 | Where-Object { $_.Name -eq 'happd' }).Count -eq 0))
+Ok 'матчеры: группа Happ = personal' ((@($m53 | Where-Object { $_.Name -eq 'Happ' })[0].Group) -eq 'personal')
 $cfg53e = [pscustomobject]@{ activeClients = @() }
 Ok 'матчеры: явный пустой activeClients -> ничего' (@(Get-TrackedMatchers $catalog53 $cfg53e).Count -eq 0)
 $cfg53d = [pscustomobject]@{ startupGraceSec = 10 }
@@ -163,6 +164,7 @@ $procs53 = @(
 )
 $sel53 = @(Select-TrackedProcesses $procs53 $m53 $l53 | ForEach-Object { $_.Id })
 Ok 'статус: Happ, свой xray, learned-monitor singbox — видны; чужой xray и чужой singbox — нет' ((($sel53 -join ',') -eq '1,2,4'))
+Ok 'статус: у найденных процессов есть группа (work/personal/learned)' ((@(Select-TrackedProcesses $procs53 $m53 $l53 | Where-Object { $_.Id -eq 1 })[0].Group -eq 'personal') -and (@(Select-TrackedProcesses $procs53 $m53 $l53 | Where-Object { $_.Id -eq 4 })[0].Group -eq 'learned'))
 $l53ign = @([pscustomobject]@{ action = 'ignore'; name = 'xray'; pathContains = 'C:\Happ'; parentName = '' })
 $sel53b = @(Select-TrackedProcesses $procs53 $m53 $l53ign | ForEach-Object { $_.Id })
 Ok 'статус: learned ignore скрывает процесс (xray из C:\Happ исключён)' (($sel53b -join ',') -eq '1')
@@ -185,9 +187,28 @@ $statusFn = [regex]::Match($src, '(?s)function Get-StatusProcesses \{.*?\n\}').V
 Ok 'Get-StatusProcesses: каталог или встроенная копия, матчеры + learned, отбор' ($statusFn.Contains('if (-not $catalog) { $catalog = Get-EmbeddedCatalog }') -and $statusFn.Contains('Get-TrackedMatchers $catalog $raw') -and $statusFn.Contains('Get-TrackedLearned $raw') -and $statusFn.Contains('Select-TrackedProcesses') )
 $runFn = [regex]::Match($src, '(?s)function Get-RunningProcesses \{.*?\n\}').Value
 Ok 'Get-RunningProcesses: Win32_Process с ParentProcessId (родитель по имени)' ($runFn.Contains('Get-CimInstance Win32_Process') -and $runFn.Contains('ParentProcessId') -and $runFn.Contains('ExecutablePath') -and $runFn.Contains('CommandLine'))
-Ok 'меню «Статус приложений» использует Get-StatusProcesses' ($src.Contains('$running = @(Get-StatusProcesses | Sort-Object Name, Id)'))
+Ok 'меню «Статус приложений» использует Get-StatusProcesses' ($src.Contains('$running = @(Get-StatusProcesses | Sort-Object Group, Name, Id)'))
+Ok 'статус: окно с заголовками Рабочее/Личное ПО' ($src.Contains('function Format-StatusProcesses') -and $src.Contains("'Рабочее ПО'") -and $src.Contains("'Личное ПО'"))
+Ok 'трей: пункт «Открыть папку программы»' ($src.Contains("ToolStripMenuItem 'Открыть папку программы'"))
+Ok 'трей: пункт «Открыть QUICKSTART.md»' ($src.Contains("ToolStripMenuItem 'Открыть QUICKSTART.md'") -and $src.Contains('Join-Path $ScriptDir ''QUICKSTART.md'''))
+Ok 'трей: в «О программе» автор и лицензия MIT' ($src.Contains('Emvylton') -and $src.Contains('Лицензия: MIT'))
 Ok 'старый захардкоженный fallback-список трея удалён' (-not $src.Contains("'IVA Connect', 'ngateclient'"))
 Ok 'Get-ActiveProcessNames больше нет (заменён на Get-StatusProcesses)' (-not $src.Contains('function Get-ActiveProcessNames'))
+
+Write-Host '--- фидбек 16.12: заголовки групп в «Статус приложений» ---'
+$f70 = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Format-StatusProcesses' }, $true) | Select-Object -First 1
+Ok 'Format-StatusProcesses найдена' ($null -ne $f70)
+if ($f70) { . ([ScriptBlock]::Create($f70.Extent.Text)) }
+$st70 = @(
+    [pscustomobject]@{ Name = 'Happ'; Id = 1; Group = 'personal' },
+    [pscustomobject]@{ Name = 'ngateclient'; Id = 2; Group = 'work' },
+    [pscustomobject]@{ Name = 'singbox'; Id = 3; Group = 'learned' }
+)
+$txt70 = Format-StatusProcesses $st70
+Ok 'статус: есть заголовок «Рабочее ПО:»' ($txt70.Contains('Рабочее ПО:') -and $txt70.Contains('ngateclient'))
+Ok 'статус: есть заголовок «Личное ПО:»' ($txt70.Contains('Личное ПО:') -and $txt70.Contains('Happ'))
+Ok 'статус: learned-процесс в отдельном разделе' ($txt70.Contains('Наблюдаемые по learned-правилам:') -and $txt70.Contains('singbox'))
+Ok 'статус: пустой список — прежний текст' ((Format-StatusProcesses @()) -eq 'Ничего из отслеживаемых приложений не запущено.')
 
 Write-Host '--- находка 54: балуны о старых конфликтах при входе ---'
 $f54 = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-NewLogEvents' }, $true) | Select-Object -First 1

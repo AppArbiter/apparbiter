@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.0
 $ErrorActionPreference = 'SilentlyContinue'
 
-$AppVersion = '1.20.84'
+$AppVersion = '1.20.85'
 
 # Один экземпляр монитора (имя совпадает с проверкой в TrayIcon.ps1)
 $mutex = New-Object System.Threading.Mutex($false, 'Global\AppArbiterMonitor_v1')
@@ -128,7 +128,8 @@ $fallbackJson = @'
     "name": "Happ"
    },
    {
-    "name": "happd"
+    "name": "happd",
+    "serviceOnly": true
    },
    {
     "name": "xray",

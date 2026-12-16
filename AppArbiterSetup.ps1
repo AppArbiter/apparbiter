@@ -35,7 +35,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.84'
+$AppVersion   = '1.20.85'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -799,7 +799,7 @@ function Show-ServiceStartupConsent($services, [bool]$useGui) {
     $form.FormBorderStyle = 'FixedDialog'
     $form.MaximizeBox = $false
     $form.MinimizeBox = $false
-    $form.ClientSize = New-Object System.Drawing.Size(520, 330)
+    $form.ClientSize = New-Object System.Drawing.Size(520, 372)
     $intro = New-Object System.Windows.Forms.Label
     $intro.Text = 'Служба с типом «Автоматически» работает без запущенного клиента. «Вручную» — только вместе с клиентом.'
     $intro.Location = New-Object System.Drawing.Point(12, 12)
@@ -832,24 +832,25 @@ function Show-ServiceStartupConsent($services, [bool]$useGui) {
     $legend.Text = 'Выделено то, что будет переведено в «Вручную». Серые — уже «Вручную»: тип не меняется, будут управляться без GUI.'
     $legend.ForeColor = [System.Drawing.Color]::FromArgb(192, 64, 0)
     $legend.Location = New-Object System.Drawing.Point(12, 206)
-    $legend.Size = New-Object System.Drawing.Size(496, 18)
+    # две строки: при высоте 18 текст обрезался (находка 70)
+    $legend.Size = New-Object System.Drawing.Size(496, 36)
     $chk = New-Object System.Windows.Forms.CheckBox
     $chk.Text = 'Перевести эти службы в «Вручную» (рекомендуется)'
     $chk.Checked = $true
-    $chk.Location = New-Object System.Drawing.Point(12, 226)
+    $chk.Location = New-Object System.Drawing.Point(12, 248)
     $chk.Size = New-Object System.Drawing.Size(496, 24)
     $hint = New-Object System.Windows.Forms.Label
     $hint.Text = 'Исходный тип запомнится и будет возвращён при удалении AppArbiter.'
-    $hint.Location = New-Object System.Drawing.Point(12, 252)
+    $hint.Location = New-Object System.Drawing.Point(12, 276)
     $hint.Size = New-Object System.Drawing.Size(496, 20)
     $ok = New-Object System.Windows.Forms.Button
     $ok.Text = 'ОК'
     $ok.DialogResult = [System.Windows.Forms.DialogResult]::OK
-    $ok.Location = New-Object System.Drawing.Point(340, 285)
+    $ok.Location = New-Object System.Drawing.Point(340, 320)
     $cancel = New-Object System.Windows.Forms.Button
     $cancel.Text = 'Отмена'
     $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
-    $cancel.Location = New-Object System.Drawing.Point(425, 285)
+    $cancel.Location = New-Object System.Drawing.Point(425, 320)
     $form.Controls.AddRange(@($intro, $list, $legend, $chk, $hint, $ok, $cancel))
     $form.AcceptButton = $ok
     $form.CancelButton = $cancel
@@ -969,6 +970,32 @@ function Copy-RuntimeFiles {
     }
     Protect-RuntimeFiles
     Show-Ok "Файлы скопированы в $DataDir"
+}
+# Находка 70: в папку данных копируется пользовательская документация: QUICKSTART.md,
+# LICENSE и содержимое docs/ (USER_INSTRUCTIONS, ARCHITECTURE, VPN_CLIENT_CATALOG,
+# AGENT-GUIDE, agent-manifest). Трей открывает её из папки программы.
+function Copy-Documentation {
+    $copied = 0
+    foreach ($name in @('QUICKSTART.md', 'LICENSE')) {
+        $src = Join-Path $InstallDir $name
+        if (-not (Test-Path -LiteralPath $src) -and $name -eq 'QUICKSTART.md') {
+            $src = Join-Path (Join-Path $InstallDir 'docs') 'QUICKSTART.md'
+        }
+        if (Test-Path -LiteralPath $src) {
+            Copy-Item -LiteralPath $src -Destination (Join-Path $DataDir $name) -Force
+            $copied++
+        }
+    }
+    $srcDocs = Join-Path $InstallDir 'docs'
+    if (Test-Path -LiteralPath $srcDocs) {
+        $dstDocs = Join-Path $DataDir 'docs'
+        if (-not (Test-Path -LiteralPath $dstDocs)) { New-Item -Path $dstDocs -ItemType Directory -Force | Out-Null }
+        foreach ($f in @(Get-ChildItem -LiteralPath $srcDocs -File -ErrorAction SilentlyContinue)) {
+            Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $dstDocs $f.Name) -Force
+            $copied++
+        }
+    }
+    if ($copied -gt 0) { Show-Ok ("Документация скопирована в {0} (QUICKSTART.md, docs\, {1} файлов)" -f $DataDir, $copied) }
 }
 function Register-MonitorTask {
     $destScript = Join-Path $DataDir 'AppArbiter.ps1'
@@ -2351,6 +2378,7 @@ function Invoke-Install {
         }
         Show-Info "Лог проверок: $(Join-Path $DataDir 'launcher.log')"
     }
+    Copy-Documentation
     Show-Ok 'Установка завершена.'
 }
 
@@ -2417,6 +2445,7 @@ function Invoke-Update {
     Set-DataAcl
     if ($wantGuard) { Copy-RuntimeFiles }
     if ($wantLauncher) { Copy-LauncherRuntime }
+    Copy-Documentation
     Show-Ok 'Файлы обновлены; config.json сохранён'
     if ($wantGuard) {
         # Update обязан сверить типы запуска: иначе служба остаётся «Автоматически»,
