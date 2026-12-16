@@ -53,6 +53,14 @@ jobs:
           grep -q '.ps1 без BOM: NONE' "$LOG"
           grep -q 'macOS .sh без +x: NONE' "$LOG"
 
+      - name: Нет байткода Python в git (находка 67)
+        run: |
+          if git ls-files | grep -E '__pycache__|\.pyc$'; then
+            echo '::error::в git отслеживается байткод Python'
+            exit 1
+          fi
+          git check-ignore -q tools/__pycache__/probe.pyc
+
       - name: Линтер PowerShell 5.1
         shell: pwsh
         run: ./tools/check-ps.ps1

@@ -3,6 +3,25 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.78] — 2026-12-16
+
+### Исправлено (находка 67)
+- **Байткод Python больше не отслеживается в git.** В репозитории лежал
+  `tools/__pycache__/bump-version.cpython-314.pyc`, а `.gitignore` не содержал
+  правил Python — `git add -A` добавлял новый байткод.
+- `.gitignore`: `__pycache__/`, `*.pyc`; файл удалён из индекса.
+- `docs.yml`: шаг «Нет байткода Python в git» — `git ls-files | grep -E
+  '__pycache__|\.pyc$'` и `git check-ignore -q tools/__pycache__/probe.pyc`.
+- `docs-test` 280 → 282 (`.gitignore` и CI-шаг).
+
+### OpenSpec
+- `public-repo-hygiene`: ADDED «Git ignores Python bytecode» (2 сценария);
+  дельта `gitignore-python-bytecode` заархивирована.
+
+### Проверки
+- `git ls-files | grep -E '__pycache__|\.pyc$'` пусто; `git check-ignore`
+  подтверждает игнорирование; docs-test — 282/282.
+
 ## [1.20.77] — 2026-12-16
 
 ### Исправлено (находка 64)

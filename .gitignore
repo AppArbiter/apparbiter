@@ -24,3 +24,7 @@ dist-macos/
 AppArbiter-*-win.zip
 AppArbiter-*-macos.tar.gz
 *.sha256
+
+# Байткод Python (находка 67)
+__pycache__/
+*.pyc

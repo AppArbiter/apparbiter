@@ -327,6 +327,8 @@ Check 'находка 64: PSScriptAnalyzer зафиксирован' ((Read-Text
 Check 'находка 64: macos.yml даёт ::error:: аннотации' (([regex]::Matches((Read-Text '.github/workflows/macos.yml'), '::error::')).Count -ge 6)
 Check 'находка 64: gate-test без env:TEMP' (-not (Read-Text 'tools/gate-test.ps1').Contains('$env:TEMP'))
 Check 'находка 64: манифест локализуется в архиве' ((Read-Text 'tools/build-dist.py').Contains('def localize_manifest'))
+Check 'находка 67: .gitignore игнорирует байткод Python' ((Read-Text '.gitignore').Contains('__pycache__/') -and (Read-Text '.gitignore').Contains('*.pyc'))
+Check 'находка 67: CI проверяет отсутствие .pyc в git' ((Read-Text '.github/workflows/docs.yml').Contains("git ls-files | grep -E '__pycache__") -and (Read-Text '.github/workflows/docs.yml').Contains('git check-ignore -q tools/__pycache__/probe.pyc'))
 
 Check 'инструмент repo-meta' (Test-Path (Join-Path $repo 'tools/repo-meta.py'))
 Check 'CI: шаг метаданных' ((Read-Text '.github/workflows/docs.yml').Contains('repo-meta.py'))
