@@ -349,6 +349,8 @@ Check 'находка 68: serviceOnly в каталоге (4 матчера)' ((
 Check 'находка 68: нет мёртвых MaxLogBytes/StartupGraceSec' (-not (Read-Text 'AppArbiter.ps1').Contains('$MaxLogBytes') -and -not (Read-Text 'AppArbiter.ps1').Contains("Match('StartupGraceSec')") -and -not (Read-Text 'AppArbiterSetup.ps1').Contains("-contains 'StartupGraceSec'"))
 Check 'находка 68: редактор пишет editor.log в DataDir' ((Read-Text 'AppArbiterConfig.ps1').Contains("Join-Path `$DataDir 'editor.log'"))
 Check 'находка 68: ARCHITECTURE — мутекс трея Local' ((Read-Text 'docs/ARCHITECTURE.md').Contains('Local\AppArbiterTray_v1'))
+Check 'находка 69: INSTALL.cmd экранирует апостроф в пути' ((Read-Text 'INSTALL.cmd').Contains("%HERE:'=''%") -and (Read-Text 'INSTALL.cmd').Contains("%SELF:'=''%"))
+Check 'находка 69: обёртки возвращают код' ((Read-Text 'Install-AppArbiter.ps1').Contains('exit $LASTEXITCODE') -and (Read-Text 'Install-Tray.ps1').Contains('exit $LASTEXITCODE'))
 
 Check 'инструмент repo-meta' (Test-Path (Join-Path $repo 'tools/repo-meta.py'))
 Check 'CI: шаг метаданных' ((Read-Text '.github/workflows/docs.yml').Contains('repo-meta.py'))

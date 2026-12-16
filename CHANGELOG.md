@@ -3,6 +3,24 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.80] — 2026-12-16
+
+### Исправлено (находка 69)
+- **`INSTALL.cmd` — путь с апострофом.** `HERE_Q` и `SELF_Q` удваивают `'`
+  (`%HERE:'=''%`, `%SELF:'=''%`); `Start-Process` для UAC и `Unblock-File` получают
+  экранированные пути — установка из `C:\Users\O'Neil\…` больше не рвёт команду.
+- **Проверка PowerShell.** До `fltmc` выполняется `where powershell >nul 2>&1`;
+  без PowerShell выводится «PowerShell не найден. Установка невозможна.» и код 1,
+  а не 9009 с неверным текстом «Запуск отменён».
+- **`setlocal EnableExtensions DisableDelayedExpansion`** — `!` в путях безопасен.
+- **Обёртки `Install-AppArbiter.ps1` / `Install-Tray.ps1`** возвращают код
+  внутреннего установщика (`exit $LASTEXITCODE`); двойной BOM снят (один UTF-8 BOM).
+- Тесты: `install-flow-test` 104 → 111, `docs-test` 288 → 290.
+
+### OpenSpec
+- `install-and-startup`: ADDED «Installer batch entry handles quotes and missing
+  PowerShell» (3 сценария); дельта `installer-cmd-entry-safety` заархивирована.
+
 ## [1.20.79] — 2026-12-16
 
 ### Исправлено (находка 68)

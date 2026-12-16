@@ -398,5 +398,17 @@ $ia = $script:Trace.IndexOf('admin'); $ii = $script:Trace.IndexOf('intro'); $ic 
 Ok 'Install: Assert-Admin до Show-Intro' ($ia -ge 0 -and $ii -gt $ia)
 Ok 'Install: Assert-Admin до Select-Components' ($ia -ge 0 -and $ic -gt $ia)
 
+Write-Host '--- находка 69: INSTALL.cmd и обёртки ---'
+$cmdSrc = [IO.File]::ReadAllText((Join-Path $repo 'INSTALL.cmd'))
+$wrapA = [IO.File]::ReadAllText((Join-Path $repo 'Install-AppArbiter.ps1'))
+$wrapT = [IO.File]::ReadAllText((Join-Path $repo 'Install-Tray.ps1'))
+Ok 'INSTALL: DisableDelayedExpansion' ($cmdSrc.Contains('setlocal EnableExtensions DisableDelayedExpansion'))
+Ok 'INSTALL: проверка PowerShell до fltmc' (($cmdSrc.IndexOf('where powershell >nul 2>&1') -ge 0) -and ($cmdSrc.IndexOf('where powershell >nul 2>&1') -lt $cmdSrc.IndexOf('fltmc')))
+Ok 'INSTALL: понятное сообщение без PowerShell' ($cmdSrc.Contains('PowerShell не найден'))
+Ok 'INSTALL: апостроф в HERE экранируется' ($cmdSrc.Contains("%HERE:'=''%") -and $cmdSrc.Contains("-LiteralPath '%HERE_Q%'"))
+Ok 'INSTALL: апостроф в пути к себе экранируется' ($cmdSrc.Contains("%SELF:'=''%") -and $cmdSrc.Contains("-FilePath '%SELF_Q%'"))
+Ok 'обёртка Install-AppArbiter: возвращает код' ($wrapA -match '& \$setup -Action Install -Clients default\s+exit \$LASTEXITCODE')
+Ok 'обёртка Install-Tray: возвращает код' ($wrapT -match '& \$setup -Action Install -Clients default -TrayOnly\s+exit \$LASTEXITCODE')
+
 Write-Host "итог: $script:pass ok, $script:fail FAIL"
 if ($script:fail -gt 0) { exit 1 }
