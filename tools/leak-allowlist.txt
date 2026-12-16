@@ -1,0 +1,59 @@
+# Публичные домены и адреса, разрешённые в коде и документации.
+# Строка без @ — домен и все его поддомены; строка с @ — точный email.
+# Добавлять только публичные сервисы/примеры осознанно; внутренние имена — нет.
+
+# Зарезервированные примеры RFC 2606
+example.com
+example.org
+example.net
+example
+
+# Проект и GitHub
+github.com
+githubusercontent.com
+github.io
+
+# Публичные geo-IP и сетевые сервисы Gate
+cloudflare.com
+ipinfo.io
+ipapi.is
+ipapi.co
+ipwho.is
+ipwhois.app
+ip-api.com
+freeipapi.com
+getmyip.pro
+ifconfig.co
+2ip.ua
+myip.com
+country.is
+ip.sb
+
+# Документация и публичные ссылки из README/docs
+apple.com
+apple.stackexchange.com
+keepachangelog.com
+sourceforge.net
+cpdn.cryptopro.ru
+faun.dev
+macbox.build
+myunix.org
+devshakib.jumyn.com
+sweepformac.com
+hiddify.com
+
+# Публичный контактный адрес проекта
+apparbiterwg@gmail.com
+
+# Примеры, которые уже публичны в тестах и документации (не реальные внутренние)
+corp.local
+portal.local
+ncorp.local
+iva.corp
+iva.ru
+
+# Локальные/тестовые адреса
+localhost
+127.0.0.1
+10.0.0.1
+10.1.2.3

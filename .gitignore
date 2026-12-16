@@ -9,6 +9,12 @@ desktop.ini
 monitor-*.log
 stats.log
 
+# Пользовательские конфиги AppArbiter — не публиковать
+config.json
+config.json.*
+launchers.json
+launchers.json.*
+
 # Рабочие копии агентов
 .worktrees/
 

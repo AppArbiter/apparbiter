@@ -19,6 +19,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Публичный код без внутренних данных
+        env:
+          LEAK_WORDS: ${{ secrets.LEAK_WORDS }}
+        run: |
+          python3 tools/leak-check.py --self-test
+          python3 tools/leak-check.py --tracked
+
       - name: Установить PSScriptAnalyzer
         shell: pwsh
         run: |

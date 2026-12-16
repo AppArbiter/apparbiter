@@ -1,0 +1,5 @@
+#!/bin/sh
+# Проверка истории и сообщений коммитов перед push (включить: git config core.hooksPath .githooks)
+set -e
+ROOT=$(git rev-parse --show-toplevel)
+exec python3 "$ROOT/tools/leak-check.py" --history
