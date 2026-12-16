@@ -27,7 +27,7 @@ trap {
 }
 
 $AppName    = 'AppArbiter'
-$AppVersion = '1.20.65'
+$AppVersion = '1.20.66'
 $AppTitle   = "$AppName $AppVersion — конструктор ярлыков"
 $DataDir    = Join-Path $env:ProgramData 'AppArbiter'
 if (-not $ConfigPath) { $ConfigPath = Join-Path $DataDir 'launchers.json' }
@@ -82,7 +82,7 @@ function ConvertTo-RangeInt($Value, [int]$Default, [int]$Min, [int]$Max, [string
     return $Default
 }
 
-# Читает launchers.json версии 1 и 2, приводит к единому виду.
+# Читает launchers.json версии 1–3, приводит к единому виду.
 function Get-CountryItems {
     # ISO 3166-1 alpha-2 + русское название; отсортировано по названию.
     $src = 'RU=Россия;BY=Беларусь;KZ=Казахстан;UA=Украина;AM=Армения;AZ=Азербайджан;GE=Грузия;KG=Кыргызстан;UZ=Узбекистан;TJ=Таджикистан;MD=Молдова;RS=Сербия;TR=Турция;AE=ОАЭ;IL=Израиль;DE=Германия;NL=Нидерланды;FI=Финляндия;SE=Швеция;NO=Норвегия;DK=Дания;EE=Эстония;LV=Латвия;LT=Литва;PL=Польша;CZ=Чехия;SK=Словакия;HU=Венгрия;AT=Австрия;CH=Швейцария;FR=Франция;BE=Бельгия;LU=Люксембург;GB=Великобритания;IE=Ирландия;ES=Испания;PT=Португалия;IT=Италия;GR=Греция;BG=Болгария;RO=Румыния;HR=Хорватия;SI=Словения;BA=Босния и Герцеговина;ME=Черногория;MK=Северная Македония;AL=Албания;CY=Кипр;MT=Мальта;IS=Исландия;US=США;CA=Канада;MX=Мексика;BR=Бразилия;AR=Аргентина;CL=Чили;ZA=ЮАР;EG=Египет;SA=Саудовская Аравия;IN=Индия;CN=Китай;HK=Гонконг;SG=Сингапур;JP=Япония;KR=Южная Корея;TW=Тайвань;TH=Таиланд;VN=Вьетнам;ID=Индонезия;MY=Малайзия;PH=Филиппины;AU=Австралия;NZ=Новая Зеландия;MZ=Мозамбик'
@@ -264,16 +264,137 @@ function New-Shortcut($Entry, [string]$Location) {
     return $true
 }
 
+# Проверка launchers.json без GUI: ошибки/предупреждения по записям (находка 17).
+function Test-LaunchersIssues([string]$Path) {
+    $issues = @()
+    if (-not (Test-Path -LiteralPath $Path)) {
+        $issues += [ordered]@{ level = 'error'; text = "файл не найден: $Path" }
+        return $issues
+    }
+    $rawText = ''
+    try { $rawText = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 }
+    catch { $issues += [ordered]@{ level = 'error'; text = "не читается: $($_.Exception.Message)" }; return $issues }
+    if ($null -eq $rawText -or -not $rawText.Trim()) {
+        $issues += [ordered]@{ level = 'error'; text = 'файл пуст' }
+        return $issues
+    }
+    $cfg = $null
+    try { $cfg = $rawText | ConvertFrom-Json }
+    catch { $issues += [ordered]@{ level = 'error'; text = "JSON не разбирается: $($_.Exception.Message)" }; return $issues }
+    if ($null -eq $cfg) { $issues += [ordered]@{ level = 'error'; text = 'JSON пуст (null)' }; return $issues }
+    if ($cfg.PSObject.Properties.Name -notcontains 'apps') {
+        $issues += [ordered]@{ level = 'error'; text = 'нет поля apps' }
+        return $issues
+    }
+    $seen = @{}
+    foreach ($a in @($cfg.apps)) {
+        if ($null -eq $a) { $issues += [ordered]@{ level = 'error'; text = 'пустая запись' }; continue }
+        $id = [string](Get-Prop $a 'id')
+        $label = [string](Get-Prop $a 'label')
+        $exe = [string](Get-Prop $a 'exePath')
+        if (-not $id.Trim()) {
+            $issues += [ordered]@{ level = 'error'; text = 'запись без id' }
+        } elseif ($seen.ContainsKey($id)) {
+            $issues += [ordered]@{ level = 'error'; text = "дубликат id '$id'" }
+        } else { $seen[$id] = $true }
+        $who = $id
+        if (-not $who) { $who = '(без id)' }
+        if (-not $label.Trim()) { $issues += [ordered]@{ level = 'error'; text = "${who}: пустой label" } }
+        if (-not $exe.Trim()) { $issues += [ordered]@{ level = 'error'; text = "${who}: пустой exePath" } }
+        elseif (-not (Test-Path -LiteralPath $exe)) { $issues += [ordered]@{ level = 'warn'; text = "${who}: exePath не найден — $exe" } }
+        if ($a.PSObject.Properties.Name -contains 'locations') {
+            foreach ($loc in @(Get-Prop $a 'locations')) {
+                $ls = [string]$loc
+                if (@('desktop', 'startmenu') -notcontains $ls) {
+                    $issues += [ordered]@{ level = 'error'; text = "${who}: locations '$ls' (нужно desktop|startmenu)" }
+                }
+            }
+        }
+        $check = Get-Prop $a 'check'
+        if ($null -ne $check) {
+            $tp = [string](Get-Prop $check 'type')
+            if ($tp -and (@('none', 'country', 'host') -notcontains $tp)) {
+                $issues += [ordered]@{ level = 'error'; text = "${who}: check.type '$tp' (нужно none|country|host)" }
+            }
+            $cc = Get-Prop $check 'country'
+            if ($null -ne $cc) {
+                $mode = [string](Get-Prop $cc 'mode')
+                if ($mode -and (@('allow', 'deny') -notcontains $mode)) {
+                    $issues += [ordered]@{ level = 'error'; text = "${who}: country.mode '$mode' (нужно allow|deny)" }
+                }
+                $code = [string](Get-Prop $cc 'code')
+                if ($code -and $code -notmatch '^[A-Za-z]{2}$') {
+                    $issues += [ordered]@{ level = 'error'; text = "${who}: country.code '$code' (нужен ISO 3166-1 alpha-2)" }
+                }
+                if ([bool](Get-Prop $cc 'enabled') -and $code -notmatch '^[A-Za-z]{2}$') {
+                    $issues += [ordered]@{ level = 'error'; text = "${who}: country.enabled=true, но country.code пуст/не ISO" }
+                }
+            } elseif ($tp -eq 'country') {
+                $al = @(Get-List $check 'allow')
+                if ($al.Count -eq 0) { $issues += [ordered]@{ level = 'warn'; text = "${who}: список allow пуст" } }
+                foreach ($c in $al) {
+                    $cs = [string]$c
+                    if ($cs -notmatch '^[A-Za-z]{2}$') {
+                        $issues += [ordered]@{ level = 'error'; text = "${who}: allow '$cs' (нужен ISO 3166-1 alpha-2)" }
+                    }
+                }
+            }
+            $hc = Get-Prop $check 'host'
+            if ($null -ne $hc) {
+                $m = [string](Get-Prop $hc 'method')
+                $e = [string](Get-Prop $hc 'expect')
+                $hen = [bool](Get-Prop $hc 'enabled')
+                if ($m -and (@('tcp', 'ping', 'http') -notcontains $m)) {
+                    $issues += [ordered]@{ level = 'error'; text = "${who}: host.method '$m' (нужно tcp|ping|http)" }
+                }
+                if ($e -and (@('up', 'down') -notcontains $e)) {
+                    $issues += [ordered]@{ level = 'error'; text = "${who}: host.expect '$e' (нужно up|down)" }
+                }
+                if ($hen -and -not $m) { $issues += [ordered]@{ level = 'error'; text = "${who}: пустой host.method" } }
+                if ($hen -and -not $e) { $issues += [ordered]@{ level = 'error'; text = "${who}: пустой host.expect" } }
+                if ($hen -and -not ([string](Get-Prop $hc 'host')).Trim()) {
+                    $issues += [ordered]@{ level = 'error'; text = "${who}: пустой host.host" }
+                }
+                $hp = Get-Prop $hc 'port'
+                if ($null -ne $hp -and [string]$hp -ne '') {
+                    $pv = 0
+                    if (-not [int]::TryParse([string]$hp, [ref]$pv) -or $pv -lt 1 -or $pv -gt 65535) {
+                        $issues += [ordered]@{ level = 'error'; text = "${who}: host.port '$hp' (нужно 1..65535)" }
+                    }
+                }
+                $ht = Get-Prop $hc 'timeoutSec'
+                if ($null -ne $ht -and [string]$ht -ne '') {
+                    $tv = 0
+                    if (-not [int]::TryParse([string]$ht, [ref]$tv) -or $tv -lt 1 -or $tv -gt 30) {
+                        $issues += [ordered]@{ level = 'error'; text = "${who}: host.timeoutSec '$ht' (нужно 1..30)" }
+                    }
+                }
+            }
+            $of = Get-Prop $check 'onFail'
+            if ($null -ne $of -and [string]$of -ne '' -and (@('block', 'warn', 'allow') -notcontains [string]$of)) {
+                $issues += [ordered]@{ level = 'error'; text = "${who}: onFail '$of' (нужно block|warn|allow)" }
+            }
+        }
+    }
+    return $issues
+}
+
 if ($Validate) {
+    $issues = @()
     try {
-        $apps = Read-Launchers $ConfigPath
+        $issues = @(Test-LaunchersIssues $ConfigPath)
     } catch {
         $vmsg = $_.Exception.Message
         Add-LauncherLog ("-Validate: {0}" -f $vmsg)
         [Console]::Error.WriteLine($vmsg)
         exit 1
     }
+    $errors = @($issues | Where-Object { $_.level -eq 'error' })
     Write-Host ("конфиг: {0}" -f $ConfigPath)
+    $apps = @()
+    if (Test-Path -LiteralPath $ConfigPath) {
+        try { $apps = @(Read-Launchers $ConfigPath) } catch { $apps = @() }
+    }
     Write-Host ("записей: {0}" -f @($apps).Count)
     foreach ($a in $apps) {
         $cText = 'без проверки'
@@ -285,6 +406,20 @@ if ($Validate) {
         if ($a.guard) { $cText += ' (личный VPN)' }
         Write-Host ("  {0} | {1} | {2} | {3} | {4}" -f $a.id, $a.label, $a.exePath, $cText, $a.onFail)
     }
+    if (@($issues).Count -eq 0) { Write-Host 'ошибок нет' }
+    foreach ($i in @($issues)) {
+        if ($i.level -eq 'error') {
+            Write-Host ("  [x] {0}" -f $i.text) -ForegroundColor Red
+            [Console]::Error.WriteLine($i.text)
+        } else {
+            Write-Host ("  [!] {0}" -f $i.text) -ForegroundColor Yellow
+        }
+    }
+    if ($errors.Count -gt 0) {
+        Add-LauncherLog ("-Validate: ошибок {0}, предупреждений {1}" -f $errors.Count, (@($issues).Count - $errors.Count))
+        exit 1
+    }
+    Add-LauncherLog ("-Validate: ошибок нет (записей {0})" -f @($apps).Count)
     exit 0
 }
 

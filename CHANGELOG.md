@@ -3,6 +3,36 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.66] — 2026-12-16
+
+### Исправлено (находка 17)
+- **`AppArbiterShortcuts.ps1 -Validate` теперь действительно проверяет
+  `launchers.json`.** Раньше режим печатал записи и всегда выходил с кодом 0:
+  дубли `id`, пустой `exePath`, неверные `method`/`expect`/код страны/порт/`locations`
+  считались валидными, отсутствующий файл — «записей: 0», код 0.
+- `AppArbiterShortcuts.ps1`: функция `Test-LaunchersIssues($Path)` — проверяет
+  пустые `id`/`label`/`exePath`, дубли `id`, `check.type` ∈ {none,country,host},
+  `country.mode`/`code` и старый `allow` (ISO 3166-1 alpha-2), `host.method`/`host`/
+  `expect`, `host.port` 1..65535, `host.timeoutSec` 1..30, `onFail`, `locations`
+  ⊆ {desktop,startmenu}; отсутствующий exe — предупреждение, файл/JSON — ошибка.
+  `-Validate` печатает записи и замечания, ошибки дублирует в stderr и
+  `shortcuts.log`, выходит 1 при ошибках и 0 без них. Комментарий шапки — «версии
+  1–3».
+- `docs/agent-manifest.json`: `platforms.windows.shortcutsValidate` с командой и
+  кодами 0/1, строка в `verification.windows`; `docs/AGENT-GUIDE.md` (команда и
+  проверки), `docs/ARCHITECTURE.md`.
+
+### OpenSpec
+- `geo-launcher`: ADDED «Shortcut builder validates launchers.json» (5 сценариев);
+  дельта `shortcuts-validate-checks` заархивирована.
+
+### Проверки
+- `tools/launcher-guard-test.ps1` 135 → 149: валидный v3 — 0 замечаний; дубль id,
+  port 70000, timeoutSec 99, method ftp, code RUS, onFail maybe, locations
+  downloads, пустые exePath/id, check.type bogus, отсутствующий файл и битый JSON
+  — ошибки; несуществующий exe — только предупреждение. `docs-test` 248 → 254
+  (манифест `shortcutsValidate`, AGENT-GUIDE, `Test-LaunchersIssues`, ARCHITECTURE).
+
 ## [1.20.65] — 2026-12-16
 
 ### Исправлено (находка 16)

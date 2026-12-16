@@ -135,6 +135,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\AppArbiterSetup.ps1 -Actio
 powershell -NoProfile -ExecutionPolicy Bypass -File "C:\ProgramData\AppArbiter\AppArbiterConfig.ps1" -Validate
 ```
 
+Отдельная проверка только `launchers.json` конструктором (без GUI):
+
+```powershell
+powershell -NoProfile -STA -ExecutionPolicy Bypass -File .\AppArbiterShortcuts.ps1 -Validate
+```
+
+Проверяются дубли и пустые `id`/`label`/`exePath`, `check.type`, `country.mode`/`code`
+(ISO 3166-1 alpha-2), `host.method`/`host`/`expect`, порт 1..65535, `timeoutSec` 1..30,
+`onFail` и `locations` ⊆ `desktop|startmenu`. Код выхода: `0` — ошибок нет, `1` — есть
+ошибки, файл не найден или JSON не читается.
+
 ## 6. Файлы и форматы
 
 Папка данных: `C:\ProgramData\AppArbiter`.
@@ -205,7 +216,7 @@ $lnk.Save()
 `monitor.log` — запуск, конфликты, службы:
 
 ```text
-2026-12-11 14:37:59.433  [arb]  AppArbiter 1.20.65 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
+2026-12-11 14:37:59.433  [arb]  AppArbiter 1.20.66 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
 2026-12-11 14:41:02.115  [arb]  conflict: victim='xray' (pid=5312) [newcomer]
 ```
 

@@ -223,7 +223,7 @@ function Get-CtorFunctionText([string]$name) {
     if (-not $fn) { throw "функция $name не найдена в AppArbiterShortcuts.ps1" }
     return $fn.Extent.Text
 }
-foreach ($n in @('Get-Prop', 'Get-List', 'ConvertTo-OrderedMap', 'ConvertTo-RangeInt', 'Read-Launchers', 'Save-Launchers')) {
+foreach ($n in @('Get-Prop', 'Get-List', 'ConvertTo-OrderedMap', 'ConvertTo-RangeInt', 'Read-Launchers', 'Save-Launchers', 'Test-LaunchersIssues')) {
     . ([scriptblock]::Create((Get-CtorFunctionText $n)))
 }
 $script:ShortcutLogLines = @()
@@ -322,6 +322,50 @@ Set-Content -LiteralPath $f16Empty -Value '' -Encoding UTF8
 $f16Threw2 = $false; $f16Msg2 = ''
 try { [void](Read-Launchers $f16Empty) } catch { $f16Threw2 = $true; $f16Msg2 = $_.Exception.Message }
 Ok 'находка 16: пустой файл — управляемая ошибка' ($f16Threw2 -and $f16Msg2 -match 'launchers\.json' -and $f16Msg2 -match 'файл пуст')
+
+Write-Host '--- находка 17: -Validate конструктора проверяет launchers.json ---'
+$f17Dir = Join-Path ([System.IO.Path]::GetTempPath()) ('arb-f17-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $f17Dir -Force | Out-Null
+$f17Exe = Join-Path $f17Dir 'app.exe'
+Set-Content -LiteralPath $f17Exe -Value 'x' -Encoding ASCII
+function Write-F17([string]$name, $apps) {
+    $p = Join-Path $f17Dir $name
+    @{ version = 3; apps = $apps } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $p -Encoding UTF8
+    return $p
+}
+$good17Check = @{ country = @{ enabled = $true; mode = 'allow'; code = 'RU' }; host = @{ enabled = $true; method = 'tcp'; host = 'h'; port = 443; url = ''; expect = 'up'; timeoutSec = 3 }; onFail = 'block' }
+$valid17 = Write-F17 'valid.json' @(@{ id = 'a'; label = 'A'; exePath = $f17Exe; args = ''; locations = @('desktop'); check = $good17Check })
+Ok 'находка 17: валидный v3 — 0 замечаний' (@(Test-LaunchersIssues $valid17).Count -eq 0)
+$dup17 = Write-F17 'dup.json' @(
+    @{ id = 'dup'; label = 'A'; exePath = $f17Exe; locations = @('desktop'); check = $good17Check },
+    @{ id = 'dup'; label = 'B'; exePath = $f17Exe; locations = @('desktop'); check = $good17Check })
+Ok 'находка 17: дубль id — ошибка' (@(Test-LaunchersIssues $dup17 | Where-Object { $_.level -eq 'error' -and $_.text -match 'дубликат id' }).Count -ge 1)
+$badPort17 = Write-F17 'port.json' @(@{ id = 'p'; label = 'P'; exePath = $f17Exe; locations = @('desktop'); check = @{ country = @{ enabled = $false }; host = @{ enabled = $true; method = 'tcp'; host = 'h'; port = 70000; url = ''; expect = 'up'; timeoutSec = 99 }; onFail = 'block' } })
+$issPort = @(Test-LaunchersIssues $badPort17)
+Ok 'находка 17: port 70000 — ошибка' (@($issPort | Where-Object { $_.level -eq 'error' -and $_.text -match 'host\.port' }).Count -ge 1)
+Ok 'находка 17: timeoutSec 99 — ошибка' (@($issPort | Where-Object { $_.level -eq 'error' -and $_.text -match 'host\.timeoutSec' }).Count -ge 1)
+$badMethod17 = Write-F17 'method.json' @(@{ id = 'm'; label = 'M'; exePath = $f17Exe; locations = @('desktop'); check = @{ country = @{ enabled = $false }; host = @{ enabled = $true; method = 'ftp'; host = 'h'; port = 443; url = ''; expect = 'up'; timeoutSec = 3 }; onFail = 'block' } })
+Ok 'находка 17: method ftp — ошибка' (@(Test-LaunchersIssues $badMethod17 | Where-Object { $_.level -eq 'error' -and $_.text -match 'host\.method' }).Count -ge 1)
+$badCode17 = Write-F17 'code.json' @(@{ id = 'c'; label = 'C'; exePath = $f17Exe; locations = @('desktop'); check = @{ country = @{ enabled = $true; mode = 'allow'; code = 'RUS' }; host = @{ enabled = $false }; onFail = 'block' } })
+Ok 'находка 17: code RUS — ошибка' (@(Test-LaunchersIssues $badCode17 | Where-Object { $_.level -eq 'error' -and $_.text -match 'country\.code' }).Count -ge 1)
+$badOnFail17 = Write-F17 'onfail.json' @(@{ id = 'o'; label = 'O'; exePath = $f17Exe; locations = @('desktop'); check = @{ country = @{ enabled = $false }; host = @{ enabled = $false }; onFail = 'maybe' } })
+Ok 'находка 17: onFail maybe — ошибка' (@(Test-LaunchersIssues $badOnFail17 | Where-Object { $_.level -eq 'error' -and $_.text -match 'onFail' }).Count -ge 1)
+$badLoc17 = Write-F17 'loc.json' @(@{ id = 'l'; label = 'L'; exePath = $f17Exe; locations = @('downloads'); check = $good17Check })
+Ok 'находка 17: locations downloads — ошибка' (@(Test-LaunchersIssues $badLoc17 | Where-Object { $_.level -eq 'error' -and $_.text -match 'locations' }).Count -ge 1)
+$badExe17 = Write-F17 'exe.json' @(@{ id = 'e'; label = 'E'; exePath = ''; locations = @('desktop'); check = $good17Check })
+Ok 'находка 17: пустой exePath — ошибка' (@(Test-LaunchersIssues $badExe17 | Where-Object { $_.level -eq 'error' -and $_.text -match 'пустой exePath' }).Count -ge 1)
+$badId17 = Write-F17 'id.json' @(@{ label = 'N'; exePath = $f17Exe; locations = @('desktop'); check = $good17Check })
+Ok 'находка 17: пустой id — ошибка' (@(Test-LaunchersIssues $badId17 | Where-Object { $_.level -eq 'error' -and $_.text -match 'запись без id' }).Count -ge 1)
+$badType17 = Write-F17 'type.json' @(@{ id = 't'; label = 'T'; exePath = $f17Exe; locations = @('desktop'); check = @{ type = 'bogus'; onFail = 'block' } })
+Ok 'находка 17: check.type bogus — ошибка' (@(Test-LaunchersIssues $badType17 | Where-Object { $_.level -eq 'error' -and $_.text -match 'check\.type' }).Count -ge 1)
+Ok 'находка 17: отсутствующий файл — ошибка' (@(Test-LaunchersIssues (Join-Path $f17Dir 'absent.json') | Where-Object { $_.level -eq 'error' -and $_.text -match 'файл не найден' }).Count -ge 1)
+$broken17 = Join-Path $f17Dir 'broken.json'
+Set-Content -LiteralPath $broken17 -Value '{ nope' -Encoding UTF8
+Ok 'находка 17: битый JSON — ошибка' (@(Test-LaunchersIssues $broken17 | Where-Object { $_.level -eq 'error' -and $_.text -match 'JSON не разбирается' }).Count -ge 1)
+$missExe17 = Write-F17 'miss-exe.json' @(@{ id = 'w'; label = 'W'; exePath = 'C:\nope\missing.exe'; locations = @('desktop'); check = $good17Check })
+$issMiss = @(Test-LaunchersIssues $missExe17)
+Ok 'находка 17: несуществующий exe — предупреждение, не ошибка' (@($issMiss | Where-Object { $_.level -eq 'error' }).Count -eq 0 -and @($issMiss | Where-Object { $_.level -eq 'warn' -and $_.text -match 'exePath' }).Count -ge 1)
+Remove-Item -LiteralPath $f17Dir -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $f51Dir -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Host '--- удаление ярлыков (замечание 1 / находка 37) ---'

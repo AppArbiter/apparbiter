@@ -39,6 +39,13 @@
         "validateJson": "-Action Validate -Json",
         "configureGui": "-Action Configure"
       },
+      "shortcutsValidate": {
+        "command": "powershell -NoProfile -STA -ExecutionPolicy Bypass -File AppArbiterShortcuts.ps1 -Validate",
+        "exitCodes": {
+          "0": "ошибок нет",
+          "1": "есть ошибки валидации, файл не найден или JSON не читается"
+        }
+      },
       "params": {
         "Clients": "default | all | <id>,<id>",
         "Components": "all | guard | launcher",
@@ -93,7 +100,8 @@
       "-Action Status -Json: components.guard = true, task.state = Ready|Running, processes.monitor >= 1",
       "-Action Validate -Json: ok = true (отсутствие launchers.json при установке только Watch — не ошибка: launchers.present = false)",
       "monitor.log: строка 'AppArbiter <версия> started'",
-      "launcher.log: строка '[launcher] … action=launch' после запуска ярлыка"
+      "launcher.log: строка '[launcher] … action=launch' после запуска ярлыка",
+      "AppArbiterShortcuts.ps1 -Validate: код 0 для валидного launchers.json, 1 при ошибках валидации, отсутствии файла или битом JSON"
     ],
     "macos": [
       "set-AppArbiterGateCheck.sh <id>: 'страна = RU' для рабочего ПО",
