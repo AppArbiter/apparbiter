@@ -372,6 +372,18 @@ Check 'находка 22: каталог — пометка (не тестиро
 Check 'находка 22: VPN_CLIENT_CATALOG без dev-пути' (-not (Read-Text 'docs/VPN_CLIENT_CATALOG.md').Contains('openspec/'))
 Check 'находка 22: ARCH — stats.log без миллисекунд/40 КБ' (-not (Read-Text 'docs/ARCHITECTURE.md').Contains('12:34:56.789') -and -not (Read-Text 'docs/ARCHITECTURE.md').Contains('~40 КБ в год') -and (Read-Text 'docs/ARCHITECTURE.md').Contains('0,95 МБ в год'))
 Check 'находка 22: build-dist не делает само-ссылок' ((Read-Text 'tools/build-dist.py').Contains('candidates[0].resolve() == md.resolve()'))
+# находка 23: ARCHITECTURE соответствует коду текущей версии
+$arch23 = Read-Text 'docs/ARCHITECTURE.md'
+Check 'находка 23: ARCH без schemaVersion 1' (-not $arch23.Contains('"schemaVersion": 1') -and $arch23.Contains('"schemaVersion": 2') -and $arch23.Contains('| `schemaVersion` | int | 2 |'))
+Check 'находка 23: ARCH без устаревших UI/логов' (-not $arch23.Contains('WScript.Shell.Popup') -and -not $arch23.Contains('дебаунс') -and -not $arch23.Contains('самый молодой') -and -not $arch23.Contains('macos-latest') -and -not $arch23.Contains("app 'X' detected as started"))
+Check 'находка 23: ARCH — вкладки редактора актуальные' ($arch23.Contains('«Личное ПО» и «Рабочее ПО»') -and -not $arch23.Contains('Вкладки: «Программы»'))
+Check 'находка 23: ARCH — редактор без WindowStyle Hidden' (-not $arch23.Contains('отдельным процессом (`Start-Process powershell -WindowStyle Hidden`)') -and $arch23.Contains('-NoProfile -STA -ExecutionPolicy Bypass'))
+Check 'находка 23: ARCH — стартовая проверка убивает все личные' ($arch23.Contains('завершаются обнаруженные процессы личной группы'))
+Check 'находка 23: ARCH — customClients реализовано' (-not $arch23.Contains('добавить нельзя вообще') -and -not $arch23.Contains('дизайн, не реализовано'))
+Check 'находка 23: ARCH — числа проверок убраны' (-not $arch23.Contains('57 проверок') -and -not $arch23.Contains('94 проверки') -and $arch23.Contains('macos-15-intel'))
+Check 'находка 23: ARCH — примеры логов фактические' ($arch23.Contains('AppArbiter <версия> started (event-driven; active: …, services: …)') -and $arch23.Contains('service: <App> exited, will stop <Service> in 2s') -and $arch23.Contains('appStartSettle=') -and -not $arch23.Contains('settle=Ns'))
+Check 'находка 23: ARCH — default personal Happ/FlClash/v2rayN' ($arch23.Contains('personal = Happ, FlClash, v2rayN'))
+Check 'находка 23: ARCH — статистика без .789' (-not $arch23.Contains('12:34:56.789'))
 
 Check 'инструмент repo-meta' (Test-Path (Join-Path $repo 'tools/repo-meta.py'))
 Check 'CI: шаг метаданных' ((Read-Text '.github/workflows/docs.yml').Contains('repo-meta.py'))

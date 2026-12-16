@@ -1,6 +1,6 @@
 # AppArbiter — техническое описание для передачи в разработку
 
-**Версия:** 1.20.81
+**Версия:** 1.20.82
 **Платформа:** Windows 10/11
 **Стек:** PowerShell 5.1 + C# (inline через `Add-Type`)
 
@@ -30,15 +30,19 @@
 ```
 C:\Tools\AppArbiter\
 ├── AppArbiter.ps1           ← основной монитор (запускается задачей Планировщика)
-├── Install-AppArbiter.ps1   ← установщик задачи (от админа)
 ├── AppArbiter.Acl.ps1       ← единая схема ACL папки данных (dot-source из монитора и установщика)
-├── TrayIcon.ps1             ← иконка в трее + меню
-├── Install-Tray.ps1         ← обёртка: автозапуск трея через ярлык в Startup
 ├── AppArbiterSetup.ps1      ← единый установщик (Install/Uninstall/Update/Status/Configure)
-├── Start-WorkApp.ps1        ← лаунчер рабочего ПО с проверкой гео-IP (вызывается ярлыком, §12)
+├── AppArbiterConfig.ps1     ← редактор конфигурации (WinForms, отдельный процесс)
+├── AppArbiterShortcuts.ps1  ← Конструктор ярлыков (`launchers.json` v3)
+├── TrayIcon.ps1             ← иконка в трее + меню
+├── Start-WorkApp.ps1        ← лаунчер ярлыков с проверкой гео-IP/хоста (§12)
+├── Install-AppArbiter.ps1   ← обёртка Install (возвращает `$LASTEXITCODE`)
+├── Install-Tray.ps1         ← обёртка установки трея (возвращает `$LASTEXITCODE`)
+├── INSTALL.cmd              ← вход установки (UAC, UTF-8, экранирование `'`)
 ├── clients.catalog.json     ← read-only каталог клиентов (процессы/ядра/службы)
-├── docs/QUICKSTART.md       ← короткое руководство
-└── README.md                ← пользовательская документация
+├── docs/                    ← USER_INSTRUCTIONS, ARCHITECTURE, VPN_CLIENT_CATALOG,
+│                              AGENT-GUIDE, QUICKSTART, agent-manifest
+└── LICENSE
 ```
 
 **Данные:**
@@ -47,6 +51,8 @@ C:\ProgramData\AppArbiter\
 ├── monitor.log       ← лог (UTF-8 BOM, ротация при 1 MB → monitor-<stamp>.log)
 ├── stats.log         ← статистика срабатываний (append-only)
 ├── tray.log          ← ошибки трея (UTF-8 BOM, не ротируется)
+├── editor.log        ← ошибки запуска редактора конфигурации (в `$DataDir`)
+├── shortcuts.log     ← ошибки/предупреждения Конструктора ярлыков
 ├── config.json       ← настройки: активные клиенты, группы, grace, learnedRules
 ├── learned-rules.txt ← кэш обученных правил для монитора (action/clientId/group/name/path/parent)
 ├── pending-decision.json ← вопрос по неоднозначному ядру (монитор пишет, трей отвечает)
@@ -142,13 +148,13 @@ C:\ProgramData\AppArbiter\
 `config.json` (схема v2):
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "startupGraceSec": 10,
   "serviceCheckSec": 60,
-  "activeClients": ["ngate", "iva", "onyx", "citrix", "happ", "flclash"],
+  "activeClients": ["ngate", "iva", "onyx", "citrix", "happ", "flclash", "v2rayn"],
   "groups": [
     { "id": "work", "label": "Рабочие", "members": ["ngate", "iva", "onyx", "citrix"] },
-    { "id": "personal", "label": "Личные", "members": ["happ", "flclash"] }
+    { "id": "personal", "label": "Личные", "members": ["happ", "flclash", "v2rayn"] }
   ],
   "customClients": [],
   "clientOverrides": {},
@@ -223,7 +229,7 @@ C:\ProgramData\AppArbiter\
 ### 4.2. Структура меню (ПКМ)
 
 ```
-AppArbiter 1.3                     [заголовок, bold, disabled]
+AppArbiter <версия>                [заголовок, bold, disabled]
 Статус: работает                    [disabled]
 ─────────────────────────────────
 Показать лог
@@ -237,6 +243,7 @@ AppArbiter 1.3                     [заголовок, bold, disabled]
    ─────────
    Открыть config.json
    Редактор конфигурации…            [отдельный процесс AppArbiterConfig.ps1]
+   Конструктор ярлыков…              [отдельный процесс AppArbiterShortcuts.ps1, при установленном Gate]
 ─────────────────────────────────
 Перезапустить монитор               [UAC]
 Остановить монитор                  [UAC]
@@ -245,6 +252,8 @@ AppArbiter 1.3                     [заголовок, bold, disabled]
 Статистика
 Статус приложений
 ─────────────────────────────────
+О программе                          [версия, ссылки, почта]
+─────────────────────────────────
 Выход
 ```
 
@@ -252,7 +261,7 @@ AppArbiter 1.3                     [заголовок, bold, disabled]
 - Заголовок с версией — `ToolStripMenuItem` с `Enabled=false` и полужирным шрифтом.
 - Подменю «Настройки» — динамическое, заполняется в `add_DropDownOpening`. Чтобы стрелка-треугольник отображалась сразу (не только при наведении), в него изначально добавлен placeholder-элемент `'_'`.
 - Пункт «Открыть config.json» — кликабельный, открывает `notepad.exe` с файлом.
-- Пункт «Редактор конфигурации…» запускает `AppArbiterConfig.ps1` из папки трея отдельным процессом (`Start-Process powershell -WindowStyle Hidden`); трей не ждёт его и не зависит от него.
+- Пункт «Редактор конфигурации…» запускает `AppArbiterConfig.ps1` из папки трея отдельным процессом: `Start-Process powershell -ArgumentList "-NoProfile -STA -ExecutionPolicy Bypass -File …"` без `-WindowStyle Hidden` (с 1.12.3: `SW_HIDE` из STARTUPINFO скрывал форму редактора; консоль скрывает сам процесс). Трей не ждёт его; ошибка запуска пишется в `tray.log` и показывается MessageBox. Аналогично устроен запуск «Конструктора ярлыков…» (`AppArbiterShortcuts.ps1`, `-STA`).
 - UAC-операции (`start` / `stop` / `restart`) — через `Start-Process powershell -Verb RunAs`; текст команды строит
   чистая `Get-ElevatedCommand($action)` (находка 09): фильтр исключает самого помощника
   (`$_.ProcessId -ne $PID`) и матчит только процесс задачи (`*-File*AppArbiter.ps1*`), после остановки
@@ -303,10 +312,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File C:\Tools
 ### 5.2. Что делает `Install-AppArbiter.ps1`
 
 1. Создаёт `C:\ProgramData\AppArbiter\`.
-2. Выдаёт группе `Users` право `Modify` на папку (для config.json и stats.log).
+2. Настраивает ACL по единой схеме `AppArbiter.Acl.ps1`: `Users` — чтение/выполнение папки и создание файлов, файлы данных получают `Modify` по наследованию; пять скриптов (`AppArbiter.ps1`, `AppArbiter.Acl.ps1`, `TrayIcon.ps1`, `AppArbiterConfig.ps1`, `AppArbiterShortcuts.ps1`), `clients.catalog.json` и `launchers\Start-WorkApp.ps1` — с явным `Deny` записи/удаления для `Users` (смена ACL не запрещена).
 3. Останавливает прежнюю задачу `AppArbiterMonitor`.
 4. Убивает прежние процессы `powershell.exe` с `*AppArbiter.ps1*` в `CommandLine`.
-5. Копирует `AppArbiter.ps1`, `TrayIcon.ps1`, `clients.catalog.json` в `C:\ProgramData\AppArbiter\`.
+5. Копирует runtime-файлы (`$RuntimeFiles`: пять скриптов + `clients.catalog.json`) в `C:\ProgramData\AppArbiter\`, затем защищает их; лаунчер и Конструктор копируются отдельно (`launchers\Start-WorkApp.ps1`).
 6. Регистрирует задачу `AppArbiterMonitor`:
    - `-Execute 'powershell.exe'`
    - `-Argument '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "..."`
@@ -362,7 +371,7 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force
 
 ### 6.1. Группы и службы (каталог + config.json)
 
-Группы и службы больше не зашиты в скрипт. Источник — `clients.catalog.json` (каталог клиентов: `id`, `label`, `defaultGroup`, `match[]`, `service`) и `config.json` (`activeClients`, `groups`, `clientOverrides`). Дефолтный набор: work = NGate, IVA Connect, Onyx, Citrix; personal = Happ, FlClash.
+Группы и службы больше не зашиты в скрипт. Источник — `clients.catalog.json` (каталог клиентов: `id`, `label`, `defaultGroup`, `match[]`, `service`) и `config.json` (`activeClients`, `groups`, `clientOverrides`). Дефолтный набор: установщик ставит work = NGate, IVA Connect, Onyx, Citrix и personal = Happ (только Happ из личных VPN); встроенный fallback монитора при отсутствии каталога/конфига берёт work = те же 4, personal = Happ, FlClash, v2rayN (`$DefaultPersonalActive` в `AppArbiter.ps1`). При отсутствии ключа `activeClients` монитор применяет свой fallback-набор, установщик — свой.
 
 **Правила:**
 - Матчеры — **имена процессов без `.exe`** плюс необязательные `pathContains`/`parentName`/`cmdlineContains` для общих ядер.
@@ -377,8 +386,8 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force
 
 | Ключ | Тип | Default | Описание |
 |---|---|---|---|
-| `schemaVersion` | int | 1 | Версия схемы конфига |
-| `startupGraceSec` (legacy `StartupGraceSec`) | int 0–600 | 10 | Пауза после старта монитора, службы не трогаются |
+| `schemaVersion` | int | 2 | Версия схемы конфига |
+| `startupGraceSec` (legacy `StartupGraceSec`) | int 0–600 | 10 | Стартовый grace: первые N секунд после старта монитора службы не трогаются. Пауза перед остановкой службы после выхода GUI — отдельная `StopDelay` (2 с), не `startupGraceSec` (находка 27) |
 | `serviceCheckSec` | int 0 или 10–600 | 60 | Период сверки типов запуска служб; `0` — только при старте и после остановки |
 | `activeClients` | string[] | v1.3-набор + Citrix | Наблюдаемые клиенты (id из каталога) |
 | `groups` | object[] | work/personal | Ровно 2 группы; `members` ⊆ `activeClients` |
@@ -394,7 +403,7 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force
 Отдельный процесс, WinForms, PowerShell 5.1. Монитор и трей от него не зависят; запускается из трея
 или напрямую. Копируется установщиком в `%ProgramData%\AppArbiter` вместе с остальными runtime-файлами.
 
-Чистая логика (покрыта AST-харнессом, 57 проверок):
+Чистая логика (покрыта AST-харнессом `tools/config-editor-test.ps1`):
 
 | Функция | Назначение |
 |---|---|
@@ -423,9 +432,11 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force
   предупреждает об именах с `.exe` в `customClients[].match` и `clientOverrides.<id>.match`:
   монитор сравнивает `GetBaseName` без расширения, правило бы не сработало.
 
-Вкладки: «Программы» (состав, свои программы, правки каталожных), «Группы» (work/personal),
-«Службы» (`service` и пауза после старта). Каталог read-only: правки уходят в `clientOverrides`
-и `customClients`.
+Вкладки (с 1.13.0): «Личное ПО» и «Рабочее ПО» — плоские списки программ своей группы
+(программа, процессы, службы; галочки «наблюдать» нет — `activeClients` это объединение групп),
+кнопки «Добавить программу» / «Из каталога…» / «Убрать» / «Перенести в другую группу»;
+«Службы» — таблица «Программа / Служба / Режим / Наблюдается» (режим `manual`/`auto`/`none`,
+период сверки, задержка). Каталог read-only: правки уходят в `clientOverrides` и `customClients`.
 
 Применение — `Stop-ScheduledTask` / `Start-ScheduledTask -TaskName 'AppArbiterMonitor'` через
 `Start-Process powershell -Verb RunAs`; без подтверждения UAC конфиг остаётся сохранённым.
@@ -441,35 +452,32 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force
 
 Формат: `YYYY-MM-DD HH:mm:ss.fff  [arb]  <message>`
 
-**Ключевые сообщения:**
+**Ключевые сообщения** (фактические строки `monitor.log`; `[arb]` и метка времени добавляются `ProcessGuard.Log`):
 
 | Сообщение | Смысл |
 |---|---|
-| `AppArbiter vX.Y started. config: StartupGraceSec=N` | Старт монитора, версия и настройка |
-| `guard started. G1=[...]  G2=[...]` | ProcessGuard запущен, группы |
-| `guard WQL: SELECT * FROM ...` | WMI-запрос подписки |
-| `initial: app='X' running=Bool, service state left as-is (grace period)` | Стартовое состояние |
-| `rule disabled: service 'X' is not installed (App->Service)` | Служба не установлена, правило отключено |
-| `service manager started (grace=Ns, stopDelay=Ns, settle=Ns). Rules: ...` | ServiceManager запущен |
-| `startup grace period ended, entering normal operation` | Grace-период завершился |
-| `app 'X' detected as started` | Приложение запустилось |
-| `app 'X' detected as stopped` | Приложение остановилось |
-| `service 'X' start requested (app running)` | Служба запущена |
-| `service 'X' stop requested (app closed)` | Служба остановлена |
-| `service 'X' became available — rule re-enabled` | Отсутствующая служба появилась |
-| `service 'X' disappeared — rule disabled` | Служба исчезла во время работы |
-| `conflict: victim='X.exe' (pid=N), conflict-with='Y'` | Сработала блокировка |
-| `taskkill exit=0 (0=success)` | Убийство успешно |
-| `pid N terminated` | Процесс убит |
-| `warning shown: ...` | Пользователю показано сообщение |
-| `service-policy: стартовая сверка выполнена (период N с)` | Стартовая сверка типов запуска после grace |
-| `service-policy: <svc> тип запуска <тип> -> Manual` | Дрейф типа запуска устранён |
-| `service-policy: не удалось удержать тип «Вручную» для <svc> (клиент сбрасывает его), пауза N с` | Антифлап: лимит 3 возврата за 10 минут |
+| `AppArbiter <версия> started (event-driven; active: …, services: …)` | Старт монитора, активные клиенты и службы |
+| `WMI subscription active (N process names; reason=...)` | Подписка WMI создана |
+| `watchdog: resubscribed (reason), initial check done` | Переподписка после сна/остановки + стартовая проверка |
+| `start: <name> (pid=N)` | Старт процесса отслеживаемого имени |
+| `conflict: victim='<name>' (pid=N) [newcomer]` | Закрыт новичок (в т.ч. `[ambiguous, kill-first]`) |
+| `learned-ignore: '<name>' (pid=N)` | Процесс пропущен по правилу `ignore` |
+| `pending-decision записан для '<name>' (pid=N)` | Вопрос о неоднозначном ядре записан для трея |
+| `learned rules reloaded: N` | Перечитаны правила `learned-rules.txt` |
+| `ServiceManager started (grace=Ns, stopDelay=Ns, appStartSettle=Ns)` | ServiceManager запущен |
+| `service rule: <app> -> <service>` | Правило синхронизации службы |
+| `service: <App> started, will start <Service> in 1s` | Приложение запустилось — отложенный старт службы |
+| `service: <App> exited, will stop <Service> in 2s` | Приложение закрылось — отложенная остановка службы |
+| `service: <Service> started` / `already running` / `stopped` / `already stopped` | Результат операции со службой |
+| `service: <svc> kept by another owner, not stopping` | Общая служба нужна другому клиенту |
+| `ERROR: service <svc> stop failed: …` | Ошибка запуска/остановки службы |
+| `service-policy: <svc> тип запуска <type> -> <target>` | Дрейф типа запуска устранён (`Manual`/`Automatic`) |
 | `service-policy: <svc> остановлена (клиент <app> не запущен)` | Служба с политикой `manual` работала без клиента |
 | `service-policy: rule disabled: <svc> not found` | Служба с политикой исчезла |
-| `acl: <файл>: Users Modify` | Файлу данных выдано право записи для `Users` |
-| `acl: <скрипт> : запрет записи для Users` | Рабочий скрипт защищён от подмены |
-| `acl: подпапки: Users чтение/выполнение` | Подпапкам данных выданы права чтения |
+| `service-policy: стартовая сверка выполнена (период N с)` | Стартовая сверка типов запуска после grace |
+| `service-policy: не удалось удержать тип «Вручную» для <svc> (клиент сбрасывает его), пауза N с` | Антифлап: лимит 3 возврата за 10 минут |
+| `acl: <изменение>` | Изменение ACL файлов данных/скриптов |
+| `ERROR: acl папки данных: …` | Ошибка применения ACL |
 
 ### 7.2. `stats.log`
 
@@ -499,10 +507,11 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force
 Формат: `YYYY-MM-DD HH:mm:ss | <message>`
 
 Пишет редактор конфигурации (`AppArbiterConfig.ps1`): запуск GUI, закрытие окна и
-сбой запуска с текстом исключения и позицией в скрипте. Нужен потому, что трей
-запускает редактор со скрытой консолью (`-WindowStyle Hidden`) — без этого файла
-ошибка раннего падения не видна ни пользователю, ни в логах. Не ротируется.
-Файл входит в список файлов данных, которым монитор выдаёт `Users Modify`.
+сбой запуска с текстом исключения и позицией в скрипте. Файл — `$DataDir\editor.log`
+(рядом с `config.json`, то есть `C:\ProgramData\AppArbiter\editor.log`); `trap` и
+лог ставятся до загрузки WinForms (находка 68), поэтому ошибка раннего падения видна
+и вне Windows. Не ротируется. Файл входит в список файлов данных, которым монитор
+выдаёт `Users Modify`. Трей запускает редактор без `-WindowStyle Hidden`, с `-STA`.
 
 ### 7.5. `launcher.log`
 
@@ -532,13 +541,13 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force
 ## 8. Известные ограничения и точки внимания
 
 ### 8.1. Убийство процессов
-- `taskkill /F /T` требует **прав администратора** (`RunLevel Highest` в задаче). Если монитор запущен без них — в лог попадёт `taskkill exit=5` (Access denied).
+- `taskkill /F /T` требует **прав администратора** (`RunLevel Highest` в задаче). Если монитор запущен без них — в лог попадёт `ERROR: could not kill newcomer '<name>' pid=N` / `ERROR: could not kill '<name>' pid=N`.
 - Для процессов под **другой учёткой** (например, служба от `SYSTEM`) `taskkill` из пользовательской сессии не сработает. Решение: управление такими службами через `ServiceController` (уже реализовано), либо запуск монитора как службы от `SYSTEM`.
 
 ### 8.2. Управление службами
 - `ServiceController.Stop()` требует прав администратора для большинства служб.
 - Служба может не остановиться за 15 секунд (`WaitForStatus`) — в лог попадёт `stop failed` или таймаут, но монитор не падает.
-- Если служба живёт под `SYSTEM`, а монитор — под пользователем, `Stop()` может бросить `InvalidOperationException` (Access denied). В лог попадёт `service 'X' status query failed: Access denied` — спам раз в секунду (не отфильтровано в v1.2).
+- Если служба живёт под `SYSTEM`, а монитор — под пользователем, операция `ServiceController` может бросить `InvalidOperationException` (Access denied). В лог попадёт `ERROR: service <svc> stop failed: …` или `ERROR in ServiceManager: …` (ошибка не роняет монитор).
 
 ### 8.3. WMI и мутексы
 - `ProcessGuard` работает только при живом WMI (сервис `Winmgmt`). Если WMI остановлен — события не приходят.
@@ -600,83 +609,24 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force
 - **`services` вложены в группу** (а не отдельная таблица).
 - **Профили** — папка `C:\ProgramData\AppArbiter\profiles\*.json`, переключение из трея.
 
-### 9.2. Редактор конфигурации и свои программы (дизайн, не реализовано)
+### 9.2. Редактор конфигурации и свои программы (реализовано в 1.10.0–1.13.0)
 
-Сейчас состав групп меняется только двумя путями: установщик (`-Action Configure`, выбор из каталога) или ручная правка `config.json`. Программу, которой нет в `clients.catalog.json`, добавить нельзя вообще — ни через GUI, ни через конфиг: `Resolve-AppConfig` берёт записи только из каталога. Это главный пробел для публикации: каталог — пресет под один конкретный стек, у других пользователей совпадений может не быть.
+Свои программы вне каталога (`customClients`) добавлены в 1.10.0, редактор конфигурации
+WinForms — в 1.11.0, с 1.13.0 вкладки переделаны на «Личное ПО», «Рабочее ПО» и «Службы»,
+формат конфигурации — `schemaVersion: 2`. `Resolve-AppConfig` объединяет слои
+каталог → `customClients` → `clientOverrides`; правила валидации и карточки программы
+описаны в §6.3 (`Test-ConfigIssues`, `Set-Program`/`Remove-Program`, `Test-ProgramConflict`).
 
-#### 9.2.1. Предпосылка: слой `customClients`
-
-Без него ни редактор, ни переработанный шаг выбора не имеют смысла. Предлагаемый третий слой конфигурации:
-
-```json
-"customClients": [
-  {
-    "id": "myvpn",
-    "label": "Мой VPN",
-    "defaultGroup": "personal",
-    "match": { "name": "myvpn", "pathContains": "MyVPN" },
-    "service": ""
-  }
-]
-```
-
-- Порядок объединения: каталог → `customClients` → `clientOverrides`. `id` не должен конфликтовать с каталожным (иначе — ошибка валидации с понятным текстом).
-- Поля те же, что у каталожной записи, поэтому `ProcessGuard`, `ServiceManager` и трей не требуют отдельных веток логики.
-- `service` необязателен: у большинства пользовательских программ службы нет.
-- Валидация: `name` обязателен и без `.exe`; `id` — `[a-z0-9-]`; пустой `match` → запись отклоняется, а не молча игнорируется.
-
-#### 9.2.1a. Два проверенных ограничения, влияющих на дизайн
-
-1. **Рабочая группа опознавалась только по имени процесса — снято в находке 30.**
-   Раньше `Resolve-AppConfig` для `work` клал имя в `workNames` без спецификации
-   матчера; теперь work-матчеры передаются в `MatcherSpecs` (группа `work`), в C#
-   `GroupMatchersMatch("work", …)`/`WorkProcessMatches(pid, name)` проверяют уточнения,
-   `WorkRunning()` считает работающими только подходящие процессы, а `Attribute()` для
-   личных матчеров пропускает группу `work`. Голое имя (без уточнений) по-прежнему
-   совпадает с любым путём; для старых `matcherSpecs` без work-записей `Start()`
-   синтезирует голые матчеры.
-2. **Трей игнорировал `clientOverrides` при построении списка имён — снято в находке 53.**
-   Раньше `Get-ActiveProcessNames` (`TrayIcon.ps1`) читал только каталог и
-   `activeClients`. Теперь `Get-StatusProcesses` использует тот же мерж «каталог →
-   customClients → clientOverrides», встроенный fallback-каталог монитора, `learnedRules`
-   и уточнения матчеров.
-
-#### 9.2.2. Редактор конфигурации
-
-Рекомендуется **ручной WinForms** (вариант 3 из прежнего списка), а не автогенерация по JSON Schema: схема не выражает связей «член группы обязан быть в `activeClients`», «клиент не может быть в двух группах», «служба управляется только через `ServiceManager`», и валидацию всё равно писать руками. `PropertyGrid` отпадает: плохо показывает вложенные списки. Schemata — новая зависимость ради формы из шести полей.
-
-Точка входа: **трей → Настройки → Редактор конфигурации**. Отдельное окно, три вкладки:
-
-1. **Программы** — таблица всех клиентов (каталог + свои), колонки: название, группа, процесс, служба, источник (`каталог` / `своя`). Кнопки «Добавить», «Изменить», «Удалить» активны только для своих записей; каталожные можно лишь включить/выключить и переопределить (`clientOverrides`).
-2. **Группы** — два списка с переносом между ними; программа не может оказаться в обеих. Службы в списки не попадают (ими управляет `ServiceManager`).
-3. **Службы** — пары «клиент → служба» с проверкой существования через `Get-Service`; несуществующая служба помечается, но не блокирует сохранение (клиент мог быть не установлен).
-
-Общие правила:
-- «Добавить программу» открывает диалог с автозаполнением из `Get-Process` (имя, путь) — пользователю не нужно знать имя процесса без `.exe`.
-- Сохранение — атомарное: запись во временный файл + `Move-Item -Force`, чтобы не потерять конфиг при сбое. Трею права `Modify` на папку уже выданы установщиком.
-- После сохранения — явное сообщение «Изменения применятся после перезапуска монитора» и кнопка «Перезапустить сейчас» (через UAC, как существующий restart).
-- Правка карточки сохраняет уточнения матчеров (находка 05): `Merge-ProgramMatchers` переносит
-  прежние матчеры (override/каталог/`customClients`) с `parentName`/`pathContains`/
-  `cmdlineContains`, новые имена получают только `name`. `clientOverrides.<id>.match`
-  пишется, лишь если итоговый набор отличается от каталожного (`Test-MatchersSame`), иначе
-  ключ `match` удаляется; удаление уточнённого правила — предупреждение с подтверждением.
-- Отмена откатывает всё окно; частичное применение запрещено.
-
-#### 9.2.3. Шаг выбора рабочего ПО в установщике
-
-Текущий шаг — `CheckedListBox` по каталогу с предвыбором `ngate/iva/onyx/citrix`. Для чужого стека это список нерелевантных имён. Предлагаемая форма шага (одинаковая для рабочей и личной группы):
-
-- Сверху — три **шортката предвыбора**, а не режима: «Типовой набор» (текущий пресет), «Снять всё», «Оставить как есть» (при `-Action Configure`). Это именно предвыбор списка, а не отдельная ветка логики.
-- Ниже — редактируемый список с чекбоксами: каталог + уже добавленные свои программы.
-- Кнопка **«Добавить программу…»** — тот же диалог, что в редакторе; добавленная запись сразу попадает в список и в `customClients`.
-- Подпись внизу: «Список — пример. Отметьте то, что установлено у вас, или добавьте своё.»
-- Пустой выбор допустим и уже поддержан («можно выбрать отдельные программы или ничего»): монитор ставится, но группы пусты — об этом предупреждаем явно.
-
-Консольный режим (`-NoGui`) сохраняет эквивалент: номера из списка + команда `add` для своей программы. Тексты GUI и консоли обязаны совпадать (правило из `AppArbiterSetup.ps1:55`).
-
-#### 9.2.4. Объём работ
-
-Отдельный OpenSpec change (предлагаемое имя `config-editor-and-custom-clients`), затрагивает `client-configuration`, `install-and-startup`, `tray-ui`. Требует bump версии и регресса на Windows: `Resolve-AppConfig`, валидация, сохранение конфига треем, оба режима установщика. Реализация не начата — нужен отдельный старт.
+- Редактор открывается из трея («Редактор конфигурации…») или напрямую; режим `-Validate`
+  печатает ошибки/предупреждения без окна (коды 0/1).
+- «Добавить программу»/«Из каталога…» пишут `customClients`/`clientOverrides`; «Проблемные (N)»
+  показывает записи, которые валидатор считает ошибкой, и удаляет их.
+- Карточка сохраняет уточнения матчеров (`Merge-ProgramMatchers`, `Test-MatchersSame`,
+  находка 05); удаление уточнённого правила — предупреждение с подтверждением.
+- Сохранение атомарное (`Save-ConfigAtomic`), с `.bak`; при закрытии с несохранёнными
+  изменениями — вопрос «Сохранить изменения в config.json перед закрытием?» (находка 47).
+- Каталог read-only; `activeClients` — объединение групп; свои программы переживают
+  `Install`/`Configure`/`Update` (`Build-Config`, находка 08).
 
 ### 9.3. Режим «Router VPN Guard» — частично закрыт в 1.8 (ярлыки-лаунчеры, §12)
 Проверка включённого VPN **на уровне роутера**, а не только процессов. Логика: при старте приложений из Группы 1 — проверка внешнего IP через `getmyip.pro` (или аналогичный API). Если страна ≠ RU — блокировка с предупреждением.
@@ -689,8 +639,8 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force
 - **RAM:** 60–90 МБ (PowerShell + .NET). Можно скомпилировать в standalone `.exe` на C#/.NET 6 → 15–25 МБ.
 - **CPU:** ~0% в покое (событийный ProcessGuard + polling 1 Гц в ServiceManager).
 
-### 9.5. Интервальный дебаунс предупреждений
-Сейчас повторное окно по одному процессу подавляется только на время его обработки (`_reportInProgress`, ключ — PID). Если личный клиент перезапускается циклом (автоперезапуск службы, watchdog), пользователь получит окно на каждый новый PID.
+### 9.5. Подавление повторных окон по сигнатуре
+Сейчас повторное окно по одному процессу подавляется только на время его обработки (дедупликация по PID, `_reportInProgress`, ключ — PID). Если личный клиент перезапускается циклом (автоперезапуск службы, watchdog), пользователь получит окно на каждый новый PID.
 
 Возможное улучшение: подавлять повторные окна по сигнатуре `name + pathContains` в течение N секунд, оставляя запись в `monitor.log` и `stats.log` для каждого срабатывания. Это **поведенческое** изменение: требует отдельного OpenSpec change, bump версии и регресса на Windows. В `spec-code-alignment` спека приведена к текущему коду, а не наоборот.
 
@@ -706,7 +656,7 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force
 | **Мутекс для трея** | `CommandLine` процесса с `RunLevel Highest` Windows не отдаёт непривилегированному вызывающему |
 | **Grace period** | Остановка службы в момент рестарта монитора задевает виртуальный адаптер → сброс Wi-Fi на 2–5 секунд |
 | **Placeholder в «Настройки»** | WinForms не показывает стрелку подменю для пустого `DropDownItems` |
-| **Дебаунс MessageBox (2 сек)** | Защита от шквала окон при спаме попыток запуска |
+| **Дедупликация окна по PID (`_reportInProgress`)** | Защита от шквала окон при спаме попыток запуска; повторные события того же PID окно не дублируют |
 | **UTF-8 BOM для логов** | PowerShell 5.1 читает файлы без BOM как ANSI → кракозябры в русском тексте `taskkill` |
 
 ---
@@ -715,9 +665,9 @@ Remove-Item C:\Tools\AppArbiter        -Recurse -Force
 
 ### 11.1. Базовая логика
 - [ ] Запустить NGate → запустить Happ → Happ убивается, показывается предупреждение, в `stats.log` +1 строка.
-- [ ] Обратный сценарий: Happ → NGate убивается.
+- [ ] Обратный сценарий: Happ запущен → старт NGate → Happ закрывается.
 - [ ] NGate + Onyx + IVA Connect параллельно (все из Группы 1) — работают.
-- [ ] Быстрый спам: NGate → Happ → NGate → Happ — ни одного залипшего процесса, окно показывается не чаще раза в 2 секунды.
+- [ ] Быстрый спам: NGate → Happ → NGate → Happ — ни одного залипшего процесса; повторные события по тому же PID окно не дублируют (`_reportInProgress`).
 
 ### 11.2. Управление службами
 - [ ] Запустить NGate → `ngatetunservice` поднимается (если не поднят сам).
@@ -943,10 +893,9 @@ Runner в `Contents/MacOS/` вызывает ядро из своего банд
 `APPARBITER_CONF`, `APPARBITER_GATE_SOURCED`). Установщик и деинсталлятор дополнительно
 переопределяют `APPARBITER_SEARCH_DIRS` (где искать целевое ПО), `APPARBITER_DESKTOP`,
 `APPARBITER_USERAPPS`; деинсталлятор сканирует `APPARBITER_WRAPPER_DIRS` (где лежат обёртки),
-а не каталоги поиска целей. Это позволяет гонять 94 проверки логики на Linux с заглушками:
-`macos/tests/gate-test.sh` (59) и `macos/tests/install-test.sh` (35).
+а не каталоги поиска целей. Это позволяет гонять проверки логики на Linux с заглушками: `macos/tests/gate-test.sh`, `macos/tests/install-test.sh`, `macos/tests/check-cli-test.sh`.
 Требующее Darwin вынесено в `macos/tests/macos-smoke.sh` (на Linux пропускается)
-и в CI-job `macos` (`.github/workflows/macos.yml`, `macos-latest`).
+и в CI-job `macos` (`.github/workflows/macos.yml`, `macos-15-intel`).
 `display dialog` в smoke не вызывается: модальный диалог заблокировал бы раннер.
 
 ### 13.7. Что не проверено
@@ -961,7 +910,8 @@ Runner в `Contents/MacOS/` вызывает ядро из своего банд
 
 ## 14. Контакты и передача
 
-**Текущий статус:** версия 1.14.0 (конструктор ярлыков, launchers.json v2, диалоги Gate на WinForms); 1.13.0 (конфигуратор: вкладки по группам, свои программы со списком служб, проверки конфликтов, schemaVersion 2); 1.12.7 (пометка «не проверялся» с пояснением); 1.12.6 (чистка пустых id в activeClients, дефолт только Happ); 1.12.5 (отложенная перерисовка из `ItemCheck`, подсветка служб в окне согласия); 1.12.4 (снятие запрета записи Users перед удалением папки данных); 1.12.3 (эталонная сверка ACL папки данных, видимый запуск редактора без SW_HIDE, «Выбрать все» на шаге ярлыков); 1.12.2 (вход `INSTALL.cmd`, «Выбрать все» в выборе клиентов, шаг служб и при `Update` с дописыванием политики в конфиг, тип запуска в `Status`, отключение наследования ACL перед снятием прав записи); 1.12.1 (политика типов запуска служб `manual`/`auto`/`none` со сверкой и самолечением, шаг перевода служб в установщике с возвратом при удалении, защита рабочих скриптов от записи группой `Users`, macOS-архив в релизе); 1.11.0 (редактор конфигурации отдельным процессом и валидатор `config.json`, режим `-Validate`); 1.10.1 (установщик: границы защиты ярлыков показаны списком); 1.10.0 (пользовательские клиенты `customClients` — свои программы вне каталога; трей учитывает `clientOverrides`); 1.9.1 — вычитка русского текста ( исправлена подстановка имени программы в диалогах лаунчера и согласование с числительным в статистике трея); 1.9 — установщик: экран-знакомство и выбор состава — только сторож, только проверка страны или всё вместе); 1.8 — опциональные ярлыки-лаунчеры с проверкой страны выходного IP против VPN на роутере; 1.7 — восстановление WMI-подписки после сна/гибернации; 1.6 — v2rayN в дефолтном наборе личного VPN; 1.5 — единый установщик, выбор клиентов при установке, QUICKSTART; 1.4 — конфигурируемые клиенты и обучение неоднозначных ядер.
+**Текущий статус:** поведение текущей версии (см. `**Версия:**` выше и `CHANGELOG.md`); история изменений — в `CHANGELOG.md`.
+
 **Что передаётся:**
 - 6 скриптов `.ps1` + `clients.catalog.json` + README.md, USER_INSTRUCTIONS.md, CHANGELOG.md, AGENTS.md.
 - macOS: `macos/AppArbiterGate.sh`, установщик и деинсталлятор обёрток, `macos/QUICKSTART.md`, тесты и CI.
@@ -970,7 +920,7 @@ Runner в `Contents/MacOS/` вызывает ядро из своего банд
 - План развития — раздел 9.
 
 **Точки для дальнейшей разработки:**
-1. GUI-редактор конфигурации (9.2) и N групп/профили (9.1) — масштабирование поверх готовой JSON-конфигурации 1.4.
+1. N групп/профили (9.1) — масштабирование поверх готовой JSON-конфигурации.
 2. Режим «Router VPN Guard» (9.3) — новая функциональность.
 3. Компиляция в `.exe` (9.4) — оптимизация ресурсов, если понадобится на терминальных серверах.
 
@@ -981,7 +931,7 @@ Runner в `Contents/MacOS/` вызывает ядро из своего банд
 
 ---
 
-*Документ подготовлен 2026-11-09. Исходные 4 файла `.ps1` и README.md прилагаются отдельно.*
+*Документ актуализирован по коду 1.20.81; история изменений — в `CHANGELOG.md`.*
 
 ## macOS Gate: формат `launchers.conf`
 

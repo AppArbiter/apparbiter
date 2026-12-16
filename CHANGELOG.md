@@ -3,6 +3,31 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.82] — 2026-12-16
+
+### Исправлено (находка 23)
+- **`docs/ARCHITECTURE.md` актуализирован по коду 1.20.x.** Убраны устаревшие
+  описания: «дебаунс 2 секунды» (фактически дедупликация окон по PID,
+  `_reportInProgress`), `schemaVersion: 1` (схема v2), вкладки «Программы»/«Группы»
+  (фактически «Личное ПО»/«Рабочее ПО»/«Службы»), запуск редактора со скрытой
+  консолью (сейчас `-STA` без `-WindowStyle Hidden`), `WScript.Shell.Popup`,
+  несуществующие строки `monitor.log` (таблица §7.1 переписана по фактическим
+  `ProcessGuard.Log`), «Modify на папку» и копирование 3 файлов (единая схема ACL
+  `AppArbiter.Acl.ps1`, пять защищённых скриптов), «добавить программу нельзя вообще»
+  и «дизайн, не реализовано» (`customClients` и редактор реализованы), старые числа
+  проверок и `macos-latest` (теперь `macos-15-intel`).
+- **Факты по коду.** Стартовая проверка закрывает все обнаруженные личные процессы;
+  `stats.log` — `yyyy-MM-dd HH:mm:ss  <victim>`, ≈0,95 МБ в год; дефолтный набор:
+  установщик — рабочая четвёрка + Happ, fallback монитора — +FlClash, v2rayN;
+  `StartupGraceSec` — стартовый grace, `StopDelay` (2 с) — отдельная пауза;
+  `launcher.log`/меню трея дополнены «Конструктором ярлыков…» и «О программе»;
+  сценарий Happ → NGate исправлен; `editor.log` в `$DataDir`.
+- **Проверки.** `docs-test` 316/316 (+10 семантических проверок ARCHITECTURE).
+
+### OpenSpec
+- `public-repo-hygiene`: ADDED «Architecture document matches code» (2 сценария);
+  дельта `architecture-actual-1-20` заархивирована.
+
 ## [1.20.81] — 2026-12-16
 
 ### Исправлено (находка 22)
