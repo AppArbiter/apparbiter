@@ -27,7 +27,7 @@ trap {
 }
 
 $AppName    = 'AppArbiter'
-$AppVersion = '1.20.75'
+$AppVersion = '1.20.76'
 $AppTitle   = "$AppName $AppVersion — конструктор ярлыков"
 $DataDir    = Join-Path $env:ProgramData 'AppArbiter'
 if (-not $ConfigPath) { $ConfigPath = Join-Path $DataDir 'launchers.json' }

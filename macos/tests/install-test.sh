@@ -249,6 +249,24 @@ OUT61=$(sh "$ROOT/macos/install-AppArbiterGate.sh" --app "$APPS/Notes.app" --gua
 assert_eq 'guard-port 443 → ок' "$RC61" '0'
 assert_eq 'в конфиге порт 443' "$(grep '^notes|' "$CONFB61" | cut -d'|' -f11)" '443'
 
+printf '\nAPPARBITER_CONF учитывается установщиком (находка 63):\n'
+CUSTOM63="$WORK/custom63/x.conf"
+mkdir -p "$WORK/custom63"
+APPARBITER_CONF="$CUSTOM63" sh "$ROOT/macos/install-AppArbiterGate.sh" --app "$APPS/Notes.app" --to desktop --yes >/dev/null 2>&1
+assert_true 'APPARBITER_CONF: конфиг создан по пути' "$([ -f "$CUSTOM63" ] && echo 1 || echo 0)"
+assert_true 'APPARBITER_CONF: запись Notes в нём' "$(grep -q '^notes|Notes|' "$CUSTOM63" && echo 1 || echo 0)"
+assert_eq 'APPARBITER_CONF: 15 полей у записи' "$(awk -F'|' '$1 == "notes" { print NF; exit }' "$CUSTOM63")" '15'
+U63="$WORK/u63"
+mkdir -p "$U63/desk/AppArbiter Gate — Fake.app/Contents/Resources" "$U63/ua" "$U63/logs" "$U63/data"
+printf 'macos-1.0\n' > "$U63/desk/AppArbiter Gate — Fake.app/Contents/Resources/AppArbiterGate.marker"
+printf 'fake|Fake||/Applications/Fake.app\n' > "$U63/custom.conf"
+MAIN63=$(cat "$CONFB61")
+OUTU63=$(printf 'y\n' | APPARBITER_CONF="$U63/custom.conf" APPARBITER_DATA_DIR="$U63/data" \
+    APPARBITER_DESKTOP="$U63/desk" APPARBITER_USERAPPS="$U63/ua" APPARBITER_LOG_DIR="$U63/logs" \
+    APPARBITER_WRAPPER_DIRS="$U63/desk:$U63/ua" sh "$ROOT/macos/uninstall-AppArbiterGate.sh" 2>&1)
+assert_true 'uninstall APPARBITER_CONF: кастомный конфиг удалён' "$([ ! -f "$U63/custom.conf" ] && echo 1 || echo 0)"
+assert_eq 'uninstall APPARBITER_CONF: основной конфиг цел' "$(cat "$CONFB61")" "$MAIN63"
+
 printf '\nИТОГ: %s PASS, %s FAIL\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1
 exit 0

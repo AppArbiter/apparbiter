@@ -3,6 +3,28 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.76] — 2026-12-16
+
+### Исправлено (находка 63)
+- **macOS: установщик и удаление понимают `APPARBITER_CONF`.** Раньше они брали
+  только `$G_DATA_DIR/launchers.conf`, хотя `AppArbiterGate.sh` и
+  `set-AppArbiterGateCheck.sh` используют `APPARBITER_CONF`: агент/харнесс получал
+  конфиг в другом месте.
+- `install-AppArbiterGate.sh`: `G_CONF="${APPARBITER_CONF:-$G_DATA_DIR/launchers.conf}"`,
+  каталог для `G_CONF` создаётся при необходимости.
+- `uninstall-AppArbiterGate.sh`: тот же `G_CONF` с `APPARBITER_CONF`.
+- `macos/tests/install-test.sh` 94 → 99: установка с `APPARBITER_CONF` пишет запись
+  в указанный файл; удаление с `APPARBITER_CONF` удаляет только его, основной
+  конфиг цел; `docs-test` 269 → 270.
+
+### OpenSpec
+- `geo-launcher`: ADDED «macOS scripts honor APPARBITER_CONF» (2 сценария); дельта
+  `macos-installer-apparbiter-conf` заархивирована.
+
+### Проверки
+- `sh macos/tests/install-test.sh` — 99 PASS; `gate-test.sh` — 170 PASS;
+  `check-cli-test.sh` — 61 PASS; `sh tools/check-sh.sh` — 0 находок.
+
 ## [1.20.75] — 2026-12-16
 
 ### Исправлено (находка 62)

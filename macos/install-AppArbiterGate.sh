@@ -9,10 +9,10 @@
 #
 # Рабочее ПО: NGate и IVA Connect. Citrix исключён. VPN-клиенты не предлагаются.
 
-G_VERSION='macos-1.84'
+G_VERSION='macos-1.85'
 G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}"
 G_LOG_DIR="${APPARBITER_LOG_DIR:-$HOME/Library/Logs/AppArbiter}"
-G_CONF="$G_DATA_DIR/launchers.conf"
+G_CONF="${APPARBITER_CONF:-$G_DATA_DIR/launchers.conf}"
 G_SELF_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 G_CORE="$G_SELF_DIR/AppArbiterGate.sh"
 G_DESKTOP="${APPARBITER_DESKTOP:-$HOME/Desktop}"
@@ -492,7 +492,7 @@ install_custom_apps() {
 say "AppArbiter Gate $G_VERSION — установка обёрток"
 say ''
 
-mkdir -p "$G_DATA_DIR" || exit 1
+mkdir -p "$G_DATA_DIR" "$(dirname "$G_CONF")" || exit 1
 : > "$G_CONF.new"
 
 G_ASSUME_YES=0

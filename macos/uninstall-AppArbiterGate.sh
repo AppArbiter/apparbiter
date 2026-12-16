@@ -10,7 +10,7 @@
 
 G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}"
 G_LOG_DIR="${APPARBITER_LOG_DIR:-$HOME/Library/Logs/AppArbiter}"
-G_CONF="$G_DATA_DIR/launchers.conf"
+G_CONF="${APPARBITER_CONF:-$G_DATA_DIR/launchers.conf}"
 G_DESKTOP="${APPARBITER_DESKTOP:-$HOME/Desktop}"
 G_USERAPPS="${APPARBITER_USERAPPS:-$HOME/Applications}"
 # Каталоги обёрток отделены от каталогов поиска целевого ПО (APPARBITER_SEARCH_DIRS).
