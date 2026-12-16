@@ -40,6 +40,11 @@ assert_contains 'показ: страна = RU'   "$out" 'страна = RU'
 assert_contains 'показ: хост не проверяется' "$out" 'хост не проверяется'
 assert_contains 'показ: onFail'        "$out" 'onFail=block'
 
+printf '\nПоказ старой записи (находка 60):\n'
+out=$(run ngate)
+assert_contains 'старая запись: onFail=warn в показе' "$out" 'onFail=warn'
+case "$out" in *'onFail=block'*) bad 'старая запись: показ не пишет block' ;; *) ok 'старая запись: показ не пишет block' ;; esac
+
 printf '\nСтрана: направление и код:\n'
 out=$(run corp --country deny --code nl)
 assert_contains 'deny показывает ≠'    "$out" 'страна ≠ NL'

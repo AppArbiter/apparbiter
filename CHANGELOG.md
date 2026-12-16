@@ -3,6 +3,23 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.73] — 2026-12-16
+
+### Исправлено (находка 60)
+- **macOS: показ legacy-записи больше не обещает `onFail=block`.** Для записи из
+  4 полей `set-AppArbiterGateCheck.sh show` печатал `onFail=block`, хотя Gate и
+  `apply_one` применяют `warn`.
+- `set-AppArbiterGateCheck.sh`: умолчание `onFail` в `show_one` — `warn`.
+- `macos/tests/check-cli-test.sh` 45 → 47: legacy-запись показывает `onFail=warn`
+  и не печатает `onFail=block`; `docs-test` 266 → 267.
+
+### OpenSpec
+- `geo-launcher`: ADDED «Show legacy onFail as warn» (сценарий); дельта
+  `macos-show-legacy-onfail` заархивирована.
+
+### Проверки
+- `sh macos/tests/check-cli-test.sh` — 47 PASS; `sh tools/check-sh.sh` — 0 находок.
+
 ## [1.20.72] — 2026-12-16
 
 ### Исправлено (находка 59)

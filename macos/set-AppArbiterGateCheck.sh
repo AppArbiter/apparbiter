@@ -97,7 +97,7 @@ EOF
         [ -n "$_i_hp" ] || _i_hp=443
         [ -n "$_i_he" ] || _i_he=up
         [ -n "$_i_ht" ] || _i_ht=3
-        [ -n "$_i_of" ] || _i_of=block
+        [ -n "$_i_of" ] || _i_of=warn
         printf '%s (%s, %s)\n  %s\n' "$_i_label" "$_i_id" "$_i_path" "$(describe_checks "$_i_cen" "$_i_cmode" "$_i_ccode" "$_i_hen" "$_i_hm" "$_i_hh" "$_i_hp" "$_i_he" "$_i_of")"
         _s_found=1
         break
