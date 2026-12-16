@@ -110,6 +110,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\AppArbiterSetup.ps1 -Actio
 Тихий `-Action Update -Silent` восстанавливает ранее запущенный трей; если трея до
 обновления не было, он не запускается.
 
+На чистой машине (нет задачи сторожа и папки `launchers`) `-Action Update` отказывает
+с кодом 1: `AppArbiter не установлен — выполните -Action Install.`
+
 ## 5. Проверка конфигурации
 
 Выполните одну команду:
@@ -216,7 +219,7 @@ $lnk.Save()
 `monitor.log` — запуск, конфликты, службы:
 
 ```text
-2026-12-11 14:37:59.433  [arb]  AppArbiter 1.20.67 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
+2026-12-11 14:37:59.433  [arb]  AppArbiter 1.20.68 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
 2026-12-11 14:41:02.115  [arb]  conflict: victim='xray' (pid=5312) [newcomer]
 ```
 

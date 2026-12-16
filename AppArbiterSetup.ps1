@@ -36,7 +36,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.67'
+$AppVersion   = '1.20.68'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -1220,6 +1220,7 @@ function Resolve-ComponentsParam([string]$value, [string]$launchers) {
 function Get-InstalledComponents {
     $guard = [bool](Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue)
     $launcher = Test-Path (Join-Path $DataDir 'launchers')
+    if (-not $guard -and -not $launcher) { return 'none' }
     if ($guard -and -not $launcher) { return 'guard' }
     if ($launcher -and -not $guard) { return 'launcher' }
     return 'all'
@@ -2392,6 +2393,9 @@ function Invoke-Uninstall {
 function Invoke-Update {
     # 1.9: обновляем только то, что реально установлено (иначе Update ставил сторож поверх «только ярлыков»).
     $components = Get-InstalledComponents
+    if ($components -eq 'none') {
+        throw 'AppArbiter не установлен — выполните -Action Install.'
+    }
     $wantGuard = ($components -ne 'launcher')
     $wantLauncher = ($components -ne 'guard')
     Show-Title 'Обновление AppArbiter'

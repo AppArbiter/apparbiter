@@ -101,7 +101,8 @@
       "-Action Validate -Json: ok = true (отсутствие launchers.json при установке только Watch — не ошибка: launchers.present = false)",
       "monitor.log: строка 'AppArbiter <версия> started'",
       "launcher.log: строка '[launcher] … action=launch' после запуска ярлыка",
-      "AppArbiterShortcuts.ps1 -Validate: код 0 для валидного launchers.json, 1 при ошибках валидации, отсутствии файла или битом JSON"
+      "AppArbiterShortcuts.ps1 -Validate: код 0 для валидного launchers.json, 1 при ошибках валидации, отсутствии файла или битом JSON",
+      "Update на чистой машине (нет сторожа и launchers) отказывает с кодом 1 и подсказывает -Action Install"
     ],
     "macos": [
       "set-AppArbiterGateCheck.sh <id>: 'страна = RU' для рабочего ПО",

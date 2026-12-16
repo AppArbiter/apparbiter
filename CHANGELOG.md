@@ -3,6 +3,29 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.68] — 2026-12-16
+
+### Исправлено (находка 43)
+- **`-Action Update` на чистой машине больше не изображает частичную
+  установку.** `Get-InstalledComponents` при отсутствии и задачи сторожа, и папки
+  `launchers` возвращал `all`; Update копировал файлы, регистрировал задачу и
+  запускал монитор с дефолтным `config.json`, печатая ложное «config.json сохранён».
+- `AppArbiterSetup.ps1`: `Get-InstalledComponents` различает `none`, `guard`,
+  `launcher`, `all`; `Invoke-Update` на `none` бросает
+  `AppArbiter не установлен — выполните -Action Install.` (верхний `catch` —
+  ошибка и код 1) до `Show-Title`, `Assert-Admin` и любых изменений.
+- `docs/AGENT-GUIDE.md`, `docs/agent-manifest.json` (строка в verification).
+- `tools/install-flow-test.ps1` 89 → 96: четыре состояния установки; отказ Update
+  без запроса прав и без ложной строки про `config.json`; `docs-test` 257 → 259.
+
+### OpenSpec
+- `install-and-startup`: ADDED «Update refuses on clean machine» (3 сценария);
+  дельта `update-refuses-clean-machine` заархивирована.
+
+### Проверки
+- `tools/install-flow-test.ps1` — 96 ok, 0 FAIL; остальные харнессы зелёные,
+  `check-ps.ps1` — 0 находок.
+
 ## [1.20.67] — 2026-12-16
 
 ### Исправлено (находка 06)

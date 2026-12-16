@@ -356,5 +356,26 @@ if (Test-Path -LiteralPath $script:InstallLogFile) { $ilog = (Get-Content -Liter
 Ok 'install.log: файл создан и строка записана' ($ilog -match 'тестовая строка лога')
 Remove-Item -LiteralPath $script:InstallLogFile -Force -ErrorAction SilentlyContinue
 
+Write-Host '--- находка 43: Update на чистой машине отказывает ---'
+. ([scriptblock]::Create((Get-FunctionText 'Get-InstalledComponents')))
+. ([scriptblock]::Create((Get-FunctionText 'Invoke-Update')))
+$script:InstGuard = $false; $script:InstLauncher = $false
+function Get-ScheduledTask { param($TaskName, $ErrorAction) if ($script:InstGuard) { return [pscustomobject]@{ State = 'Running' } }; return $null }
+function Test-Path { param([string]$Path, [switch]$LiteralPath) if ([string]$Path -like '*launchers') { return [bool]$script:InstLauncher }; return ([System.IO.File]::Exists([string]$Path) -or [System.IO.Directory]::Exists([string]$Path)) }
+Ok 'installed: ничего не установлено — none' ((Get-InstalledComponents) -eq 'none')
+$script:InstGuard = $true; $script:InstLauncher = $false
+Ok 'installed: только сторож — guard' ((Get-InstalledComponents) -eq 'guard')
+$script:InstGuard = $false; $script:InstLauncher = $true
+Ok 'installed: только ярлыки — launcher' ((Get-InstalledComponents) -eq 'launcher')
+$script:InstGuard = $true; $script:InstLauncher = $true
+Ok 'installed: оба компонента — all' ((Get-InstalledComponents) -eq 'all')
+$script:InstGuard = $false; $script:InstLauncher = $false
+$script:log.Clear(); $script:AdminAsked = 0
+$threw43 = $false; $msg43 = ''
+try { Invoke-Update } catch { $threw43 = $true; $msg43 = $_.Exception.Message }
+Ok 'Update на чистой машине: отказ с подсказкой Install' ($threw43 -and $msg43 -match 'не установлен' -and $msg43 -match '-Action Install')
+Ok 'Update на чистой машине: права не запрашиваются' ($script:AdminAsked -eq 0)
+Ok 'Update на чистой машине: нет ложной строки про config.json' (-not (($script:log -join ' ').Contains('config.json сохранён')))
+
 Write-Host "итог: $script:pass ok, $script:fail FAIL"
 if ($script:fail -gt 0) { exit 1 }
