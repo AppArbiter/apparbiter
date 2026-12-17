@@ -1,6 +1,6 @@
 # AppArbiter — техническое описание для передачи в разработку
 
-**Версия:** 1.20.86
+**Версия:** 1.20.88
 **Платформа:** Windows 10/11
 **Стек:** PowerShell 5.1 + C# (inline через `Add-Type`)
 
@@ -758,7 +758,9 @@ WinForms — в 1.11.0, с 1.13.0 вкладки переделаны на «Л�
 - [ ] `Status` → строка «Компоненты: сторож процессов — …; проверка страны — …».
 
 ### 11.12. macOS Gate — только на macOS 13+
-- [ ] `sh macos/install-AppArbiterGate.sh` из Terminal → найдены NGate и/или IVA Connect; Citrix не предлагается.
+- [ ] `sh macos/install-AppArbiterGate.sh` из Terminal → в выводе списки рабочего ПО (CryptoPro NGate, IVA Connect, Onyx) и личного VPN (Happ, INCY, Pepper VPN, HitVPN); найдены установленные из них; Citrix не предлагается.
+- [ ] Несколько `.app` по одному шаблону (например, Happ в `/Applications` и `~/Applications`) → нумерованный список и отдельный вопрос выбора; выбранный путь попадает в `launchers.conf`.
+- [ ] На вопрос «Создать ярлык для другой программы? [y/N]» ответ `y` → список `.app`, ручной ввод пути (в т.ч. перетаскиванием из Finder), выбор проверки (RU / сторож / без проверок) и места; обёртка создана, id — слаг имени.
 - [ ] Обёртка создана в выбранном месте (`~/Desktop` по умолчанию или `~/Applications`); внутри `Contents/Resources/` лежат `AppArbiterGate.sh` и `AppArbiterGate.marker`.
 - [ ] Двойной клик по обёртке при выключенном VPN → приложение запустилось, диалог закрылся сам через 3 с; в `~/Library/Logs/AppArbiter/launcher.log` строка `[launcher] … verdict=ru … action=launch`.
 - [ ] VPN включён (выход не RU) → запуск заблокирован, диалог с кнопками; «Отмена» → `action=cancel`, приложение не запущено.
@@ -876,6 +878,8 @@ Runner в `Contents/MacOS/` вызывает ядро из своего банд
 обёртка продолжает работать после удаления исходников. Bundle id `com.apparbiter.gate.<id>`,
 `LSUIElement` (обёртка не появляется в Dock), иконка берётся у целевого приложения.
 
+Каталог установщика (`G_CATALOG` в `install-AppArbiterGate.sh`): рабочее ПО — CryptoPro NGate, IVA Connect, Onyx; личный VPN — Happ, INCY, Pepper VPN, HitVPN. Поиск — подстрока имени бандла без учёта регистра по всем `.app` в `/Applications` и `~/Applications`; при нескольких совпадениях установщик спрашивает номер. После каталога диалог предлагает ярлык для любой другой программы (`--app` — тот же результат без вопросов).
+
 Обёртки создаются локально, поэтому атрибут `com.apple.quarantine` на них не попадает
 и Gatekeeper их не проверяет. Снимать quarantine с загруженных файлов запрещено.
 Установщик нужно запускать из Terminal: скрипт, запущенный из Terminal, Gatekeeper не проверяет.
@@ -910,7 +914,7 @@ Runner в `Contents/MacOS/` вызывает ядро из своего банд
 ### 13.7. Что не проверено
 
 Диалоги `osascript`, разбор JSON через JXA, `open -b/-a`, реальный Gatekeeper, `plutil`,
-фактические bundle id и пути внутри бандлов NGate и IVA Connect, работа NGate на Apple Silicon
+фактические bundle id и пути внутри бандлов NGate и IVA Connect, имена бандлов Pepper VPN и HitVPN из Mac App Store, работа NGate на Apple Silicon
 (FAQ вендора заявляет только MacOS X 10.9–12.5 x64). Всё это проверяется в CI на macOS-раннере
 после публикации репозитория. IP раннера не российский, поэтому вердикты гео-пробы в CI
 будут `nonru`, а не `ru`.

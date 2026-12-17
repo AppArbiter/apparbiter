@@ -422,6 +422,7 @@ Check 'находка 66: AGENTS — openspec list пуст перед тего�
 
 Check 'инструмент repo-meta' (Test-Path (Join-Path $repo 'tools/repo-meta.py'))
 Check 'CI: шаг метаданных' ((Read-Text '.github/workflows/docs.yml').Contains('repo-meta.py'))
+Check 'leak-check: --history батчевый и кэширует строки' ((Read-Text 'tools/leak-check.py').Contains('["git", "cat-file", "--batch"]') -and (Read-Text 'tools/leak-check.py').Contains('_LINE_CACHE') -and (Read-Text 'tools/leak-check.py').Contains('def _word_regex'))
 Check 'release.yml: сборка dist вне репозитория (RUNNER_TEMP)' ((Read-Text '.github/workflows/release.yml').Contains('--out "$RUNNER_TEMP/dist"') -and (Read-Text '.github/workflows/release.yml').Contains('ASSETS="$RUNNER_TEMP/AppArbiter-${VER}-win.zip'))
 
 Write-Host '--- релизы ---'

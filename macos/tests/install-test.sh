@@ -45,6 +45,9 @@ OUT=$(printf '\n1\n\n1\n' | sh "$ROOT/macos/install-AppArbiterGate.sh" 2>&1)
 assert_true 'NGate найдено'      "$(printf '%s' "$OUT" | grep -q 'CryptoPro NGate — найдено' && echo 1 || echo 0)"
 assert_true 'IVA найдено'        "$(printf '%s' "$OUT" | grep -q 'IVA Connect — найдено' && echo 1 || echo 0)"
 assert_true 'Citrix не создан'   "$([ -d "$DESK/AppArbiter Gate — Citrix Workspace.app" ] && echo 0 || echo 1)"
+assert_true 'вывод: поиск в двух папках' "$(printf '%s' "$OUT" | grep -q 'Ищу программы в /Applications и ~/Applications:' && echo 1 || echo 0)"
+assert_true 'вывод: список рабочего ПО' "$(printf '%s' "$OUT" | grep -q 'Рабочее ПО: CryptoPro NGate, IVA Connect, Onyx' && echo 1 || echo 0)"
+assert_true 'вывод: список личного VPN' "$(printf '%s' "$OUT" | grep -q 'Личный VPN: Happ, INCY, Pepper VPN, HitVPN' && echo 1 || echo 0)"
 W1="$DESK/AppArbiter Gate — CryptoPro NGate.app"
 W2="$DESK/AppArbiter Gate — IVA Connect.app"
 assert_true 'обёртка NGate'      "$([ -d "$W1" ] && echo 1 || echo 0)"
@@ -266,6 +269,79 @@ OUTU63=$(printf 'y\n' | APPARBITER_CONF="$U63/custom.conf" APPARBITER_DATA_DIR="
     APPARBITER_WRAPPER_DIRS="$U63/desk:$U63/ua" sh "$ROOT/macos/uninstall-AppArbiterGate.sh" 2>&1)
 assert_true 'uninstall APPARBITER_CONF: кастомный конфиг удалён' "$([ ! -f "$U63/custom.conf" ] && echo 1 || echo 0)"
 assert_eq 'uninstall APPARBITER_CONF: основной конфиг цел' "$(cat "$CONFB61")" "$MAIN63"
+
+printf '\nКаталог: Onyx, Pepper VPN, HitVPN и выбор из нескольких совпадений:\n'
+APPSM="$WORK/apps-m"
+APPSM2="$WORK/apps-m2"
+DESKM="$WORK/desk-m"
+DATAM="$WORK/data-m"
+mkdir -p "$APPSM/Happ.app/Contents" "$APPSM/Onyx.app/Contents" "$APPSM/Pepper VPN.app/Contents" \
+         "$APPSM/HitVPN.app/Contents" "$APPSM2/Happ Pro.app/Contents" "$DESKM"
+for N in Happ Onyx 'Pepper VPN' HitVPN; do
+    printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>test.%s</string></dict></plist>\n' "$N" > "$APPSM/$N.app/Contents/Info.plist"
+done
+printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>test.HappPro</string></dict></plist>\n' > "$APPSM2/Happ Pro.app/Contents/Info.plist"
+OUTM=$(printf 'y\n1\n2\ny\nn\n1\ny\nn\n1\ny\ny\n1\ncorp.local\n\n1\nn\n' | \
+    APPARBITER_DATA_DIR="$DATAM" APPARBITER_LOG_DIR="$WORK/logs-m" APPARBITER_DESKTOP="$DESKM" \
+    APPARBITER_USERAPPS="$WORK/ua-m" APPARBITER_SEARCH_DIRS="$APPSM:$APPSM2" \
+    sh "$ROOT/macos/install-AppArbiterGate.sh" 2>&1)
+CONFM="$DATAM/launchers.conf"
+assert_true 'Onyx найден как рабочее ПО' "$(printf '%s' "$OUTM" | grep -q 'Onyx — найдено' && echo 1 || echo 0)"
+assert_true 'Onyx: обёртка создана' "$([ -d "$DESKM/AppArbiter Gate — Onyx.app" ] && echo 1 || echo 0)"
+assert_true 'Onyx: проверка страны RU' "$(grep -q "^onyx|Onyx|[^|]*|$APPSM/Onyx.app|1|allow|RU|0|tcp||443||up|3|block$" "$CONFM" && echo 1 || echo 0)"
+assert_true 'Onyx: вопрос про сторож не задан' "$(printf '%s' "$OUTM" | grep -q 'Не запускать Onyx' && echo 0 || echo 1)"
+assert_true 'Happ: показаны оба совпадения' "$(printf '%s' "$OUTM" | grep -q 'Happ — найдено несколько' && printf '%s' "$OUTM" | grep -q 'Happ Pro.app' && echo 1 || echo 0)"
+assert_true 'Happ: выбран второй вариант' "$(printf '%s' "$OUTM" | grep -q 'выбрано: .*Happ Pro.app' && echo 1 || echo 0)"
+assert_true 'Happ: путь выбранного приложения в конфиге' "$(grep -q "^happ|Happ|[^|]*|$APPSM2/Happ Pro.app|" "$CONFM" && echo 1 || echo 0)"
+assert_true 'Happ: обёртка из выбранного приложения' "$([ -d "$DESKM/AppArbiter Gate — Happ.app" ] && echo 1 || echo 0)"
+assert_true 'Pepper VPN найден'   "$(printf '%s' "$OUTM" | grep -q 'Pepper VPN — найдено' && echo 1 || echo 0)"
+assert_true 'Pepper VPN: запись в конфиге' "$(grep -q "^pepper|Pepper VPN|[^|]*|$APPSM/Pepper VPN.app|0|allow|RU|0|tcp||443||up|3|block$" "$CONFM" && echo 1 || echo 0)"
+assert_true 'Pepper VPN: обёртка' "$([ -d "$DESKM/AppArbiter Gate — Pepper VPN.app" ] && echo 1 || echo 0)"
+assert_true 'HitVPN найден'       "$(printf '%s' "$OUTM" | grep -q 'HitVPN — найдено' && echo 1 || echo 0)"
+assert_true 'HitVPN: вопрос про сторож' "$(printf '%s' "$OUTM" | grep -q 'Не запускать HitVPN, если рабочий VPN включён' && echo 1 || echo 0)"
+assert_true 'HitVPN: сторож в конфиге' "$(grep -q "^hitvpn|HitVPN|[^|]*|$APPSM/HitVPN.app|0|allow|RU|1|tcp|corp.local|443||down|2|block$" "$CONFM" && echo 1 || echo 0)"
+assert_true 'HitVPN: обёртка' "$([ -d "$DESKM/AppArbiter Gate — HitVPN.app" ] && echo 1 || echo 0)"
+
+printf '\nДиалог: ярлык для любой программы:\n'
+APPSD="$WORK/apps-d"
+DESKD="$WORK/desk-d"
+UAPPSD="$WORK/ua-d"
+DATAD="$WORK/data-d"
+mkdir -p "$APPSD/Notes.app/Contents" "$APPSD/Big App.app/Contents" "$DESKD" "$UAPPSD"
+for N in Notes 'Big App'; do
+    printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>test.%s</string></dict></plist>\n' "$N" > "$APPSD/$N.app/Contents/Info.plist"
+done
+ESC_BIG=$(printf '%s' "$APPSD/Big App.app" | sed 's/ /\\ /g')
+ESC_NOTES=$(printf '%s' "$APPSD/Notes.app" | sed 's/ /\\ /g')
+OUTD=$(printf 'y\n0\n%s\n3\n2\ny\n0\n%s\n2\n1\ncorp.local\n\n1\ny\n9\n\nn\n' "$ESC_BIG" "$ESC_NOTES" | \
+    APPARBITER_DATA_DIR="$DATAD" APPARBITER_LOG_DIR="$WORK/logs-d" APPARBITER_DESKTOP="$DESKD" \
+    APPARBITER_USERAPPS="$UAPPSD" APPARBITER_SEARCH_DIRS="$APPSD" \
+    sh "$ROOT/macos/install-AppArbiterGate.sh" 2>&1)
+CONFD="$DATAD/launchers.conf"
+assert_true 'диалог: предложен после каталога' "$(printf '%s' "$OUTD" | grep -q 'Создать ярлык для другой программы? \[y/N\]' && echo 1 || echo 0)"
+assert_true 'диалог: список приложений'       "$(printf '%s' "$OUTD" | grep -q "Приложения в $APPSD: 2" && echo 1 || echo 0)"
+assert_true 'диалог: ручной путь с пробелом'  "$(grep -q "^big-app|Big App|[^|]*|$APPSD/Big App.app|0|allow|RU|0|tcp||443||up|3|block$" "$CONFD" && echo 1 || echo 0)"
+assert_true 'диалог: Big App на столе'        "$([ -d "$DESKD/AppArbiter Gate — Big App.app" ] && echo 1 || echo 0)"
+assert_true 'диалог: Big App в ~/Applications' "$([ -d "$UAPPSD/AppArbiter Gate — Big App.app" ] && echo 1 || echo 0)"
+assert_true 'диалог: Сообщение о выключенных проверках' "$(printf '%s' "$OUTD" | grep -q 'Проверки выключены' && echo 1 || echo 0)"
+assert_true 'диалог: сторож через меню (Notes)' "$(grep -q "^notes|Notes|[^|]*|$APPSD/Notes.app|0|allow|RU|1|tcp|corp.local|443||down|2|block$" "$CONFD" && echo 1 || echo 0)"
+assert_true 'диалог: Notes обёртка на столе'  "$([ -d "$DESKD/AppArbiter Gate — Notes.app" ] && echo 1 || echo 0)"
+assert_true 'диалог: неверный номер переспрошен' "$(printf '%s' "$OUTD" | grep -q 'Нет такого номера' && echo 1 || echo 0)"
+assert_true 'диалог: конфиг создан даже без каталога' "$([ -f "$CONFD" ] && echo 1 || echo 0)"
+
+printf '\nДиалог: выбор приложения по номеру:\n'
+APPSD2="$WORK/apps-d2"
+DESKD2="$WORK/desk-d2"
+DATAD2="$WORK/data-d2"
+mkdir -p "$APPSD2/Alpha.app/Contents" "$DESKD2"
+printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>test.alpha</string></dict></plist>\n' > "$APPSD2/Alpha.app/Contents/Info.plist"
+OUTD2=$(printf 'y\n1\n\n1\nn\n' | \
+    APPARBITER_DATA_DIR="$DATAD2" APPARBITER_LOG_DIR="$WORK/logs-d2" APPARBITER_DESKTOP="$DESKD2" \
+    APPARBITER_USERAPPS="$WORK/ua-d2" APPARBITER_SEARCH_DIRS="$APPSD2" \
+    sh "$ROOT/macos/install-AppArbiterGate.sh" 2>&1)
+assert_true 'диалог: выбор по номеру — обёртка' "$([ -d "$DESKD2/AppArbiter Gate — Alpha.app" ] && echo 1 || echo 0)"
+assert_true 'диалог: выбор по номеру — страна RU по умолчанию' "$(grep -q "^alpha|Alpha|[^|]*|$APPSD2/Alpha.app|1|allow|RU|0|tcp||443||up|3|block$" "$DATAD2/launchers.conf" && echo 1 || echo 0)"
+assert_true 'диалог: строка выбора показана' "$(printf '%s' "$OUTD2" | grep -q "$APPSD2/Alpha.app" && echo 1 || echo 0)"
 
 printf '\nИТОГ: %s PASS, %s FAIL\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1

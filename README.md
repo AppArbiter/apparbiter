@@ -82,7 +82,7 @@ AppArbiter закрывает этот случай двумя компонен�
 
 Подробные границы защиты — в [USER_INSTRUCTIONS.md](USER_INSTRUCTIONS.md).
 
-**Текущая версия:** 1.20.86 (Windows), macos-1.95 (macOS, только Gate)
+**Текущая версия:** 1.20.88 (Windows), macos-1.97 (macOS, только Gate)
 **Платформа:** Windows 10/11, PowerShell 5.1 (несовместимо с PS7 из-за `System.Management`); macOS 13+ — только Gate, `/bin/sh`
 **Состав `AppArbiter-<версия>-win.zip` (18 файлов):** `AppArbiter.ps1`, `AppArbiter.Acl.ps1`, `AppArbiterSetup.ps1`, `AppArbiterConfig.ps1`, `AppArbiterShortcuts.ps1`, `Start-WorkApp.ps1`, `Install-AppArbiter.ps1`, `TrayIcon.ps1`, `Install-Tray.ps1`, `clients.catalog.json`, `INSTALL.cmd`, `QUICKSTART.md`, `LICENSE`, `docs/USER_INSTRUCTIONS.md`, `docs/ARCHITECTURE.md`, `docs/VPN_CLIENT_CATALOG.md`, `docs/AGENT-GUIDE.md`, `docs/agent-manifest.json`
 **Состав `AppArbiter-<версия>-macos.tar.gz` (10 файлов):** `AppArbiterGate.sh`, `install-AppArbiterGate.sh`, `uninstall-AppArbiterGate.sh`, `set-AppArbiterGateCheck.sh`, `QUICKSTART.md`, `USER_INSTRUCTIONS.md`, `AGENT-GUIDE.md`, `agent-manifest.json`, `TESTING.md`, `LICENSE`
@@ -96,9 +96,12 @@ AppArbiter закрывает этот случай двумя компонен�
 система не даст следить за процессами. Поэтому на Mac AppArbiter закрывает только случай
 «VPN на роутере уже включён, а вы запускаете рабочее ПО».
 
-Установщик создаёт самодостаточные `.app`-обёртки рядом с найденным рабочим ПО
-(NGate, IVA Connect) — на рабочем столе или в `~/Applications`. Обёртка собирается
-локально, поэтому Gatekeeper её не блокирует, права администратора не нужны.
+Установщик ищет программы каталога в `/Applications` и `~/Applications` — рабочее ПО
+(CryptoPro NGate, IVA Connect, Onyx) и личный VPN (Happ, INCY, Pepper VPN, HitVPN) — и
+создаёт самодостаточные `.app`-обёртки на рабочем столе или в `~/Applications`; если
+совпадений несколько, спрашивает, какое приложение обернуть. После каталога предлагает
+в диалоге ярлык для любой другой программы (`--app` — то же без вопросов). Обёртка
+собирается локально, поэтому Gatekeeper её не блокирует, права администратора не нужны.
 Запускать установщик нужно **из Terminal**, а не двойным кликом.
 
 **Где читать про macOS:** [macos/QUICKSTART.md](macos/QUICKSTART.md) — требования,

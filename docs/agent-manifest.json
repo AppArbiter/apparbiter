@@ -88,11 +88,16 @@
         "setChecks": "sh set-AppArbiterGateCheck.sh <id> --country deny --code RU --host tcp --host-name corp.local --host-expect down --on-fail block",
         "uninstall": "sh uninstall-AppArbiterGate.sh"
       },
+      "catalog": {
+        "work": ["CryptoPro NGate", "IVA Connect", "Onyx"],
+        "personal": ["Happ", "INCY", "Pepper VPN", "HitVPN"]
+      },
+      "interactive": "sh install-AppArbiterGate.sh (без флагов): печатает списки каталога, находит все совпадения по имени бандла (при нескольких спрашивает номер), после каталога предлагает в диалоге ярлык для любой другой программы",
       "files": {
         "config": "~/Library/Application Support/AppArbiter/launchers.conf",
         "logs": "~/Library/Logs/AppArbiter/launcher.log"
       },
-      "notes": "Сторож процессов (Watch) на macOS отсутствует; доступен только Gate. Сторож рабочего VPN проверяет хост только в момент запуска."
+      "notes": "Поиск — подстрока имени бандла без учёта регистра в /Applications и ~/Applications; находятся все совпадения. Сторож процессов (Watch) на macOS отсутствует; доступен только Gate. Сторож рабочего VPN проверяет хост только в момент запуска."
     }
   },
   "verification": {
@@ -119,6 +124,7 @@
   },
   "unknown": [
     "INCY: имена процессов сверены с официальным портативным архивом, на живой системе не проверялись",
-    "macOS: .app-обёртки, диалоги osascript и Gatekeeper проверяются только на машине с macOS"
+    "macOS: .app-обёртки, диалоги osascript и Gatekeeper проверяются только на машине с macOS",
+    "macOS: имена бандлов Pepper VPN и HitVPN из Mac App Store и запуск через open -b на живом Mac не проверялись"
   ]
 }

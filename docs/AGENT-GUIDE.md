@@ -219,7 +219,7 @@ $lnk.Save()
 `monitor.log` — запуск, конфликты, службы:
 
 ```text
-2026-12-11 14:37:59.433  [arb]  AppArbiter 1.20.86 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
+2026-12-11 14:37:59.433  [arb]  AppArbiter 1.20.88 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
 2026-12-11 14:41:02.115  [arb]  conflict: victim='xray' (pid=5312) [newcomer]
 ```
 
@@ -289,8 +289,11 @@ sh uninstall-AppArbiterGate.sh
 - конфиг: `~/Library/Application Support/AppArbiter/launchers.conf`, 15 полей через `|`;
 - лог: `~/Library/Logs/AppArbiter/launcher.log`.
 
-Каталог установщика: NGate и IVA Connect (рабочее ПО), Happ и INCY (личный VPN).
-Любую программу оборачивайте флагом `--app`.
+Каталог установщика: CryptoPro NGate, IVA Connect, Onyx (рабочее ПО), Happ, INCY,
+Pepper VPN, HitVPN (личный VPN); поиск — подстрока имени бандла без учёта регистра по
+всем `.app`, при нескольких совпадениях установщик спрашивает номер. После каталога
+диалог предлагает ярлык для любой другой программы. Агенту — флаги `--app`/`--guard-*`
+без вопросов (тот же результат).
 
 UNKNOWN: обёртки `.app`, диалоги `osascript` и Gatekeeper проверяются только на
 машине с macOS. Сторожа процессов на macOS нет. Сторож рабочего VPN проверяет хост

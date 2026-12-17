@@ -7,9 +7,11 @@
 # com.apple.quarantine и не вызывают промпт Gatekeeper. Снимать quarantine
 # с загруженных файлов запрещено — этот скрипт создаёт бандлы на месте.
 #
-# Рабочее ПО: NGate и IVA Connect. Citrix исключён. VPN-клиенты не предлагаются.
+# Каталог: рабочее ПО — CryptoPro NGate, IVA Connect, Onyx; личный VPN — Happ,
+# INCY, Pepper VPN, HitVPN. Citrix исключён. Любую другую программу можно
+# обернуть флагами --app или через диалог установщика.
 
-G_VERSION='macos-1.95'
+G_VERSION='macos-1.97'
 G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}"
 G_LOG_DIR="${APPARBITER_LOG_DIR:-$HOME/Library/Logs/AppArbiter}"
 G_CONF="${APPARBITER_CONF:-$G_DATA_DIR/launchers.conf}"
@@ -19,6 +21,16 @@ G_DESKTOP="${APPARBITER_DESKTOP:-$HOME/Desktop}"
 G_USERAPPS="${APPARBITER_USERAPPS:-$HOME/Applications}"
 G_SEARCH_DIRS="${APPARBITER_SEARCH_DIRS:-/Applications:$HOME/Applications}"
 
+# Каталог установщика: id|шаблон имени|подпись|группа (work — рабочее ПО,
+# personal — личный VPN). Один источник для списков в выводе и обхода.
+G_CATALOG='ngate|ngate|CryptoPro NGate|work
+iva|iva|IVA Connect|work
+onyx|onyx|Onyx|work
+happ|happ|Happ|personal
+incy|incy|INCY|personal
+pepper|pepper|Pepper VPN|personal
+hitvpn|hitvpn|HitVPN|personal'
+
 say()  { printf '%s\n' "$1"; }
 warn() { printf 'Внимание: %s\n' "$1" >&2; }
 
@@ -27,9 +39,17 @@ if [ ! -f "$G_CORE" ]; then
     exit 1
 fi
 
-# ---------- поиск рабочего ПО ----------
-# Ищем по имени бандла (без регистра) и по bundle id. Ненайденное пропускаем.
-gate_find_app() {
+# ---------- каталог и поиск программ ----------
+# Подписи каталога группы (work|personal) через запятую — для списков в выводе.
+gate_catalog_names() {
+    printf '%s\n' "$G_CATALOG" | awk -F'|' -v g="$1" '
+        $4 == g { if (out != "") out = out ", "; out = out $3 }
+        END { print out }'
+}
+
+# Все подходящие .app по шаблону имени бандла (без регистра), по одному в строке.
+# Ненайденное даёт пустой вывод.
+gate_find_apps() {
     _fa_pat=$1
     _fa_oldifs=$IFS
     IFS=':'
@@ -42,15 +62,29 @@ gate_find_app() {
             _fa_lower=$(printf '%s' "$_fa_name" | tr '[:upper:]' '[:lower:]')
             case "$_fa_lower" in
                 *"$_fa_pat"*)
-                    printf '%s' "$_fa_app"
-                    return 0
+                    printf '%s\n' "$_fa_app"
                     ;;
             esac
         done
         IFS=':'
     done
     IFS=$_fa_oldifs
-    return 1
+}
+
+# Все .app из каталогов поиска (для диалогового выбора произвольной программы).
+gate_list_all_apps() {
+    _la_oldifs=$IFS
+    IFS=':'
+    for _la_dir in $G_SEARCH_DIRS; do
+        IFS=$_la_oldifs
+        [ -d "$_la_dir" ] || continue
+        for _la_app in "$_la_dir"/*.app; do
+            [ -d "$_la_app" ] || continue
+            printf '%s\n' "$_la_app"
+        done
+        IFS=':'
+    done
+    IFS=$_la_oldifs
 }
 
 # Значение ключа из Info.plist. plutil есть на stock macOS; awk-fallback нужен,
@@ -248,17 +282,9 @@ RUNNER
 }
 
 # ---------- сторож рабочего VPN ----------
-# Спрашивает способ, хост, порт/URL; включает проверку «хост НЕдоступен».
-ask_guard() {
+# Вопросы способа/хоста/порта/URL; выставляют W_H_* и W_C_EN=0 (сторож).
+ask_guard_questions() {
     gate_check_defaults
-    printf 'Не запускать %s, если рабочий VPN включён?\n' "$1"
-    printf '  Рабочий хост доступен только из-под рабочего VPN — проверяем, что он НЕдоступен.\n'
-    printf 'Создать ярлык с такой проверкой? (y/N) '
-    read -r _g_ans
-    case "$_g_ans" in
-        y|Y|д|Д) : ;;
-        *) return 0 ;;
-    esac
     printf 'Способ проверки: 1 — TCP host:port (надёжнее), 2 — ping, 3 — HTTP 200 [1] '
     read -r _g_m
     _g_method='tcp'
@@ -302,6 +328,19 @@ ask_guard() {
     gate_check_guard "$_g_method" "$_g_host" "$_g_port" "$_g_url"
     printf '  проверка: %s %s:%s — хост должен быть недоступен\n' "$_g_method" "$_g_host" "$_g_port"
     return 0
+}
+
+# Спрашивает, включать ли сторож; при согласии — ask_guard_questions.
+ask_guard() {
+    gate_check_defaults
+    printf 'Не запускать %s, если рабочий VPN включён?\n' "$1"
+    printf '  Рабочий хост доступен только из-под рабочего VPN — проверяем, что он НЕдоступен.\n'
+    printf 'Создать ярлык с такой проверкой? (y/N) '
+    read -r _g_ans
+    case "$_g_ans" in
+        y|Y|д|Д) ask_guard_questions ;;
+        *) return 0 ;;
+    esac
 }
 
 # ---------- слияние конфига ----------
@@ -398,12 +437,34 @@ gate_id_taken() {
     return 1
 }
 
+# Уникальный id для приложения вне каталога: ASCII-слаг, для не-ASCII —
+# app-<md5>, при занятости другим путём — хеш-суффикс (находка 14).
+gate_unique_app_id() {
+    _ua_label=$1
+    _ua_path=$2
+    _ua_id=$(gate_app_id "$_ua_label")
+    if gate_id_taken "$_ua_id" "$_ua_path"; then
+        _ua_base=$_ua_id
+        _ua_id="${_ua_base}-$(gate_hash8 "$_ua_label")"
+        warn "id '$_ua_base' уже занят другим приложением — для '$_ua_label' назначен '$_ua_id'"
+        if gate_id_taken "$_ua_id" "$_ua_path"; then
+            _ua_id="${_ua_base}-$(gate_hash8 "$_ua_label|$_ua_path")"
+            warn "id '$_ua_base' уже занят — для '$_ua_label' назначен '$_ua_id'"
+            if gate_id_taken "$_ua_id" "$_ua_path"; then
+                warn "не удалось подобрать уникальный id для '$_ua_label' ($_ua_path)"
+                return 1
+            fi
+        fi
+    fi
+    printf '%s' "$_ua_id"
+}
+
 usage() {
     cat <<'USAGE'
 AppArbiter Gate на macOS — обёртки с проверкой перед запуском.
 
-  sh install-AppArbiterGate.sh                 найти NGate и IVA Connect в /Applications
-  sh install-AppArbiterGate.sh --app <путь>    обернуть произвольную программу (.app)
+  sh install-AppArbiterGate.sh                 диалоги: поиск ПО каталога и ярлык для любой другой программы
+  sh install-AppArbiterGate.sh --app <путь>    обернуть произвольную программу (.app) без диалогов
        [--app <путь> ...] [--to desktop|userapps|both] [--yes]
        [--guard-host <хост> [--guard-method tcp|ping|http] [--guard-port 443] [--guard-url <url>]]
 
@@ -414,6 +475,9 @@ AppArbiter Gate на macOS — обёртки с проверкой перед �
   --guard-method  способ проверки сторожа: tcp (по умолчанию), ping, http
   --guard-port    порт для tcp/http (по умолчанию 443)
   --guard-url     URL для http (пусто — http://хост:порт/)
+
+Каталог: рабочее ПО — CryptoPro NGate, IVA Connect, Onyx;
+личный VPN — Happ, INCY, Pepper VPN, HitVPN. Citrix исключён.
 USAGE
 }
 
@@ -443,21 +507,10 @@ install_custom_apps() {
             warn "недопустимое имя приложения '$_ic_label': символ | или перевод строки"
             exit 2
         fi
-        _ic_id=$(gate_app_id "$_ic_label")
-        if gate_id_taken "$_ic_id" "$_ic_abs"; then
-            _ic_base=$_ic_id
-            _ic_id="${_ic_base}-$(gate_hash8 "$_ic_label")"
-            warn "id '$_ic_base' уже занят другим приложением — для '$_ic_label' назначен '$_ic_id'"
-            if gate_id_taken "$_ic_id" "$_ic_abs"; then
-                _ic_id="${_ic_base}-$(gate_hash8 "$_ic_label|$_ic_abs")"
-                warn "id '$_ic_base' уже занят — для '$_ic_label' назначен '$_ic_id'"
-                if gate_id_taken "$_ic_id" "$_ic_abs"; then
-                    warn "не удалось подобрать уникальный id для '$_ic_label' ($_ic_abs)"
-                    rm -f "$G_IDMAP"
-                    exit 2
-                fi
-            fi
-        fi
+        _ic_id=$(gate_unique_app_id "$_ic_label" "$_ic_abs") || {
+            rm -f "$G_IDMAP"
+            exit 2
+        }
         printf '%s|%s\n' "$_ic_id" "$_ic_abs" >> "$G_IDMAP"
         say "  $_ic_label — $_ic_abs (id $_ic_id)"
         OLDIFS=$IFS
@@ -486,6 +539,100 @@ install_custom_apps() {
     say 'Проверить и изменить проверки: sh set-AppArbiterGateCheck.sh'
     say "Удаление: sh $G_SELF_DIR/uninstall-AppArbiterGate.sh"
     exit 0
+}
+
+# ---------- диалоги для произвольной программы ----------
+# Место размещения обёртки; результат — в DESTS (пути через двоеточие).
+ask_destination() {
+    say '  Куда положить обёртку?'
+    say '    1) Рабочий стол (по умолчанию)'
+    say '    2) Рабочий стол и ~/Applications'
+    printf '  Выбор [1/2]: '
+    read -r _ad_loc || _ad_loc=''
+    case "$_ad_loc" in
+        2) DESTS="$G_DESKTOP:$G_USERAPPS" ;;
+        *) DESTS="$G_DESKTOP" ;;
+    esac
+}
+
+# Путь из ручного ввода: кавычки, экранирование пробелов Finder'ом, хвостовой
+# слеш; имя без существующего пути ищется в G_SEARCH_DIRS (с .app при необходимости).
+gate_resolve_app_path() {
+    _rp=$1
+    case "$_rp" in
+        \"*\") _rp=${_rp#\"}; _rp=${_rp%\"} ;;
+    esac
+    _rp=$(printf '%s' "$_rp" | sed "s/\\\\ / /g; s/^'//; s/'\$//")
+    while :; do
+        case "$_rp" in
+            */) _rp=${_rp%/} ;;
+            *) break ;;
+        esac
+    done
+    [ -n "$_rp" ] || return 1
+    if [ -d "$_rp" ]; then
+        case "$_rp" in
+            *.app) printf '%s' "$_rp"; return 0 ;;
+            *) return 1 ;;
+        esac
+    fi
+    _rp_base=$(basename -- "$_rp")
+    case "$_rp_base" in
+        *.app) : ;;
+        *) _rp_base="$_rp_base.app" ;;
+    esac
+    _rp_oldifs=$IFS
+    IFS=':'
+    for _rp_dir in $G_SEARCH_DIRS; do
+        IFS=$_rp_oldifs
+        if [ -d "$_rp_dir/$_rp_base" ]; then
+            printf '%s' "$_rp_dir/$_rp_base"
+            return 0
+        fi
+        IFS=':'
+    done
+    IFS=$_rp_oldifs
+    return 1
+}
+
+# Выбор приложения из каталогов поиска или ручной ввод пути.
+# Результат — путь в G_PICKED_APP; код 1 — пользователь пропустил.
+gate_pick_app() {
+    G_PICKED_APP=''
+    _pa_file="$G_DATA_DIR/.applist"
+    gate_list_all_apps > "$_pa_file"
+    _pa_n=$(awk 'END { print NR + 0 }' "$_pa_file")
+    say "  Приложения в $G_SEARCH_DIRS: $_pa_n"
+    if [ "$_pa_n" -gt 0 ]; then
+        awk '{ printf "    %d) %s\n", NR, $0 }' "$_pa_file"
+    fi
+    say '    0) ввести путь вручную'
+    while :; do
+        printf '  Какое приложение обернуть? [номер, 0 — ввести путь, Enter — пропустить] '
+        read -r _pa_sel || _pa_sel=''
+        case "$_pa_sel" in
+            '') return 1 ;;
+            0)
+                printf '  Путь к программе (.app): '
+                read -r _pa_path || _pa_path=''
+                if ! _pa_resolved=$(gate_resolve_app_path "$_pa_path"); then
+                    say "  Не найдено приложение (.app): $_pa_path"
+                    continue
+                fi
+                G_PICKED_APP=$_pa_resolved
+                return 0
+                ;;
+            *[!0-9]*)
+                say '  Введите номер из списка.'
+                continue
+                ;;
+        esac
+        if [ "$_pa_sel" -ge 1 ] && [ "$_pa_sel" -le "$_pa_n" ]; then
+            G_PICKED_APP=$(sed -n "${_pa_sel}p" "$_pa_file")
+            return 0
+        fi
+        say '  Нет такого номера.'
+    done
 }
 
 # ---------- основной поток ----------
@@ -563,35 +710,52 @@ if [ "$APPS_GIVEN" = '1' ]; then
     install_custom_apps
 fi
 
-say 'Ищу рабочее ПО в /Applications и ~/Applications…'
+say 'Ищу программы в /Applications и ~/Applications:'
+printf '  Рабочее ПО: %s\n' "$(gate_catalog_names work)"
+printf '  Личный VPN: %s\n' "$(gate_catalog_names personal)"
 FOUND=0
 INSTALLED=0
+MATCH_FILE="$G_DATA_DIR/.matches"
 
-# id|паттерн имени|подпись|группа (work — рабочее ПО, personal — личный VPN)
-for CAND in \
-    'ngate|ngate|CryptoPro NGate|work' \
-    'iva|iva|IVA Connect|work' \
-    'happ|happ|Happ|personal' \
-    'incy|incy|INCY|personal'
-do
-    ID=${CAND%%|*}
-    REST=${CAND#*|}
-    GROUP=${REST##*|}
-    BODY=${REST%|*}
-    PAT=${BODY%%|*}
-    LABEL=${BODY#*|}
+while IFS='|' read -r ID PAT LABEL GROUP <&3; do
     gate_check_defaults
 
-    TARGET=$(gate_find_app "$PAT")
-    if [ -z "$TARGET" ]; then
+    gate_find_apps "$PAT" > "$MATCH_FILE"
+    _MATCH_N=$(awk 'END { print NR + 0 }' "$MATCH_FILE")
+    if [ "$_MATCH_N" -eq 0 ]; then
         say "  $LABEL — не найдено, пропускаю"
         continue
     fi
     FOUND=$((FOUND + 1))
-    say "  $LABEL — найдено: $TARGET"
+    if [ "$_MATCH_N" -eq 1 ]; then
+        TARGET=$(sed -n '1p' "$MATCH_FILE")
+        say "  $LABEL — найдено: $TARGET"
+    else
+        say "  $LABEL — найдено несколько:"
+        awk '{ printf "    %d) %s\n", NR, $0 }' "$MATCH_FILE"
+        TARGET=''
+        while [ -z "$TARGET" ]; do
+            printf '  Какое приложение обернуть? [1-%d, 0 — пропустить] [1]: ' "$_MATCH_N"
+            read -r _SEL || _SEL=''
+            case "$_SEL" in
+                '') _SEL='1' ;;
+                0) say '  пропущено по выбору'; break ;;
+                *[!0-9]*) say '  Введите номер из списка.'; continue ;;
+            esac
+            if [ "$_SEL" -ge 1 ] && [ "$_SEL" -le "$_MATCH_N" ]; then
+                TARGET=$(sed -n "${_SEL}p" "$MATCH_FILE")
+            else
+                say '  Нет такого номера.'
+            fi
+        done
+        if [ -z "$TARGET" ]; then
+            continue
+        fi
+        say "  выбрано: $TARGET"
+    fi
 
     printf 'Создать обёртку для %s? [Y/n] ' "$LABEL"
-    read -r ANS
+    read -r ANS || ANS=''
     case "$ANS" in
         n|N|н|Н) say '  пропущено по выбору'; continue ;;
     esac
@@ -611,15 +775,7 @@ do
         fi
     fi
 
-    say '  Куда положить обёртку?'
-    say '    1) Рабочий стол (по умолчанию)'
-    say '    2) Рабочий стол и ~/Applications'
-    printf '  Выбор [1/2]: '
-    read -r LOC
-    case "$LOC" in
-        2) DESTS="$G_DESKTOP:$G_USERAPPS" ;;
-        *) DESTS="$G_DESKTOP" ;;
-    esac
+    ask_destination
 
     OLDIFS=$IFS
     IFS=':'
@@ -636,11 +792,90 @@ do
         IFS=':'
     done
     IFS=$OLDIFS
-done
+done 3<<EOF
+$G_CATALOG
+EOF
+rm -f "$MATCH_FILE"
 
 say ''
 if [ "$FOUND" -eq 0 ]; then
-    say 'Рабочее ПО не найдено. Установите NGate или IVA Connect и запустите установщик снова.'
+    say 'Рабочее ПО не найдено. Установите NGate, IVA Connect или Onyx и запустите установщик снова.'
+fi
+
+# ---------- ярлык для любой программы через диалоги ----------
+say ''
+G_IDMAP="$G_DATA_DIR/.idmap"
+while :; do
+    printf 'Создать ярлык для другой программы? [y/N] '
+    read -r _AR_ANS || _AR_ANS=''
+    case "$_AR_ANS" in
+        y|Y|д|Д) : ;;
+        *) break ;;
+    esac
+    if ! gate_pick_app; then
+        continue
+    fi
+    _AR_APP="$G_PICKED_APP"
+    _AR_ABS=$(CDPATH= cd -- "$(dirname -- "$_AR_APP")" && pwd)/$(basename -- "$_AR_APP")
+    _AR_LABEL=$(basename -- "$_AR_ABS" .app)
+    if gate_bad_field "$_AR_LABEL" || gate_bad_field "$_AR_ABS"; then
+        warn "недопустимое имя приложения '$_AR_LABEL': символ | или перевод строки"
+        rm -f "$G_IDMAP" "$G_DATA_DIR/.applist"
+        exit 2
+    fi
+
+    gate_check_defaults
+    printf 'Проверка перед запуском для «%s»:\n' "$_AR_LABEL"
+    printf '  1) Страна выхода — RU (обычная программа, по умолчанию)\n'
+    printf '  2) Сторож рабочего VPN — не запускать, если рабочий VPN включён (личный VPN)\n'
+    printf '  3) Без проверок\n'
+    printf 'Выбор типа проверки [1]: '
+    read -r _AR_CHK || _AR_CHK=''
+    case "$_AR_CHK" in
+        2)
+            ask_guard_questions
+            if [ "$W_H_EN" != '1' ]; then
+                W_C_EN='0'
+            fi
+            ;;
+        3)
+            W_C_EN='0'
+            say '  Проверки выключены: обёртка только запускает программу.'
+            ;;
+        *) : ;;
+    esac
+
+    ask_destination
+
+    [ -f "$G_IDMAP" ] || : > "$G_IDMAP"
+    _AR_ID=$(gate_unique_app_id "$_AR_LABEL" "$_AR_ABS") || {
+        rm -f "$G_IDMAP" "$G_DATA_DIR/.applist"
+        exit 2
+    }
+    printf '%s|%s\n' "$_AR_ID" "$_AR_ABS" >> "$G_IDMAP"
+    say "  $_AR_LABEL — $_AR_ABS (id $_AR_ID)"
+
+    OLDIFS=$IFS
+    IFS=':'
+    for DEST in $DESTS; do
+        IFS=$OLDIFS
+        mkdir -p "$DEST" 2>/dev/null
+        gate_make_wrapper "$_AR_ID" "$_AR_LABEL" "$_AR_ABS" "$DEST"
+        _w_rc=$?
+        if [ "$_w_rc" -eq 0 ]; then
+            INSTALLED=$((INSTALLED + 1))
+        elif [ "$_w_rc" -eq 2 ]; then
+            rm -f "$G_IDMAP" "$G_DATA_DIR/.applist"
+            exit 2
+        fi
+        IFS=':'
+    done
+    IFS=$OLDIFS
+done
+rm -f "$G_IDMAP" "$G_DATA_DIR/.applist"
+
+say ''
+if [ "$FOUND" -eq 0 ] && [ "$INSTALLED" -eq 0 ]; then
     rm -f "$G_CONF.new"
     exit 0
 fi

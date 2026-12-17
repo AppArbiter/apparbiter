@@ -31,6 +31,8 @@ import unicodedata
 from pathlib import Path
 from urllib.parse import urlsplit
 
+_LINE_CACHE: dict[str, list[str]] = {}
+
 ALLOWLIST_PATH = Path(__file__).with_name("leak-allowlist.txt")
 DEFAULT_WORDS_PATH = Path("~/.config/apparbiter/leak-words.txt")
 
@@ -51,6 +53,24 @@ HOST_TLDS = {
     "com", "net", "org", "ru", "su", "ua", "by", "kz", "io", "co", "me",
     "dev", "info", "pro", "xyz", "online", "site", "is",
 }
+CAP_LABEL_RE = re.compile(r"^[A-Z][a-z]")
+PRIVATE_ROOTS = frozenset(s[1:] for s in PRIVATE_SUFFIXES)
+
+_WORD_RE_CACHE: dict[tuple[str, ...], re.Pattern[str]] = {}
+
+
+def _word_regex(words: list[str]) -> re.Pattern[str]:
+    key = tuple(words)
+    rx = _WORD_RE_CACHE.get(key)
+    if rx is None:
+        rx = re.compile("|".join(re.escape(w) for w in words)) if words else re.compile(r"(?!x)x")
+        _WORD_RE_CACHE[key] = rx
+    return rx
+
+
+def _add_rule(rules: list[str], rule: str) -> None:
+    if rule not in rules:
+        rules.append(rule)
 TOKEN_RULES = (
     ("github-token", re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b")),
     ("github-pat", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b")),
@@ -62,6 +82,9 @@ TOKEN_RULES = (
 
 
 def normalize(text: str) -> str:
+    # ASCII-строки — быстрый путь без дорогой нормализации Unicode.
+    if text.isascii():
+        return text.lower()
     return unicodedata.normalize("NFC", text).casefold().replace("ё", "е")
 
 
@@ -103,15 +126,21 @@ def load_allowlist(path: Path) -> tuple[set[str], set[str]]:
 
 def host_allowed(host: str, domains: set[str]) -> bool:
     host = host.lower().strip("[]").rstrip(".")
-    for d in domains:
-        if host == d or host.endswith("." + d):
+    if host in domains:
+        return True
+    # Проверяем родительские суффиксы хоста, а не перебираем весь allowlist.
+    idx = host.find(".")
+    while idx != -1:
+        host = host[idx + 1:]
+        if host in domains:
             return True
+        idx = host.find(".")
     return False
 
 
 def host_is_private(host: str) -> bool:
     h = host.lower().rstrip(".")
-    return any(h == s[1:] or h.endswith(s) for s in PRIVATE_SUFFIXES)
+    return h.endswith(PRIVATE_SUFFIXES) or h in PRIVATE_ROOTS
 
 
 def check_line(
@@ -121,70 +150,81 @@ def check_line(
     emails: set[str],
 ) -> list[str]:
     rules: list[str] = []
-    seen: set[str] = set()
-
-    def add(rule: str) -> None:
-        if rule not in seen:
-            seen.add(rule)
-            rules.append(rule)
 
     norm_line = normalize(line)
-    for idx, word in enumerate(words, 1):
-        if word in norm_line:
-            add(f"слово из локального словаря #{idx}")
+    if words and _word_regex(words).search(norm_line):
+        for idx, word in enumerate(words, 1):
+            if word in norm_line:
+                _add_rule(rules, f"слово из локального словаря #{idx}")
 
-    spans: list[tuple[int, int]] = []
+    # Быстрый путь: URL/email/домены/IP без точки невозможны; проверка токенов —
+    # только по характерным маркерам.
+    if "." in line:
+        spans: list[tuple[int, int]] = []
 
-    for m in URL_RE.finditer(line):
-        spans.append(m.span())
-        raw = m.group(0).rstrip(".,;:)")
-        try:
-            host = (urlsplit(raw).hostname or "").lower()
-        except ValueError:
-            continue
-        if not host or "." not in host:
-            continue
-        if not host_allowed(host, domains):
-            add("URL вне allowlist")
+        if "://" in line:
+            for m in URL_RE.finditer(line):
+                spans.append(m.span())
+                raw = m.group(0).rstrip(".,;:)")
+                try:
+                    host = (urlsplit(raw).hostname or "").lower()
+                except ValueError:
+                    continue
+                if not host or "." not in host:
+                    continue
+                if not host_allowed(host, domains):
+                    _add_rule(rules, "URL вне allowlist")
 
-    for m in EMAIL_RE.finditer(line):
-        spans.append(m.span())
-        email = m.group(0).lower()
-        domain = email.rsplit("@", 1)[-1]
-        if email not in emails and not host_allowed(domain, domains):
-            add("email вне allowlist")
+        if "@" in line:
+            for m in EMAIL_RE.finditer(line):
+                spans.append(m.span())
+                email = m.group(0).lower()
+                domain = email.rsplit("@", 1)[-1]
+                if email not in emails and not host_allowed(domain, domains):
+                    _add_rule(rules, "email вне allowlist")
 
-    def inside_span(start: int, end: int) -> bool:
-        return any(a <= start and end <= b for a, b in spans)
+        for m in HOST_RE.finditer(line):
+            if spans:
+                start, end = m.span()
+                inside = False
+                for a, b in spans:
+                    if a <= start and end <= b:
+                        inside = True
+                        break
+                if inside:
+                    continue
+            raw_host = m.group(0).rstrip(".")
+            # System.IO / System.Net и подобные .NET-пространства имён — не домены
+            if raw_host != raw_host.lower():
+                labels = raw_host.split(".")
+                if any(CAP_LABEL_RE.match(label) for label in labels[:-1]):
+                    continue
+            host = raw_host.lower()
+            tld = host.rsplit(".", 1)[-1]
+            if host_is_private(host):
+                if not host_allowed(host, domains):
+                    _add_rule(rules, "внутренний домен")
+            elif tld in HOST_TLDS:
+                if not host_allowed(host, domains):
+                    _add_rule(rules, "домен вне allowlist")
 
-    for m in HOST_RE.finditer(line):
-        if inside_span(m.start(), m.end()):
-            continue
-        raw_host = m.group(0).rstrip(".")
-        labels = raw_host.split(".")
-        # System.IO / System.Net и подобные .NET-пространства имён — не домены
-        if any(re.match(r"^[A-Z][a-z]", label) for label in labels[:-1]):
-            continue
-        host = raw_host.lower()
-        tld = host.rsplit(".", 1)[-1]
-        if host_is_private(host):
-            if not host_allowed(host, domains):
-                add("внутренний домен")
-        elif tld in HOST_TLDS:
-            if not host_allowed(host, domains):
-                add("домен вне allowlist")
+        if "10." in line or "192.168." in line or "172." in line:
+            for m in PRIVATE_IP_RE.finditer(line):
+                ip = m.group(0)
+                if not host_allowed(ip, domains):
+                    _add_rule(rules, "приватный IP")
 
-    for m in PRIVATE_IP_RE.finditer(line):
-        ip = m.group(0)
-        if not host_allowed(ip, domains):
-            add("приватный IP")
-
-    for name, rx in TOKEN_RULES:
-        if rx.search(line):
-            add(f"похоже на секрет: {name}")
+    if (("gh" in norm_line and "_" in norm_line)
+            or "github_pat_" in norm_line
+            or "akia" in norm_line
+            or "private key" in norm_line
+            or "bearer" in norm_line
+            or "sk-" in norm_line):
+        for name, rx in TOKEN_RULES:
+            if rx.search(line):
+                _add_rule(rules, f"похоже на секрет: {name}")
 
     return rules
-
 
 def scan_text(
     text: str,
@@ -194,9 +234,15 @@ def scan_text(
     emails: set[str],
     findings: list[str],
 ) -> None:
+    cache = _LINE_CACHE
     for lineno, line in enumerate(text.splitlines(), 1):
-        for rule in check_line(line, words, domains, emails):
-            findings.append(f"FAIL  {prefix}:{lineno}  {rule}")
+        rules = cache.get(line)
+        if rules is None:
+            rules = check_line(line, words, domains, emails)
+            cache[line] = rules
+        if rules:
+            for rule in rules:
+                findings.append(f"FAIL  {prefix}:{lineno}  {rule}")
 
 
 def scan_bytes(
@@ -283,17 +329,26 @@ def run_history(root: Path, words, domains, emails, findings) -> None:
     if not shas:
         return
     batch = "".join(f"{s}\n" for s in shas).encode()
-    out = subprocess.check_output(
-        ["git", "cat-file", "--batch-check=%(objectname) %(objecttype)"], input=batch
-    ).decode("utf-8", errors="replace")
-    for line in out.splitlines():
-        parts = line.split()
-        if len(parts) != 2 or parts[1] != "blob":
+    # Один git cat-file --batch вместо отдельного процесса на каждый blob.
+    out = subprocess.check_output(["git", "cat-file", "--batch"], input=batch)
+    pos = 0
+    total = len(out)
+    while pos < total:
+        nl = out.find(b"\n", pos)
+        if nl < 0:
+            break
+        header = out[pos:nl].decode("utf-8", errors="replace").split()
+        pos = nl + 1
+        if len(header) != 3:
             continue
-        sha = parts[0]
+        sha, typ, size_s = header
         try:
-            data = git("cat-file", "blob", sha, binary=True)
-        except subprocess.CalledProcessError:
+            size = int(size_s)
+        except ValueError:
+            continue
+        data = out[pos:pos + size]
+        pos += size + 1  # data + завершающий перевод строки
+        if typ != "blob":
             continue
         scan_bytes(
             data,
@@ -374,6 +429,7 @@ def main() -> int:
         return 2
 
     findings: list[str] = []
+    _LINE_CACHE.clear()
     if args.staged:
         run_staged(root, words, domains, emails, findings)
     elif args.history:

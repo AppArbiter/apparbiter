@@ -19,7 +19,10 @@ sh install-AppArbiterGate.sh --app /Applications/Notes.app
 ```
 
 На рабочем столе появится «AppArbiter Gate — Notes». Запускайте программу **через
-эту обёртку**. Если macOS не подтверждает разработчика: правый клик → «Открыть».
+эту обёртку**. Без `--app` установщик сам ищет каталог (рабочее ПО: CryptoPro NGate,
+IVA Connect, Onyx; личный VPN: Happ, INCY, Pepper VPN, HitVPN) и после этого
+предлагает в диалоге сделать ярлык для любой другой программы. Если macOS не
+подтверждает разработчика: правый клик → «Открыть».
 
 ## Проверки
 
@@ -32,7 +35,7 @@ sh set-AppArbiterGateCheck.sh notes --country deny --code RU
 sh set-AppArbiterGateCheck.sh notes --host tcp --host-name corp.local --host-port 443 --host-expect down
 ```
 
-Сторож рабочего VPN для Happ или INCY:
+Сторож рабочего VPN для личного VPN (Happ, INCY, Pepper VPN, HitVPN):
 
 ```sh
 sh install-AppArbiterGate.sh --app "/Applications/Happ.app" \
