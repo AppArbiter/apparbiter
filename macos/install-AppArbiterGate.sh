@@ -392,6 +392,15 @@ gate_merge_conf() {
     return 0
 }
 
+# Абсолютный путь без раскрытия симлинков: на macOS /var — ссылка на /private/var,
+# и `cd … && pwd` подменял путь в launchers.conf физическим (сверка с заданным падала).
+gate_abs_path() {
+    case "$1" in
+        /*) printf '%s' "$1" ;;
+        *) printf '%s/%s' "${PWD:-$(pwd)}" "$1" ;;
+    esac
+}
+
 # Идентификатор из имени приложения: нижний регистр, не буквы/цифры — в дефис.
 gate_slug() {
     printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | \
@@ -501,7 +510,7 @@ install_custom_apps() {
             warn "пропускаю (нет такого бандла): $_ic_app"
             continue
         fi
-        _ic_abs=$(CDPATH= cd -- "$(dirname -- "$_ic_app")" && pwd)/$(basename -- "$_ic_app")
+        _ic_abs=$(gate_abs_path "$_ic_app")
         _ic_label=$(basename -- "$_ic_app" .app)
         if gate_bad_field "$_ic_label" || gate_bad_field "$_ic_abs"; then
             warn "недопустимое имя приложения '$_ic_label': символ | или перевод строки"
@@ -816,7 +825,7 @@ while :; do
         continue
     fi
     _AR_APP="$G_PICKED_APP"
-    _AR_ABS=$(CDPATH= cd -- "$(dirname -- "$_AR_APP")" && pwd)/$(basename -- "$_AR_APP")
+    _AR_ABS=$(gate_abs_path "$_AR_APP")
     _AR_LABEL=$(basename -- "$_AR_ABS" .app)
     if gate_bad_field "$_AR_LABEL" || gate_bad_field "$_AR_ABS"; then
         warn "недопустимое имя приложения '$_AR_LABEL': символ | или перевод строки"

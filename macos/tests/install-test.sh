@@ -223,6 +223,8 @@ assert_true 'xml: < и > экранированы в plist' "$(grep -q 'A &lt;B&
 assert_true 'xml: plist Tom & Jerry валиден (plistlib)' "$(python3 -c 'import plistlib,sys; d=plistlib.load(open(sys.argv[1],"rb")); raise SystemExit(0 if d.get("CFBundleName")=="AppArbiter Gate — Tom & Jerry" and d.get("CFBundleDisplayName")=="AppArbiter Gate — Tom & Jerry" else 1)' "$P1" && echo 1 || echo 0)"
 assert_true 'xml: plist A <B> & C валиден (plistlib)' "$(python3 -c 'import plistlib,sys; d=plistlib.load(open(sys.argv[1],"rb")); raise SystemExit(0 if d.get("CFBundleName")=="AppArbiter Gate — A <B> & C" else 1)' "$P2" && echo 1 || echo 0)"
 
+assert_true 'путь приложения без cd/pwd (симлинки macOS)' "$(grep -q 'gate_abs_path()' "$ROOT/macos/install-AppArbiterGate.sh" && ! grep -q '_ic_abs=$(CDPATH= cd' "$ROOT/macos/install-AppArbiterGate.sh" && ! grep -q '_AR_ABS=$(CDPATH= cd' "$ROOT/macos/install-AppArbiterGate.sh" && echo 1 || echo 0)"
+
 printf '\nПоля с | и переводом строки (находка 58):\n'
 CONFB="$APPARBITER_DATA_DIR/launchers.conf"
 BEFORE58=$(cat "$CONFB")
