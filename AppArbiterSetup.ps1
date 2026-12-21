@@ -35,7 +35,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.88'
+$AppVersion   = '1.20.89'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -1486,7 +1486,7 @@ function Resolve-PersonalGuardConsole {
     Show-Info 'хост, который виден только из-под рабочего VPN, и требует, чтобы хост был НЕдоступен.'
     Show-Info '  Хост доступен  -> рабочий VPN включён, запуск блокируется с подсказкой.'
     Show-Info '  Хост недоступен -> рабочий VPN выключен, личный VPN запускается.'
-    Show-Info 'Способы: TCP host:port (надёжнее всего), ping (часто режется файрволом), HTTP 200 (ждёт код 200).'
+    Show-Info 'Способы: TCP host:port (надёжнее всего), ping (часто режется файрволом), HTTP-ответ 2xx/3xx (редиректы учитываются).'
     Show-Info 'Хост вводите сами: например, внутренний адрес рабочего портала. Порт и URL уточняются позже'
     Show-Info 'в Конструкторе ярлыков (трей -> Настройки).'
     Show-Info 'Список программ — установленные клиенты из каталога AppArbiter (личная группа).'
@@ -1507,7 +1507,7 @@ function Resolve-PersonalGuardConsole {
     if ($idx -lt 1 -or $idx -gt $PersonalLauncherApps.Count) { $idx = 1 }
     $app = $PersonalLauncherApps[$idx - 1]
 
-    Show-Info 'Способ проверки: 1 — TCP host:port (надёжнее всего), 2 — ping, 3 — HTTP 200'
+    Show-Info 'Способ проверки: 1 — TCP host:port (надёжнее всего), 2 — ping, 3 — HTTP-ответ 2xx/3xx'
     $m = Read-Host 'Способ [1]'
     $method = 'tcp'
     switch (($m -replace '\s', '')) {
@@ -1683,7 +1683,7 @@ function Select-LaunchersGui([string]$StepTitle) {
     $cboM.DropDownStyle = 'DropDownList'
     $cboM.Location = New-Object System.Drawing.Point(164, 600)
     $cboM.Size = New-Object System.Drawing.Size(140, 24)
-    foreach ($m in @('TCP host:port — надёжнее', 'ping — часто режется файрволом', 'HTTP 200 — ждёт код 200')) {
+    foreach ($m in @('TCP host:port — надёжнее', 'ping — часто режется файрволом', 'HTTP-ответ 2xx/3xx — редиректы учитываются')) {
         [void]$cboM.Items.Add($m)
     }
     $cboM.SelectedIndex = 0
@@ -1741,7 +1741,7 @@ function Select-LaunchersGui([string]$StepTitle) {
             'Способы проверки:',
             '  TCP host:port — надёжнее всего: проверяет, что порт отвечает.',
             '  ping — ждёт эхо-ответ; часто режется файрволом.',
-            '  HTTP 200 — ждёт ответ сервера с кодом 200.',
+            '  HTTP-ответ 2xx/3xx — успех при коде 2xx/3xx после редиректов; для сторожа любой ответ, даже 403, значит «хост жив».',
             '',
             'Если проверка не нужна — оставьте галочку снятой: ярлык для рабочего ПО',
             'создаётся отдельно, выше.',

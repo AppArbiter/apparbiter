@@ -23,6 +23,7 @@ $DataDir         = Join-Path $env:ProgramData 'AppArbiter'
 $LogPath         = Join-Path $DataDir 'launcher.log'
 $Utf8Bom         = New-Object System.Text.UTF8Encoding($true)
 $ProbeTimeoutSec = 2
+$ReportSeconds  = 5    # окно отчёта перед запуском (автозакрытие), сек
 
 # Три независимых сервиса, замеренные из RU. Остальные кандидаты (ip-api, ifconfig.co,
 # ipwho.is, freeipapi, api.country.is) из RU не отвечали.
@@ -602,30 +603,57 @@ function Get-CountryDecision([string]$verdict, [string]$mode, [string]$code) {
     return 'fail'
 }
 
-# Отчёт об успешных проверках: показывается ВСЕГДА перед запуском (3 с, автозакрытие),
-# в том числе когда включена только проверка хоста (сторож личного VPN) или когда
-# проверок нет вовсе — тихого запуска без отчёта быть не должно.
-function Format-SuccessReport([string]$label, [bool]$countryOn, [string]$verdict, [string]$details, [bool]$hostOn, [string]$hostDetail, [bool]$hostUp, [string]$hostExpect) {
-    $parts = @()
-    if ($countryOn) {
-        $block = "Проверка страны пройдена: регион $verdict."
-        if ($details) { $block = $block + "`r`n" + $details }
-        $parts += $block
+# Отчёт перед запуском показывается ВСЕГДА: при onSuccess=launch — с автозакрытием через
+# $ReportSeconds и запуском, при onSuccess=ask — с вопросом «Запустить X?»; в том числе
+# когда включена только проверка хоста (сторож личного VPN) или когда проверок нет вовсе.
+# Чистая функция: по результатам проверок строит строки отчёта
+#   @{ g = 'ok' | 'fail' | 'info' | ''; t = 'текст' }
+# знак и цвет: ok — «✔» зелёный, fail — «✘» красный, info/пусто — нейтральный серый.
+function New-ReportLines([hashtable]$r) {
+    $lines = @()
+    if ($r.countryOn) {
+        if ($r.countryDec -eq 'fail') {
+            $lines += @{ g = 'fail'; t = ("Страна выхода: {0}. Ожидалось: {1}." -f $r.verdict, $r.want) }
+        } elseif ($r.countryDec -eq 'unknown') {
+            if ($r.mixed) { $lines += @{ g = 'info'; t = 'Сервисы проверки гео-IP вернули разные страны.' } }
+            else { $lines += @{ g = 'info'; t = 'Нет ответа от сервисов проверки гео-IP.' } }
+        } else {
+            $lines += @{ g = 'ok'; t = ("Проверка страны пройдена: регион {0}." -f $r.verdict) }
+        }
+        if ($r.details) { $lines += @{ g = 'info'; t = [string]$r.details } }
     }
-    if ($hostOn) {
-        $got = 'недоступен'
-        if ($hostUp) { $got = 'доступен' }
-        $exp = 'доступен'
-        if ($hostExpect -eq 'down') { $exp = 'недоступен' }
-        $parts += ("Проверка хоста {0}: {1} (ожидалось — {2}) — пройдена." -f $hostDetail, $got, $exp)
+    if ($r.hostOn) {
+        if ($r.hostFail) {
+            $lines += @{ g = 'fail'; t = ("Проверка хоста {0}: {1}, ожидалось — {2}." -f $r.hostDetail, $r.gotRu, $r.expectRu) }
+            if (-not $r.wantUp) {
+                # ожидание «недоступен» — это сторож рабочего VPN перед запуском личного
+                $lines += @{ g = ''; t = 'Похоже, рабочий VPN включён: хост, доступный только из-под него, отвечает. Закройте рабочий VPN перед запуском личного.' }
+            }
+        } else {
+            $lines += @{ g = 'ok'; t = ("Проверка хоста {0}: {1} (ожидалось — {2}) — пройдена." -f $r.hostDetail, $r.gotRu, $r.expectRu) }
+        }
     }
-    if (-not $countryOn -and -not $hostOn) {
-        $parts += 'Проверки не настроены: ни страна, ни хост не проверяются.'
+    if (-not $r.countryOn -and -not $r.hostOn) {
+        $lines += @{ g = 'info'; t = 'Проверки не настроены: ни страна, ни хост не проверяются.' }
     }
-    $parts += "Запускаю $label. Окно закроется через 3 секунды."
-    return ($parts -join "`r`n`r`n")
+    return @($lines)
 }
 
+# Слово «секунда» в родительном падеже: 1 секунду, 3 секунды, 5 секунд, 11 секунд, 21 секунду.
+function Get-SecondsWord([int]$n) {
+    $n = [Math]::Abs($n)
+    $last = $n % 10
+    $last2 = $n % 100
+    if ($last -eq 1 -and $last2 -ne 11) { return 'секунду' }
+    if ($last -ge 2 -and $last -le 4 -and ($last2 -lt 12 -or $last2 -gt 14)) { return 'секунды' }
+    return 'секунд'
+}
+
+# Действие при успехе проверок: ask — спросить, всё остальное (в т.ч. пустое/чужое) — запустить.
+function Get-SuccessAction([string]$onSuccess) {
+    if (([string]$onSuccess).ToLowerInvariant() -eq 'ask') { return 'ask' }
+    return 'launch'
+}
 # Матрица решений Gate (находка 13): определённый провал любой проверки решает по onFail;
 # неопределённый вердикт страны (mixed/noanswer) спрашивает пользователя, только если нет
 # определённого провала. Возвращает: launch | manual | override | warn | block.
@@ -724,6 +752,114 @@ function Show-Popup([string]$text, [int]$seconds, [string]$title, [int]$flags) {
     return 1
 }
 
+# Отчёт перед запуском: строки проверок со знаком и цветом (✔ — зелёный, ✘ — красный,
+# значения сервисов — серый), хвост и либо автозакрытие (-AutoCloseSec), либо вопрос
+# Да/Нет (-Question). Возвращает timeout | yes | no | ok.
+function Show-Report {
+    param(
+        [object[]]$Lines, [string]$Tail, [string]$Title,
+        [int]$AutoCloseSec = 0, [switch]$Question, [string]$Icon = 'info'
+    )
+    Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+    Add-Type -AssemblyName System.Drawing -ErrorAction SilentlyContinue
+    $dlg = New-Object System.Windows.Forms.Form
+    $dlg.Text = $Title
+    $dlg.StartPosition = 'CenterScreen'
+    $dlg.FormBorderStyle = 'FixedDialog'
+    $dlg.MaximizeBox = $false
+    $dlg.MinimizeBox = $false
+    $dlg.TopMost = $true
+    $dlg.Icon = [System.Drawing.SystemIcons]::Information
+    if ($Icon -eq 'warning') { $dlg.Icon = [System.Drawing.SystemIcons]::Warning }
+    elseif ($Icon -eq 'error') { $dlg.Icon = [System.Drawing.SystemIcons]::Error }
+    $neutral = [System.Drawing.Color]::FromArgb(96,96,96)
+    $okColor = [System.Drawing.Color]::FromArgb(0,128,0)
+    $failColor = [System.Drawing.Color]::FromArgb(192,0,0)
+    $glyphFont = New-Object System.Drawing.Font('Segoe UI Symbol', 11, [System.Drawing.FontStyle]::Regular)
+    $y = 12
+    $maxW = 0
+    foreach ($l in @($Lines)) {
+        if ($null -eq $l) { continue }
+        $g = [string]$l.g
+        $t = [string]$l.t
+        $glyph = ''
+        $color = $neutral
+        if ($g -eq 'ok') { $glyph = '✔'; $color = $okColor }
+        elseif ($g -eq 'fail') { $glyph = '✘'; $color = $failColor }
+        if ($glyph) {
+            $gl = New-Object System.Windows.Forms.Label
+            $gl.Text = $glyph
+            $gl.Font = $glyphFont
+            $gl.ForeColor = $color
+            $gl.AutoSize = $true
+            $gl.Location = New-Object System.Drawing.Point 14, $y
+            $dlg.Controls.Add($gl)
+        }
+        $lbl = New-Object System.Windows.Forms.Label
+        $lbl.Text = $t
+        $lbl.AutoSize = $true
+        $lbl.ForeColor = $color
+        $lbl.Location = New-Object System.Drawing.Point 36, $y
+        $dlg.Controls.Add($lbl)
+        $sz = $lbl.PreferredSize
+        $maxW = [Math]::Max($maxW, $sz.Width + 48)
+        $y += $sz.Height + 4
+    }
+    if ($Tail) {
+        $y += 6
+        $tl = New-Object System.Windows.Forms.Label
+        $tl.Text = $Tail
+        $tl.AutoSize = $true
+        $tl.Location = New-Object System.Drawing.Point 14, $y
+        $dlg.Controls.Add($tl)
+        $tsz = $tl.PreferredSize
+        $maxW = [Math]::Max($maxW, $tsz.Width + 28)
+        $y += $tsz.Height + 4
+    }
+    $w = [Math]::Max($maxW, 420)
+    $y += 10
+    $by = $y + 4
+    $script:ReportAnswer = 'ok'
+    if ($Question) {
+        $script:ReportAnswer = 'no'
+        $yes = New-Object System.Windows.Forms.Button
+        $yes.Text = 'Да'
+        $yes.Size = New-Object System.Drawing.Size 84, 28
+        $yes.Location = New-Object System.Drawing.Point ($w - 190), $by
+        $dlg.Controls.Add($yes)
+        $no = New-Object System.Windows.Forms.Button
+        $no.Text = 'Нет'
+        $no.Size = New-Object System.Drawing.Size 84, 28
+        $no.Location = New-Object System.Drawing.Point ($w - 98), $by
+        $dlg.Controls.Add($no)
+        $dlg.AcceptButton = $yes
+        $dlg.CancelButton = $no
+        $yes.add_Click({ $script:ReportAnswer = 'yes'; $dlg.Close() })
+        $no.add_Click({ $script:ReportAnswer = 'no'; $dlg.Close() })
+        $y = $by + 32
+    } elseif ($AutoCloseSec -le 0) {
+        $okBtn = New-Object System.Windows.Forms.Button
+        $okBtn.Text = 'OK'
+        $okBtn.Size = New-Object System.Drawing.Size 84, 28
+        $okBtn.Location = New-Object System.Drawing.Point ($w - 98), $by
+        $okBtn.DialogResult = [System.Windows.Forms.DialogResult]::OK
+        $dlg.Controls.Add($okBtn)
+        $dlg.AcceptButton = $okBtn
+        $y = $by + 32
+    }
+    $dlg.ClientSize = New-Object System.Drawing.Size($w, ($y + 8))
+    if ($AutoCloseSec -gt 0 -and -not $Question) {
+        $script:ReportAnswer = 'timeout'
+        $timer = New-Object System.Windows.Forms.Timer
+        $timer.Interval = [Math]::Max($AutoCloseSec, 1) * 1000
+        $timer.add_Tick({ $timer.Stop(); $dlg.Close() })
+        $timer.Start()
+    }
+    [void]$dlg.ShowDialog()
+    $dlg.Dispose()
+    return $script:ReportAnswer
+}
+
 # ---------- основной поток ----------
 $cfgPath = $ConfigPath
 if (-not $cfgPath) { $cfgPath = Join-Path $DataDir 'launchers.json' }
@@ -734,6 +870,7 @@ $launchArgs = ''
 $checkCountry = @{ enabled = $true; mode = 'allow'; code = 'RU' }
 $checkHost    = @{ enabled = $false; method = 'tcp'; host = ''; port = 443; url = ''; expect = 'up'; timeoutSec = 3 }
 $onFail = 'block'
+$onSuccess = 'launch'
 try {
     if (-not (Test-Path $cfgPath)) { throw "Не найден конфиг лаунчеров: $cfgPath" }
     $cfg = Get-Content $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -747,6 +884,7 @@ try {
     if ($entry.PSObject.Properties.Name -contains 'check' -and $entry.check) {
         $chk = $entry.check
         if ($chk.PSObject.Properties.Name -contains 'onFail' -and $chk.onFail) { $onFail = ([string]$chk.onFail).ToLowerInvariant() }
+        if ($chk.PSObject.Properties.Name -contains 'onSuccess' -and $chk.onSuccess) { $onSuccess = ([string]$chk.onSuccess).ToLowerInvariant() }
         if ($chk.PSObject.Properties.Name -contains 'country' -and $chk.country) {
             # новый формат: check.country { enabled, mode: allow|deny, code }
             $cc = $chk.country
@@ -797,7 +935,10 @@ $svcLog  = '-'
 $details = ''
 $hostDetail = ''
 $hostUp = $false
-$reportLines = @()
+$linesIn = @{
+    countryOn = [bool]$checkCountry.enabled; countryDec = 'ok'; verdict = ''; want = ''; mixed = $false; details = ''
+    hostOn = [bool]$checkHost.enabled; hostFail = $false; hostDetail = ''; gotRu = 'недоступен'; expectRu = 'доступен'; wantUp = $true
+}
 $verdict = 'skip'
 
 if ($checkCountry.enabled) {
@@ -807,21 +948,14 @@ if ($checkCountry.enabled) {
     $svcLog  = Format-Services $results
     $details = Format-ServiceDetails $results
     $dec = Get-CountryDecision $verdict $checkCountry.mode $checkCountry.code
+    $linesIn.verdict = $verdict
+    $linesIn.details = $details
+    $linesIn.countryDec = $dec
+    $linesIn.mixed = ($verdict -eq 'mixed')
     if ($dec -eq 'fail') {
         $want = 'должна быть ' + $checkCountry.code
         if ($checkCountry.mode -eq 'deny') { $want = 'НЕ должна быть ' + $checkCountry.code }
-        $reportLines += ("Страна выхода: {0}. Ожидалось: {1}.`r`n{2}" -f $verdict, $want, $details)
-    } elseif ($dec -eq 'unknown') {
-        if ($verdict -eq 'mixed') {
-            $reportLines += ("Сервисы проверки гео-IP вернули разные страны.`r`n{0}" -f $details)
-        } else {
-            $reportLines += ("Нет ответа от сервисов проверки гео-IP.`r`n{0}" -f $details)
-        }
-    } else {
-        # отчёт содержит результат каждой включённой проверки — и пройденной тоже
-        $passLine = ("Проверка страны пройдена: регион {0}." -f $verdict)
-        if ($details) { $passLine += "`r`n" + $details }
-        $reportLines += $passLine
+        $linesIn.want = $want
     }
 }
 
@@ -837,44 +971,50 @@ if ($checkHost.enabled) {
     if (-not $wantUp) { $expectRu = 'недоступен' }
     $gotRu = 'недоступен'
     if ($h.Up) { $gotRu = 'доступен' }
-    if ($wantUp -ne [bool]$h.Up) {
-        $reportLines += ("Проверка хоста {0}: {1}, ожидалось — {2}." -f $h.Detail, $gotRu, $expectRu)
-        if (-not $wantUp) {
-            # ожидание «недоступен» — это сторож рабочего VPN перед запуском личного
-            $reportLines += 'Похоже, рабочий VPN включён: хост, доступный только из-под него, отвечает. Закройте рабочий VPN перед запуском личного.'
-        }
-    } else {
-        $reportLines += ("Проверка хоста {0}: {1} (ожидалось — {2}) — пройдена." -f $h.Detail, $gotRu, $expectRu)
-    }
+    $linesIn.hostDetail = $h.Detail
+    $linesIn.wantUp = $wantUp
+    $linesIn.gotRu = $gotRu
+    $linesIn.expectRu = $expectRu
+    $linesIn.hostFail = ($wantUp -ne [bool]$h.Up)
 }
+
+# строки отчёта: каждая проверка — со знаком и цветом итога (New-ReportLines)
+$reportLines = New-ReportLines $linesIn
 
 $launch = $false
 $action = 'cancel'
 $gateAction = Get-GateAction $checkCountry.enabled $verdict $checkCountry.mode $checkCountry.code $checkHost.enabled $hostUp $checkHost.expect $onFail
+$successAction = Get-SuccessAction $onSuccess
+$title = 'AppArbiter — проверка VPN'
 
 if ($gateAction -eq 'launch') {
-    $report = Format-SuccessReport $label $checkCountry.enabled $verdict $details $checkHost.enabled $hostDetail $hostUp $checkHost.expect
-    [void](Show-Popup $report 3 'AppArbiter — проверка VPN' 64)
-    $launch = $true
-    $action = 'launch'
+    if ($successAction -eq 'ask') {
+        # onSuccess = ask: отчёт без автозакрытия и вопрос; Нет — action=cancel
+        $ans = Show-Report -Lines $reportLines -Tail "Запустить $label?" -Title $title -Question
+        if ($ans -eq 'yes') { $launch = $true; $action = 'launch' }
+    } else {
+        $tail = "Запускаю $label. Окно закроется через $ReportSeconds $(Get-SecondsWord $ReportSeconds)."
+        [void](Show-Report -Lines $reportLines -Tail $tail -Title $title -AutoCloseSec $ReportSeconds)
+        $launch = $true
+        $action = 'launch'
+    }
 } else {
-    $head = ($reportLines -join "`r`n`r`n")
     if ($gateAction -eq 'manual') {
         # неопределённый вердикт страны и нет определённого провала — решает пользователь
-        $text = $head + "`r`n`r`nПроверьте вручную и решите: запустить $label?"
-        if ((Show-Popup $text 0 'AppArbiter — проверка VPN' (4 + 32)) -eq 6) { $launch = $true; $action = 'manual' }
+        $ans = Show-Report -Lines $reportLines -Tail "Проверьте вручную и решите: запустить $label?" -Title $title -Question -Icon warning
+        if ($ans -eq 'yes') { $launch = $true; $action = 'manual' }
     } elseif ($gateAction -eq 'override') {
-        [void](Show-Popup ($head + "`r`n`r`nПроверка не пройдена, но для ярлыка разрешён запуск. Запускаю $label через 3 секунды.") 3 'AppArbiter — проверка VPN' 48)
+        $tail = "Проверка не пройдена, но для ярлыка разрешён запуск. Запускаю $label через $ReportSeconds $(Get-SecondsWord $ReportSeconds)."
+        [void](Show-Report -Lines $reportLines -Tail $tail -Title $title -AutoCloseSec $ReportSeconds -Icon warning)
         $launch = $true
         $action = 'override'
     } elseif ($gateAction -eq 'warn') {
-        $text = $head + "`r`n`r`nВсё равно запустить $label?"
-        if ((Show-Popup $text 0 'AppArbiter — проверка VPN' (4 + 48)) -eq 6) { $launch = $true; $action = 'override' }
+        $ans = Show-Report -Lines $reportLines -Tail "Всё равно запустить $label?" -Title $title -Question -Icon warning
+        if ($ans -eq 'yes') { $launch = $true; $action = 'override' }
     } else {
-        [void](Show-Popup ($head + "`r`n`r`nЗапуск $label заблокирован.") 0 'AppArbiter — проверка VPN' 16)
+        [void](Show-Report -Lines $reportLines -Tail "Запуск $label заблокирован." -Title $title -Icon error)
     }
 }
-
 if ($launch) {
     try {
         if ($launchArgs) {

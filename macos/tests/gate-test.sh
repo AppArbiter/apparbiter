@@ -226,7 +226,7 @@ rm -f "$APPARBITER_LOG_DIR/launcher.log" "$STUB_LOG"
 gate_main 'ngate'
 assert_eq 'ru → launch' "$(sed -n 's/.*action=\([a-z]*\).*/\1/p' "$APPARBITER_LOG_DIR/launcher.log")" 'launch'
 assert_true 'open -b вызван' "$(grep -q -- '-b ru.cryptopro.ngate' "$STUB_LOG" && echo 1 || echo 0)"
-assert_true 'диалог с 3 с'  "$(grep -q 'giving up after 3' "$STUB_LOG" && echo 1 || echo 0)"
+assert_true 'диалог с 5 с'  "$(grep -q 'giving up after 5' "$STUB_LOG" && echo 1 || echo 0)"
 
 FAKE_CF='loc=DE'; FAKE_IPAPI='{"country":"DE"}'; FAKE_IPINFO='DE'
 FAKE_BUTTON='Отмена'
@@ -343,23 +343,23 @@ if gate_config_lookup 'bad' >/dev/null 2>&1; then RC58='0'; else RC58='1'; fi
 assert_eq 'NF=16: запись пропущена' "$RC58" '1'
 assert_true 'NF=16: предупреждение в launcher.log' "$(grep -q 'пропущена' "$LOGF58" && echo 1 || echo 0)"
 
-printf '\nОтчёт об успехе показывается всегда:\n'
+printf '\nОтчёт об успехе показывается всегда (5 с, строки со знаком):\n'
 T=$(gate_success_text 'NGate' '1' 'RU' '  cf: RU (IP 1.2.3.4)' '0' '' '' 'up')
-case "$T" in *'Проверка страны пройдена: регион RU.'*) ok 'страна: строка' ;; *) bad 'страна: строка' ;; esac
+case "$T" in *'✔ Проверка страны пройдена: регион RU.'*) ok 'страна: строка со знаком ✔' ;; *) bad 'страна: строка со знаком ✔' ;; esac
 case "$T" in *'cf: RU (IP 1.2.3.4)'*) ok 'страна: сервисы' ;; *) bad 'страна: сервисы' ;; esac
-case "$T" in *'Запускаю NGate. Окно закроется через 3 секунды.'*) ok 'страна: запуск через 3 с' ;; *) bad 'страна: запуск через 3 с' ;; esac
+case "$T" in *'Запускаю NGate. Окно закроется через 5 секунд.'*) ok 'страна: запуск через 5 с' ;; *) bad 'страна: запуск через 5 с' ;; esac
 T=$(gate_success_text 'Happ' '0' '' '' '1' 'ping vpn.example.com' 'down' 'down')
-case "$T" in *'Проверка хоста ping vpn.example.com: недоступен (ожидалось — недоступен) — пройдена.'*) ok 'только хост: строка' ;; *) bad "только хост: строка [$T]" ;; esac
-case "$T" in *'Запускаю Happ. Окно закроется через 3 секунды.'*) ok 'только хост: запуск' ;; *) bad 'только хост: запуск' ;; esac
+case "$T" in *'✔ Проверка хоста ping vpn.example.com: недоступен (ожидалось — недоступен) — пройдена.'*) ok 'только хост: строка' ;; *) bad "только хост: строка [$T]" ;; esac
+case "$T" in *'Запускаю Happ. Окно закроется через 5 секунд.'*) ok 'только хост: запуск' ;; *) bad 'только хост: запуск' ;; esac
 T=$(gate_success_text 'NGate' '0' '' '' '1' 'tcp corp.local:443' 'up' 'up')
 case "$T" in *'доступен (ожидалось — доступен)'*) ok 'хост: ожидание up' ;; *) bad 'хост: ожидание up' ;; esac
 T=$(gate_success_text 'X' '1' 'RU' '  cf: RU' '1' 'tcp c:443' 'up' 'up')
-case "$T" in *'Проверка страны пройдена'*'Проверка хоста'*) ok 'обе проверки: обе строки' ;; *) bad 'обе проверки: обе строки' ;; esac
+case "$T" in *'✔ Проверка страны пройдена'*'✔ Проверка хоста'*) ok 'обе проверки: обе строки со знаком' ;; *) bad 'обе проверки: обе строки со знаком' ;; esac
 T=$(gate_success_text 'X' '0' '' '' '0' '' '' 'up')
 case "$T" in *'Проверки не настроены: ни страна, ни хост не проверяются.'*) ok 'без проверок: явно' ;; *) bad 'без проверок: явно' ;; esac
-case "$T" in *'Запускаю X. Окно закроется через 3 секунды.'*) ok 'без проверок: запуск' ;; *) bad 'без проверок: запуск' ;; esac
+case "$T" in *'Запускаю X. Окно закроется через 5 секунд.'*) ok 'без проверок: запуск' ;; *) bad 'без проверок: запуск' ;; esac
 
-# сквозной: включена только проверка хоста (сторож личного VPN) -> отчёт + 3 с -> запуск
+# сквозной: включена только проверка хоста (сторож личного VPN) -> отчёт + 5 с -> запуск
 cat > "$STUB/ping" <<'EOF'
 #!/bin/sh
 exit 0
@@ -372,9 +372,9 @@ rm -f "$APPARBITER_LOG_DIR/launcher.log" "$STUB_LOG"
 gate_main 'happ'
 assert_eq 'только хост: launch' "$(sed -n 's/.*action=\([a-z]*\).*/\1/p' "$APPARBITER_LOG_DIR/launcher.log")" 'launch'
 assert_true 'только хост: отчёт показан' "$(grep -q 'Проверка хоста' "$STUB_LOG" && echo 1 || echo 0)"
-assert_true 'только хост: окно 3 с' "$(grep -q 'giving up after 3' "$STUB_LOG" && echo 1 || echo 0)"
+assert_true 'только хост: окно 5 с' "$(grep -q 'giving up after 5' "$STUB_LOG" && echo 1 || echo 0)"
 
-# сквозной: onFail=allow при провале -> отчёт 3 с -> override
+# сквозной: onFail=allow при провале -> отчёт 5 с со знаком ✘ -> override
 FAKE_CF='loc=DE'; FAKE_IPAPI='{"country":"DE"}'; FAKE_IPINFO='DE'
 export FAKE_CF FAKE_IPAPI FAKE_IPINFO
 G_CONF="$WORK/data/allow-fail.conf"
@@ -383,17 +383,19 @@ rm -f "$APPARBITER_LOG_DIR/launcher.log" "$STUB_LOG"
 gate_main 'ngate'
 assert_eq 'onFail=allow: override' "$(sed -n 's/.*action=\([a-z]*\).*/\1/p' "$APPARBITER_LOG_DIR/launcher.log")" 'override'
 assert_true 'onFail=allow: отчёт о провале показан' "$(grep -q 'Проверка не пройдена' "$STUB_LOG" && echo 1 || echo 0)"
-assert_true 'onFail=allow: окно 3 с' "$(grep -q 'giving up after 3' "$STUB_LOG" && echo 1 || echo 0)"
+assert_true 'onFail=allow: строка провала со знаком ✘' "$(grep -q '✘ Страна выхода: DE' "$STUB_LOG" && echo 1 || echo 0)"
+assert_true 'onFail=allow: окно 5 с' "$(grep -q 'giving up after 5' "$STUB_LOG" && echo 1 || echo 0)"
+assert_true 'onFail=allow: нет «через 3 секунды»' "$(grep -q 'через 3 секунды' "$STUB_LOG" && echo 0 || echo 1)"
 
-# успех страны: отчёт содержит новую строку и 3 с
+# успех страны: отчёт содержит новую строку и 5 с
 FAKE_CF='loc=RU'; FAKE_IPAPI='{"country":"Russia"}'; FAKE_IPINFO='RU'
 G_CONF="$WORK/data/ok.conf"
 printf 'ngate|NGate||%s|1|allow|RU|0|tcp||443||up|3|block\n' "$WORK/Applications/NGate.app" > "$G_CONF"
 rm -f "$APPARBITER_LOG_DIR/launcher.log" "$STUB_LOG"
 gate_main 'ngate'
 assert_eq 'страна ok: launch' "$(sed -n 's/.*action=\([a-z]*\).*/\1/p' "$APPARBITER_LOG_DIR/launcher.log")" 'launch'
-assert_true 'страна ok: строка отчёта' "$(grep -q 'Проверка страны пройдена' "$STUB_LOG" && echo 1 || echo 0)"
-assert_true 'страна ok: окно 3 с' "$(grep -q 'giving up after 3' "$STUB_LOG" && echo 1 || echo 0)"
+assert_true 'страна ok: строка отчёта' "$(grep -q '✔ Проверка страны пройдена' "$STUB_LOG" && echo 1 || echo 0)"
+assert_true 'страна ok: окно 5 с' "$(grep -q 'giving up after 5' "$STUB_LOG" && echo 1 || echo 0)"
 
 printf '\nМатрица решений Gate (находка 13):\n'
 assert_eq 'обе ok → launch' "$(gate_decide 1 RU allow RU 1 up up block)" 'launch'

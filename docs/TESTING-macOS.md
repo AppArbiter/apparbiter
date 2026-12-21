@@ -6,8 +6,8 @@
 
 Спасибо, что согласился. Ниже короткая инструкция и список проверок: 25–35 минут.
 Права администратора не нужны, в систему ничего не ставится — создаются только
-ярлыки-обёртки, которые удаляются одной командой. Версия линии: **macos-1.97**
-(архив `AppArbiter-1.20.88-macos.tar.gz`).
+ярлыки-обёртки, которые удаляются одной командой. Версия линии: **macos-1.98**
+(архив `AppArbiter-1.20.89-macos.tar.gz`).
 
 ## Что это
 
@@ -32,7 +32,7 @@
 
 ```sh
 mkdir -p ~/AppArbiterGate
-tar -xzf ~/Downloads/AppArbiter-1.20.88-macos.tar.gz -C ~/AppArbiterGate
+tar -xzf ~/Downloads/AppArbiter-1.20.89-macos.tar.gz -C ~/AppArbiterGate
 cd ~/AppArbiterGate
 sh install-AppArbiterGate.sh --app /Applications/Notes.app
 ```
@@ -103,7 +103,7 @@ sh install-AppArbiterGate.sh --app "/Applications/Happ.app" \
 Настройки по умолчанию (`allow RU`), VPN выключен, ты в России.
 
 - Запусти «AppArbiter Gate — Notes».
-- **Ожидается:** окно-отчёт «Проверка страны пройдена: регион RU.» + значения сервисов, закрывается само через 3 секунды,
+- **Ожидается:** окно-отчёт «✔ Проверка страны пройдена: регион RU.» + значения сервисов, закрывается само через 5 секунд,
   «Заметки» открываются. В логе `action=launch`.
 
 ### 2. Запрет по стране
@@ -181,14 +181,14 @@ sh set-AppArbiterGateCheck.sh notes --host ping --host-name 1.1.1.1 --host-expec
 
 - **Ожидается:** блокировка: хост доступен, а ожидалось «недоступен».
 
-### 8. Проверка хоста: HTTP 200
+### 8. Проверка хоста: HTTP-ответ 2xx/3xx
 
 ```sh
 sh set-AppArbiterGateCheck.sh notes --host http --host-name example.com --host-port 80 \
     --host-url http://example.com/ --host-expect up
 ```
 
-- **Ожидается:** программа открывается (ответ 200).
+- **Ожидается:** программа открывается (ответ 2xx/3xx; 4xx/5xx при ожидании `up` — не пройдено).
 
 ```sh
 sh set-AppArbiterGateCheck.sh notes --host http --host-name example.com --host-port 80 \

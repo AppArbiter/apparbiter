@@ -17,7 +17,7 @@
 #   APPARBITER_DATA_DIR, APPARBITER_LOG_DIR, APPARBITER_CONF
 #   APPARBITER_CURL, APPARBITER_OSASCRIPT, APPARBITER_OPEN
 
-G_VERSION='macos-1.97'
+G_VERSION='macos-1.98'
 G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}"
 G_LOG_DIR="${APPARBITER_LOG_DIR:-$HOME/Library/Logs/AppArbiter}"
 G_CONF="${APPARBITER_CONF:-$G_DATA_DIR/launchers.conf}"
@@ -31,6 +31,8 @@ G_NC="${APPARBITER_NC:-/usr/bin/nc}"
 if [ ! -x "$G_PING" ]; then G_PING=$(command -v ping 2>/dev/null); fi
 if [ ! -x "$G_NC" ]; then G_NC=$(command -v nc 2>/dev/null); fi
 G_TIMEOUT=2
+# Окно-отчёт перед запуском (успех, allow при провале) закрывается само через столько секунд.
+G_REPORT_SEC=5
 
 # Три независимых сервиса, замеренные из RU. Остальные кандидаты (ip-api, ifconfig.co,
 # ipwho.is, freeipapi, api.country.is) из RU не отвечали.
@@ -516,7 +518,7 @@ gate_decide() {
     printf 'launch'
 }
 
-# up | down. Способы: tcp (nc -z), ping, http (curl -> код 200).
+# up | down. Способы: tcp (nc -z), ping, http (curl -> код 2xx/3xx после редиректов).
 gate_host_probe() {
     _q_method=$1; _q_host=$2; _q_port=$3; _q_url=$4; _q_timeout=$5; _q_expect=$6
     case "$_q_method" in
@@ -565,16 +567,17 @@ gate_host_decision() {
     fi
 }
 
-# Текст отчёта об успешных проверках: показывается ВСЕГДА перед запуском (3 с,
+# Текст отчёта об успешных проверках: показывается ВСЕГДА перед запуском (G_REPORT_SEC,
 # автозакрытие), в том числе когда включена только проверка хоста (сторож личного VPN)
-# или когда проверок нет вовсе — тихого запуска без отчёта быть не должно.
+# или когда проверок нет вовсе — тихого запуска без отчёта быть не должно. Пройденные
+# проверки отмечены знаком «✔» (osascript не красит текст — паритет с Windows по знаку).
 # gate_success_text <label> <c_en 0|1> <verdict> <details> <h_en 0|1> <h_detail> <h_state up|down> <h_expect up|down>
 gate_success_text() {
     _s_label=$1; _s_cen=$2; _s_verdict=$3; _s_details=$4
     _s_hen=$5; _s_hdetail=$6; _s_hgot=$7; _s_hexp=$8
     _s_out=''
     if [ "$_s_cen" = '1' ]; then
-        _s_block="Проверка страны пройдена: регион $_s_verdict."
+        _s_block="✔ Проверка страны пройдена: регион $_s_verdict."
         if [ -n "$_s_details" ]; then
             _s_block="$_s_block
 $_s_details"
@@ -586,7 +589,7 @@ $_s_details"
         if [ "$_s_hgot" = 'up' ]; then _s_got='доступен'; fi
         _s_exp='доступен'
         if [ "$_s_hexp" = 'down' ]; then _s_exp='недоступен'; fi
-        _s_h="Проверка хоста $_s_hdetail: $_s_got (ожидалось — $_s_exp) — пройдена."
+        _s_h="✔ Проверка хоста $_s_hdetail: $_s_got (ожидалось — $_s_exp) — пройдена."
         if [ -n "$_s_out" ]; then
             _s_out="$_s_out
 
@@ -598,7 +601,7 @@ $_s_h"
     if [ "$_s_cen" != '1' ] && [ "$_s_hen" != '1' ]; then
         _s_out='Проверки не настроены: ни страна, ни хост не проверяются.'
     fi
-    _s_tail="Запускаю $_s_label. Окно закроется через 3 секунды."
+    _s_tail="Запускаю $_s_label. Окно закроется через $G_REPORT_SEC секунд."
     if [ -n "$_s_out" ]; then
         printf '%s\n\n%s' "$_s_out" "$_s_tail"
     else
@@ -845,7 +848,7 @@ gate_main() {
         if [ "$_m_dec" = 'fail' ]; then
             _m_want="должна быть $G_C_CODE"
             if [ "$G_C_MODE" = 'deny' ]; then _m_want="НЕ должна быть $G_C_CODE"; fi
-            _m_fail_lines="Страна выхода: $_m_verdict. Ожидалось: $_m_want.
+            _m_fail_lines="✘ Страна выхода: $_m_verdict. Ожидалось: $_m_want.
 $_m_details"
         elif [ "$_m_dec" = 'unknown' ]; then
             _m_unknown=1
@@ -859,10 +862,10 @@ $_m_details"
         else
             # отчёт содержит результат каждой включённой проверки — и пройденной тоже
             if [ -n "$_m_details" ]; then
-                _m_fail_lines="Проверка страны пройдена: регион $_m_verdict.
+                _m_fail_lines="✔ Проверка страны пройдена: регион $_m_verdict.
 $_m_details"
             else
-                _m_fail_lines="Проверка страны пройдена: регион $_m_verdict."
+                _m_fail_lines="✔ Проверка страны пройдена: регион $_m_verdict."
             fi
         fi
     fi
@@ -882,9 +885,9 @@ $_m_details"
             if [ "$G_H_EXPECT" = 'down' ]; then
                 _m_hint=' Похоже, рабочий VPN включён: хост, доступный только из-под него, отвечает. Закройте рабочий VPN перед запуском личного.'
             fi
-            _m_line="Проверка хоста $G_H_METHOD $G_H_HOST:$G_H_PORT: $_m_got, ожидалось — $_m_exp.$_m_hint"
+            _m_line="✘ Проверка хоста $G_H_METHOD $G_H_HOST:$G_H_PORT: $_m_got, ожидалось — $_m_exp.$_m_hint"
         else
-            _m_line="Проверка хоста $G_H_METHOD $G_H_HOST:$G_H_PORT: $_m_got (ожидалось — $_m_exp) — пройдена."
+            _m_line="✔ Проверка хоста $G_H_METHOD $G_H_HOST:$G_H_PORT: $_m_got (ожидалось — $_m_exp) — пройдена."
         fi
         if [ -n "$_m_fail_lines" ]; then
             _m_fail_lines="$_m_fail_lines
@@ -897,7 +900,7 @@ $_m_line"
 
     _m_gact=$(gate_decide "$G_C_EN" "$_m_verdict" "$G_C_MODE" "$G_C_CODE" "$G_H_EN" "$_m_hup" "$G_H_EXPECT" "$G_ONFAIL")
     if [ "$_m_gact" = 'launch' ]; then
-        gate_dialog "$(gate_success_text "$G_LABEL" "$G_C_EN" "$_m_verdict" "$_m_details" "$G_H_EN" "$_m_hdetail" "$_m_hup" "$G_H_EXPECT")" 'OK' 'OK' 3 note >/dev/null
+        gate_dialog "$(gate_success_text "$G_LABEL" "$G_C_EN" "$_m_verdict" "$_m_details" "$G_H_EN" "$_m_hdetail" "$_m_hup" "$G_H_EXPECT")" 'OK' 'OK' "$G_REPORT_SEC" note >/dev/null
         _m_launch=1
         _m_action='launch'
     elif [ "$_m_gact" = 'manual' ]; then
@@ -913,7 +916,7 @@ $_m_line"
     elif [ "$_m_gact" = 'override' ]; then
         gate_dialog "$_m_fail_lines
 
-Проверка не пройдена, но для ярлыка разрешён запуск. Запускаю $G_LABEL через 3 секунды." 'OK' 'OK' 3 caution >/dev/null
+Проверка не пройдена, но для ярлыка разрешён запуск. Запускаю $G_LABEL через $G_REPORT_SEC секунд." 'OK' 'OK' "$G_REPORT_SEC" caution >/dev/null
         _m_launch=1
         _m_action='override'
     elif [ "$_m_gact" = 'warn' ]; then

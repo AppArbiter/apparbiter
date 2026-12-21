@@ -17,7 +17,7 @@ function Get-FunctionText([string]$File, [string[]]$Names) {
 }
 
 # dot-source на уровне скрипта: внутри функции . $sb создаёт функции в её области
-foreach ($t in (Get-FunctionText 'Start-WorkApp.ps1' @('Normalize-Country','Get-Verdict','Get-CountryDecision','Get-GateAction','Get-EntryValue','Get-LaunchArguments','Invoke-GeoProbe','Format-SuccessReport','Test-TcpPort','Test-IcmpHost','Test-HttpHost','Test-HostCheck'))) {
+foreach ($t in (Get-FunctionText 'Start-WorkApp.ps1' @('Normalize-Country','Get-Verdict','Get-CountryDecision','Get-GateAction','Get-EntryValue','Get-LaunchArguments','Invoke-GeoProbe','New-ReportLines','Get-SecondsWord','Get-SuccessAction','Test-TcpPort','Test-IcmpHost','Test-HttpHost','Test-HostCheck'))) {
     . ([ScriptBlock]::Create($t))
 }
 foreach ($t in (Get-FunctionText 'AppArbiterShortcuts.ps1' @('Get-Prop','Get-List','ConvertTo-OrderedMap','ConvertTo-RangeInt','Get-CountryItems','Read-Launchers','Save-Launchers','Add-LauncherLog'))) {
@@ -149,11 +149,12 @@ $decBlock = $swM.Substring($decStart, $decEnd - $decStart)
 Check 'main: ветка manual, без if ($unknown) до onFail' ($decBlock.Contains("`$gateAction -eq 'manual'") -and -not ($decBlock -match 'if \(\$unknown\)'))
 
 Write-Host '--- отчёт при провале: строки всех включённых проверок (и пройденных тоже) ---'
-Check 'отчёт: сборка из $reportLines' ($swM.Contains('$reportLines += ') -and $swM.Contains('$head = ($reportLines -join'))
+Check 'отчёт: строки через New-ReportLines ($linesIn)' ($swM.Contains('$reportLines = New-ReportLines $linesIn') -and -not $swM.Contains('$reportLines += '))
+Check 'main: отчёт передаётся в Show-Report как -Lines' ([regex]::IsMatch($swM, 'Show-Report -Lines \$reportLines'))
 Check 'отчёт: main не собирает $head из $failLines' (-not $swM.Contains('$head = ($failLines -join'))
 Check 'отчёт: строка о пройденной стране' ([regex]::IsMatch($swM, 'Проверка страны пройдена: регион \{0\}\.'))
 Check 'отчёт: строка о пройденном хосте' ([regex]::IsMatch($swM, 'Проверка хоста \{0\}: \{1\} \(ожидалось — \{2\}\) — пройдена\.'))
-Check 'отчёт: пройденный хост добавляется в else-ветке проверки' ([regex]::IsMatch($swM, '\} else \{\r?\n\s+\$reportLines \+= \("Проверка хоста \{0\}'))
+Check 'отчёт: пройденный хост добавляется в else-ветке проверки' ([regex]::IsMatch($swM, '\} else \{\r?\n\s+\$lines \+= @\{ g = ''ok''; t = \("Проверка хоста \{0\}'))
 
 Write-Host '--- проверка хоста (Test-HostCheck) ---'
 # Живой TCP-порт на loopback и заведомо закрытый. Основной поток Start-WorkApp.ps1
@@ -253,36 +254,46 @@ Check 'http: 500 при expect up — не доступен' ((Test-HttpHost $u5
 Check 'http: нет соединения — Down для обоих ожиданий' (((Test-HttpHost 'http://127.0.0.1:9/' 1) -eq $false) -and ((Test-HttpHost 'http://127.0.0.1:9/' 1 $true) -eq $false))
 Check 'паритет: curl на macOS с -L и --max-redirs 5' ([System.IO.File]::ReadAllText((Join-Path $repo 'macos/AppArbiterGate.sh')).Contains('--max-redirs 5'))
 
-Write-Host '--- отчёт об успехе показывается всегда ---'
-$repC = Format-SuccessReport 'NGate' $true 'RU' "  cf: RU (IP 1.2.3.4)`r`n  ipapi: RU" $false '' $false 'up'
-Check 'страна: строка о проверке страны' ($repC.Contains('Проверка страны пройдена: регион RU.'))
-Check 'страна: значения сервисов' ($repC.Contains('cf: RU (IP 1.2.3.4)'))
-Check 'страна: «Запускаю NGate» + 3 секунды' ($repC.Contains('Запускаю NGate. Окно закроется через 3 секунды.'))
-$repH = Format-SuccessReport 'Happ' $false '' '' $true 'ping vpn.example.com' $false 'down'
-Check 'только хост: строка о проверке хоста' ($repH.Contains('Проверка хоста ping vpn.example.com: недоступен (ожидалось — недоступен) — пройдена.'))
-Check 'только хост: «Запускаю Happ»' ($repH.Contains('Запускаю Happ. Окно закроется через 3 секунды.'))
-$repHU = Format-SuccessReport 'NGate' $false '' '' $true 'TCP corp.local:443' $true 'up'
-Check 'хост (ожидание доступен): доступен' ($repHU.Contains('доступен (ожидалось — доступен)'))
-Check 'хост (ожидание доступен): ожидание не «недоступен»' (-not $repHU.Contains('(ожидалось — недоступен)'))
-$repB = Format-SuccessReport 'X' $true 'RU' '  cf: RU' $true 'TCP corp:443' $true 'up'
-Check 'обе проверки: обе строки' ($repB.Contains('Проверка страны пройдена') -and $repB.Contains('Проверка хоста TCP corp:443'))
-$repN = Format-SuccessReport 'X' $false '' '' $false '' $false 'up'
-Check 'без проверок: явно сказано' ($repN.Contains('Проверки не настроены: ни страна, ни хост не проверяются.'))
-Check 'без проверок: всё равно «Запускаю X»' ($repN.Contains('Запускаю X. Окно закроется через 3 секунды.'))
+Write-Host '--- отчёт перед запуском: строки со знаком и цветом, 5 с, onSuccess ---'
+$lc = New-ReportLines @{ countryOn = $true; countryDec = 'ok'; verdict = 'RU'; details = "  cf: RU (IP 1.2.3.4)`r`n  ipapi: RU"; hostOn = $false }
+Check 'страна: строка о проверке страны, знак ok' ($lc.Count -eq 2 -and $lc[0].g -eq 'ok' -and $lc[0].t -eq 'Проверка страны пройдена: регион RU.')
+Check 'страна: значения сервисов отдельной серой строкой' ($lc[1].g -eq 'info' -and $lc[1].t -eq "  cf: RU (IP 1.2.3.4)`r`n  ipapi: RU")
+$lh = @(New-ReportLines @{ countryOn = $false; hostOn = $true; hostFail = $false; hostDetail = 'ping vpn.example.com'; gotRu = 'недоступен'; expectRu = 'недоступен'; wantUp = $false })
+Check 'только хост: строка о проверке хоста, знак ok' ($lh.Count -eq 1 -and $lh[0].g -eq 'ok' -and $lh[0].t -eq 'Проверка хоста ping vpn.example.com: недоступен (ожидалось — недоступен) — пройдена.')
+$lhu = @(New-ReportLines @{ countryOn = $false; hostOn = $true; hostFail = $false; hostDetail = 'TCP corp.local:443'; gotRu = 'доступен'; expectRu = 'доступен'; wantUp = $true })
+Check 'хост (ожидание доступен): доступен' ($lhu[0].t.Contains('доступен (ожидалось — доступен)'))
+$lb = New-ReportLines @{ countryOn = $true; countryDec = 'ok'; verdict = 'RU'; details = '  cf: RU'; hostOn = $true; hostFail = $false; hostDetail = 'TCP corp:443'; gotRu = 'доступен'; expectRu = 'доступен'; wantUp = $true }
+Check 'обе проверки: обе строки' (@($lb | Where-Object { $_.t -like 'Проверка страны пройдена*' }).Count -eq 1 -and @($lb | Where-Object { $_.t -like 'Проверка хоста TCP corp:443*' }).Count -eq 1)
+$ln = @(New-ReportLines @{ countryOn = $false; hostOn = $false })
+Check 'без проверок: нейтральная строка' ($ln.Count -eq 1 -and $ln[0].g -eq 'info' -and $ln[0].t -eq 'Проверки не настроены: ни страна, ни хост не проверяются.')
+$lf = New-ReportLines @{ countryOn = $true; countryDec = 'fail'; verdict = 'PL'; want = 'должна быть RU'; details = '  cf: PL'; hostOn = $true; hostFail = $false; hostDetail = 'TCP corp:443'; gotRu = 'доступен'; expectRu = 'доступен'; wantUp = $true }
+Check 'провал страны + пройденный хост: ✘ красным, ✔ зелёным, сервисы серые' ($lf[0].g -eq 'fail' -and $lf[0].t -eq 'Страна выхода: PL. Ожидалось: должна быть RU.' -and $lf[1].g -eq 'info' -and $lf[2].g -eq 'ok')
+$lg = @(New-ReportLines @{ countryOn = $false; hostOn = $true; hostFail = $true; hostDetail = 'TCP corp:443'; gotRu = 'доступен'; expectRu = 'недоступен'; wantUp = $false })
+Check 'сторож: хост отвечает — fail + подсказка про рабочий VPN' ($lg[0].g -eq 'fail' -and $lg[0].t -eq 'Проверка хоста TCP corp:443: доступен, ожидалось — недоступен.' -and $lg[1].g -eq '' -and $lg[1].t -like 'Похоже, рабочий VPN включён*')
+$lm = @(New-ReportLines @{ countryOn = $true; countryDec = 'unknown'; mixed = $true; verdict = 'mixed'; details = '  cf: RU'; hostOn = $false })
+Check 'разнобой стран: нейтральная строка' ($lm[0].g -eq 'info' -and $lm[0].t -eq 'Сервисы проверки гео-IP вернули разные страны.')
+Check 'слово «секунд»: 5 → секунд, 3 → секунды, 1 → секунду, 21 → секунду' ((Get-SecondsWord 5) -eq 'секунд' -and (Get-SecondsWord 3) -eq 'секунды' -and (Get-SecondsWord 1) -eq 'секунду' -and (Get-SecondsWord 21) -eq 'секунду' -and (Get-SecondsWord 11) -eq 'секунд')
+Check 'onSuccess: ask → ask, остальное → launch' ((Get-SuccessAction 'ask') -eq 'ask' -and (Get-SuccessAction 'launch') -eq 'launch' -and (Get-SuccessAction '') -eq 'launch' -and (Get-SuccessAction 'maybe') -eq 'launch')
 
 $swAll = [System.IO.File]::ReadAllText((Join-Path $repo 'Start-WorkApp.ps1'))
-$succ = [regex]::Match($swAll, "if \(\`$gateAction -eq 'launch'\) \{[\s\S]*?\r?\n\} else \{").Value
-Check 'успех: Show-Popup без условия country' ($succ.Contains('Show-Popup') -and -not $succ.Contains('if ($checkCountry.enabled)'))
-Check 'успех: отчёт через Format-SuccessReport' ($succ.Contains('Format-SuccessReport'))
-Check 'onFail=allow: окно 3 с перед запуском' ([regex]::IsMatch($swAll, "\`$gateAction -eq 'override'\) \{[\s\S]{0,600}Show-Popup[^\r\n]* 3 "))
-
-Write-Host '--- Show-Popup: аргументы не склеиваются в массив ---'
+$succ = [regex]::Match($swAll, 'if \(\$gateAction -eq ''launch''\) \{[\s\S]*?\r?\n\} else \{').Value
+Check 'успех: Show-Report без условия country' ($succ.Contains('Show-Report') -and -not $succ.Contains('if ($checkCountry.enabled)'))
+Check 'успех: строки через New-ReportLines' ($swAll.Contains('New-ReportLines $linesIn'))
+Check 'успех: автозакрытие 5 с ($ReportSeconds)' ($swAll.Contains('$ReportSeconds  = 5') -and [regex]::IsMatch($swAll, 'if \(\$gateAction -eq ''launch''\) \{[\s\S]{0,900}Show-Report[^\r\n]*-AutoCloseSec \$ReportSeconds'))
+Check 'успех: хвост «Окно закроется через $ReportSeconds <слово>»' ($swAll.Contains('Окно закроется через $ReportSeconds $(Get-SecondsWord $ReportSeconds).'))
+Check 'onFail=allow: окно 5 с перед запуском' ([regex]::IsMatch($swAll, '\$gateAction -eq ''override''\) \{[\s\S]{0,600}Show-Report[^\r\n]*-AutoCloseSec \$ReportSeconds'))
+Check 'onSuccess: читается из check.onSuccess' ($swAll.Contains("-contains 'onSuccess'") -and $swAll.Contains('Get-SuccessAction'))
+Check 'onSuccess=ask: отчёт с вопросом Да/Нет, без автозакрытия' ($swAll.Contains("-eq 'ask') {") -and [regex]::IsMatch($swAll, "-eq 'ask'\) \{[\s\S]{0,700}Show-Report[^\r\n]*-Question") -and $swAll.Contains('Запустить $label?'))
+Check 'текст «через 3 секунды» больше не встречается' (-not $swAll.Contains('через 3 секунды') -and -not $swAll.Contains("'AppArbiter — проверка VPN' 64)"))
+Check 'Show-Report: зелёный/красный/серый и знаки ✔/✘' ($swAll.Contains('FromArgb(0,128,0)') -and $swAll.Contains('FromArgb(192,0,0)') -and $swAll.Contains("'✔'") -and $swAll.Contains("'✘'"))
+Check 'Show-Report: цвет строки по признаку g' ($swAll.Contains('function Show-Report') -and $swAll.Contains('if ($g -eq ''ok'')') -and $swAll.Contains('elseif ($g -eq ''fail'')'))
+Write-Host '--- Show-Popup / Show-Report: аргументы не склеиваются в массив ---'
 # «Show-Popup (текст), 0, ''…'', 16» — в аргументном режиме запятые создают ОДИН
 # массив из четырёх аргументов: текст склеивается («… 0 AppArbiter — проверка VPN 16»),
 # а заголовок остаётся пустым. Правильно: пробелы между аргументами.
 $swSrc = [System.IO.File]::ReadAllText((Join-Path $repo 'Start-WorkApp.ps1'))
-$badPopup = [regex]::Matches($swSrc, 'Show-Popup\s*\([^\r\n]*\)\s*,')
-Check 'Show-Popup: нет вызовов с запятой после скобки' ($badPopup.Count -eq 0)
+$badPopup = [regex]::Matches($swSrc, 'Show-(Popup|Report)\s*\([^\r\n]*\)\s*,')
+Check 'Show-Popup/Show-Report: нет вызовов с запятой после скобки' ($badPopup.Count -eq 0)
 
 Write-Host '--- список стран ---'
 $items = Get-CountryItems

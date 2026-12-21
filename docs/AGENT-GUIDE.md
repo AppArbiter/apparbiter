@@ -146,7 +146,7 @@ powershell -NoProfile -STA -ExecutionPolicy Bypass -File .\AppArbiterShortcuts.p
 
 Проверяются дубли и пустые `id`/`label`/`exePath`, `check.type`, `country.mode`/`code`
 (ISO 3166-1 alpha-2), `host.method`/`host`/`expect`, порт 1..65535, `timeoutSec` 1..30,
-`onFail` и `locations` ⊆ `desktop|startmenu`. Код выхода: `0` — ошибок нет, `1` — есть
+`onFail`, `onSuccess` и `locations` ⊆ `desktop|startmenu`. Код выхода: `0` — ошибок нет, `1` — есть
 ошибки, файл не найден или JSON не читается.
 
 ## 6. Файлы и форматы
@@ -176,7 +176,8 @@ powershell -NoProfile -STA -ExecutionPolicy Bypass -File .\AppArbiterShortcuts.p
       "enabled": true, "method": "tcp", "host": "corp.local",
       "port": 443, "url": "", "expect": "down", "timeoutSec": 2
     },
-    "onFail": "block"
+    "onFail": "block",
+    "onSuccess": "launch"
   },
   "locations": ["desktop"]
 }
@@ -188,6 +189,8 @@ powershell -NoProfile -STA -ExecutionPolicy Bypass -File .\AppArbiterShortcuts.p
 - `country.code`: ISO 3166-1 alpha-2.
 - `host.expect`: `up` или `down`. Значение `down` включает сторож рабочего VPN.
 - `onFail`: `block` — не запускать; `warn` — спросить; `allow` — пускать и писать в лог.
+- `onSuccess`: `launch` — запустить после отчёта (по умолчанию, поля может не быть);
+  `ask` — спросить «Запустить …?» (Нет → `action=cancel`).
 
 Каталог `clients.catalog.json` содержит поля `id`, `label`, `category`,
 `defaultGroup`, `confidence`, `match[]`, `service`.
@@ -219,7 +222,7 @@ $lnk.Save()
 `monitor.log` — запуск, конфликты, службы:
 
 ```text
-2026-12-11 14:37:59.433  [arb]  AppArbiter 1.20.88 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
+2026-12-11 14:37:59.433  [arb]  AppArbiter 1.20.89 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
 2026-12-11 14:41:02.115  [arb]  conflict: victim='xray' (pid=5312) [newcomer]
 ```
 

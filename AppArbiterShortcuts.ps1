@@ -27,7 +27,7 @@ trap {
 }
 
 $AppName    = 'AppArbiter'
-$AppVersion = '1.20.88'
+$AppVersion = '1.20.89'
 $AppTitle   = "$AppName $AppVersion — конструктор ярлыков"
 $DataDir    = Join-Path $env:ProgramData 'AppArbiter'
 if (-not $ConfigPath) { $ConfigPath = Join-Path $DataDir 'launchers.json' }
@@ -115,9 +115,12 @@ function Read-Launchers([string]$Path) {
         $country = @{ enabled = $true; mode = 'allow'; code = 'RU' }
         $hostc = @{ enabled = $false; method = 'tcp'; host = ''; port = 443; url = ''; expect = 'up'; timeoutSec = 3 }
         $onFail = 'block'
+        $onSuccess = 'launch'
         if ($check) {
             $of = [string](Get-Prop $check 'onFail')
             if ($of -eq 'warn' -or $of -eq 'allow') { $onFail = $of }
+            $os = [string](Get-Prop $check 'onSuccess')
+            if ($os -eq 'ask') { $onSuccess = 'ask' }
             $cc = Get-Prop $check 'country'
             if ($cc) {
                 if ($null -ne (Get-Prop $cc 'enabled')) { $country.enabled = [bool](Get-Prop $cc 'enabled') }
@@ -155,6 +158,7 @@ function Read-Launchers([string]$Path) {
             country   = $country
             host      = $hostc
             onFail    = $onFail
+            onSuccess = $onSuccess
             guard     = [bool](Get-Prop $a 'guard')
             source    = [string](Get-Prop $a 'source')
             locations = @($locs)
@@ -215,6 +219,8 @@ function Save-Launchers([string]$Path, $Apps) {
         $hostc['timeoutSec'] = [int]$a.host.timeoutSec
         $check['host'] = $hostc
         $check['onFail'] = $a.onFail
+        # onSuccess — новое поле (запустить / спросить); у записей без него сохраняется прежнее значение
+        if ($a.PSObject.Properties.Name -contains 'onSuccess' -and [string]$a.onSuccess) { $check['onSuccess'] = [string]$a.onSuccess }
         $rec['check'] = $check
         $rec['guard'] = [bool]$a.guard
         $rec['locations'] = @($a.locations)
@@ -374,6 +380,10 @@ function Test-LaunchersIssues([string]$Path) {
             if ($null -ne $of -and [string]$of -ne '' -and (@('block', 'warn', 'allow') -notcontains [string]$of)) {
                 $issues += [ordered]@{ level = 'error'; text = "${who}: onFail '$of' (нужно block|warn|allow)" }
             }
+            $os = Get-Prop $check 'onSuccess'
+            if ($null -ne $os -and [string]$os -ne '' -and (@('launch', 'ask') -notcontains [string]$os)) {
+                $issues += [ordered]@{ level = 'error'; text = "${who}: onSuccess '$os' (нужно launch|ask)" }
+            }
         }
     }
     return $issues
@@ -435,6 +445,112 @@ try {
     if ($hCon -ne [IntPtr]::Zero) { [void]$w32::ShowWindow($hCon, 0) }
 } catch { Write-Verbose "консоль не скрыта: $_" }
 
+# ---------- чистые функции карточки и списка (виток shortcut-card-and-gate-report) ----------
+
+# Тип записи карточки: включённая проверка хоста → «Личное ПО», иначе «Рабочее ПО»
+# (в том числе запись без проверок и гибрид со страной и хостом — решение А2).
+function Get-EntryType($Entry) {
+    if ($null -ne $Entry -and $Entry.host -and [bool]$Entry.host.enabled) { return 'personal' }
+    return 'work'
+}
+
+# Колонка «Где» списка: места записи по-русски через запятую.
+function Get-LocationText($Locations) {
+    $locs = @($Locations | ForEach-Object { [string]$_ })
+    $parts = @()
+    if ($locs -contains 'desktop') { $parts += 'Рабочий стол' }
+    if ($locs -contains 'startmenu') { $parts += 'Меню Пуск' }
+    return ($parts -join ', ')
+}
+
+# Уведомление после «Создать ярлыки»: разбивка по местам и строка про дату создания.
+function Format-CreateReport([string]$Stamp, [int]$Desktop, [int]$StartMenu, $Failed) {
+    $nl = [Environment]::NewLine
+    $sb = "Ярлыки созданы — перезаписаны в $Stamp." + $nl
+    $sb += "  Рабочий стол: $Desktop" + $nl
+    $sb += "  Меню Пуск: $StartMenu" + $nl
+    $sb += "  Всего: $($Desktop + $StartMenu)"
+    $failList = @($Failed | Where-Object { $_ })
+    if ($failList.Count -gt 0) {
+        $fd = @($failList | Where-Object { $_ -eq 'desktop' }).Count
+        $fs = @($failList | Where-Object { $_ -eq 'startmenu' }).Count
+        if ($fd -gt 0) { $sb += $nl + "Не удалось создать: Рабочий стол ($fd)" }
+        if ($fs -gt 0) { $sb += $nl + "Не удалось создать: Меню Пуск ($fs)" }
+    }
+    $sb += $nl + 'Windows сохраняет дату создания файла; свежесть видна по «Дате изменения».'
+    return $sb
+}
+
+# Строка состояния: записи и файлы-ярлыки считаются раздельно (по отметкам мест записей).
+function Format-StatusLine($Apps, [string]$ConfigPath) {
+    $apps = @($Apps)
+    $d = 0; $s = 0
+    foreach ($a in $apps) {
+        $locs = @()
+        if ($a.PSObject.Properties.Name -contains 'locations') { $locs = @($a.locations) }
+        if ($locs -contains 'desktop') { $d++ }
+        if ($locs -contains 'startmenu') { $s++ }
+    }
+    return ("Записей: {0} · ярлыков: {1} (рабочий стол {2}, Пуск {3}). Конфиг: {4}" -f $apps.Count, ($d + $s), $d, $s, $ConfigPath)
+}
+
+# Разбор одного поля «Хост или URL» (вместо двух полей «Хост» и «URL»). Чистая функция:
+# возвращает @{ ok; host; port; url; error }. Для tcp/ping — только имя или IP-литерал
+# (схема, слэши и пробелы — ошибка); для http — полный URL (порт и путь из URL, без порта —
+# 443/80), голый хост (http://<хост>:<порт>/) или «хост:порт/путь» без схемы (схема http).
+function Resolve-HostInput([string]$Method, [string]$Text, [int]$Port) {
+    $r = @{ ok = $false; host = ''; port = 0; url = ''; error = '' }
+    $t = ([string]$Text).Trim()
+    if (-not $t) { $r.error = 'Укажите хост или URL.'; return $r }
+    $methodRu = 'TCP host:port'
+    if ($Method -eq 'ping') { $methodRu = 'ping' }
+    if ($Method -eq 'http') { $methodRu = 'HTTP-ответ 2xx/3xx' }
+    $hasScheme = ($t -match '^[A-Za-z][A-Za-z0-9+.\-]*://')
+    if ($Method -ne 'http') {
+        if ($hasScheme) {
+            $r.error = "Для способа $methodRu укажите только имя или IP, без https://."
+            return $r
+        }
+        $ipObj = $null
+        $isIp = [System.Net.IPAddress]::TryParse($t, [ref]$ipObj)
+        if (-not $isIp -and $t -notmatch '^[A-Za-z0-9]([A-Za-z0-9.\-]*[A-Za-z0-9])?$') {
+            $r.error = 'Недопустимое имя хоста.'
+            return $r
+        }
+        $r.host = $t
+        if ($Method -eq 'tcp') { $r.port = $Port }
+        $r.ok = $true
+        return $r
+    }
+    $u = $null
+    if ($hasScheme) {
+        if (-not [Uri]::TryCreate($t, [UriKind]::Absolute, [ref]$u)) { $r.error = 'Недопустимый адрес.'; return $r }
+    } else {
+        if (-not [Uri]::TryCreate('http://' + $t, [UriKind]::Absolute, [ref]$u)) { $r.error = 'Недопустимый адрес.'; return $r }
+    }
+    if ($u.Scheme -ne 'http' -and $u.Scheme -ne 'https') { $r.error = 'Недопустимый адрес: схема только http или https.'; return $r }
+    if (-not $u.Host) { $r.error = 'Недопустимый адрес.'; return $r }
+    $r.host = $u.Host
+    if ($hasScheme) {
+        if ($u.IsDefaultPort) {
+            if ($u.Scheme -eq 'https') { $r.port = 443 } else { $r.port = 80 }
+        } else {
+            $r.port = $u.Port
+        }
+        $r.url = $u.AbsoluteUri
+    } else {
+        # без схемы: порт — из текста, иначе из поля «Порт»; путь сохраняем
+        if ($u.IsDefaultPort) { $r.port = $Port } else { $r.port = $u.Port }
+        $r.url = 'http://' + $u.Host + ':' + $r.port + $u.PathAndQuery
+    }
+    $r.ok = $true
+    return $r
+}
+
+# Карточка «Добавить / Изменить». Первым идёт тип программы: «Рабочее ПО» — всегда проверка
+# страны выходного IP, «Личное ПО» — всегда проверка доступности хоста; блок другого типа
+# скрыт, выключить проверку нельзя. Действия: onSuccess (запустить / спросить) и onFail
+# (не запускать / спросить; «Запустить всё равно» — только если уже есть в записи).
 function Show-EntryCard($Entry) {
     $dlg = New-Object System.Windows.Forms.Form
     $dlg.Text = 'Ярлык'
@@ -444,14 +560,14 @@ function Show-EntryCard($Entry) {
     $dlg.FormBorderStyle = 'FixedDialog'
     $dlg.MaximizeBox = $false
     $dlg.MinimizeBox = $false
-    $dlg.ClientSize = New-Object System.Drawing.Size(640, 642)
 
-    function New-Label([string]$Text, [int]$X, [int]$Y, [int]$W = 590) {
+    function New-Label([string]$Text, [int]$X, [int]$Y, [int]$W = 590, $Parent = $null) {
         $l = New-Object System.Windows.Forms.Label
         $l.Text = $Text
         $l.Location = New-Object System.Drawing.Point $X, $Y
         $l.Size = New-Object System.Drawing.Size $W, 18
-        $dlg.Controls.Add($l)
+        if ($null -eq $Parent) { $Parent = $dlg }
+        $Parent.Controls.Add($l)
         return $l
     }
 
@@ -463,6 +579,36 @@ function Show-EntryCard($Entry) {
         $p.BackColor = [System.Drawing.Color]::Silver
         $dlg.Controls.Add($p)
         return $p
+    }
+
+    # Блок карточки — панель: контролы внутри с фиксированными координатами, блок целиком
+    # скрывается по типу и сдвигается при смене разметки.
+    function New-Block([int]$Y, [int]$H) {
+        $p = New-Object System.Windows.Forms.Panel
+        $p.Location = New-Object System.Drawing.Point 0, $Y
+        $p.Size = New-Object System.Drawing.Size 640, $H
+        $dlg.Controls.Add($p)
+        return $p
+    }
+
+    # Нижние блоки (линии, действия, места, сообщение, кнопки) и высота формы зависят от
+    # показанного блока проверки: страна — 108 px, хост — 152 px.
+    function Update-CardLayout {
+        $isWork = [bool]$rbTypeWork.Checked
+        $y = 364
+        $cardHeight = 604
+        if (-not $isWork) { $y = 408; $cardHeight = 648 }
+        $sepCheck.Location = New-Object System.Drawing.Point 12, $y
+        $blkActions.Location = New-Object System.Drawing.Point 0, ($y + 6)
+        $y = $y + 6 + 80 + 6
+        $sepActions.Location = New-Object System.Drawing.Point 12, $y
+        $blkWhere.Location = New-Object System.Drawing.Point 0, ($y + 6)
+        $y = $y + 6 + 50 + 6
+        $lblMsg.Location = New-Object System.Drawing.Point 12, $y
+        $btnY = $y + 50
+        $ok.Location = New-Object System.Drawing.Point 420, $btnY
+        $cancel.Location = New-Object System.Drawing.Point 524, $btnY
+        $dlg.ClientSize = New-Object System.Drawing.Size(640, $cardHeight)
     }
 
     [void](New-Label 'Название (как будет называться ярлык)' 12 10)
@@ -490,153 +636,191 @@ function Show-EntryCard($Entry) {
 
     [void](New-Sep 162)
 
-    # ---------- проверка страны ----------
-    [void](New-Label 'Проверка страны перед запуском' 12 168)
-    $cbCountry = New-Object System.Windows.Forms.CheckBox
-    $cbCountry.Text = 'Проверять страну'
-    $cbCountry.Location = New-Object System.Drawing.Point 12, 188
-    $cbCountry.Size = New-Object System.Drawing.Size 170, 22
-    $dlg.Controls.Add($cbCountry)
+    # ---------- тип программы ----------
+    [void](New-Label 'Тип программы' 12 170)
+    $pnlType = New-Object System.Windows.Forms.Panel
+    $pnlType.Location = New-Object System.Drawing.Point 12, 190
+    $pnlType.Size = New-Object System.Drawing.Size 616, 24
+    $dlg.Controls.Add($pnlType)
+    $rbTypeWork = New-Object System.Windows.Forms.RadioButton
+    $rbTypeWork.Text = 'Рабочее ПО'
+    $rbTypeWork.Checked = $true
+    $rbTypeWork.Location = New-Object System.Drawing.Point 0, 2
+    $rbTypeWork.Size = New-Object System.Drawing.Size 150, 22
+    $pnlType.Controls.Add($rbTypeWork)
+    $rbTypePersonal = New-Object System.Windows.Forms.RadioButton
+    $rbTypePersonal.Text = 'Личное ПО'
+    $rbTypePersonal.Location = New-Object System.Drawing.Point 170, 2
+    $rbTypePersonal.Size = New-Object System.Drawing.Size 150, 22
+    $pnlType.Controls.Add($rbTypePersonal)
+    $hintWork = New-Label 'Рабочее ПО запускается, только если выходной IP в нужной стране.' 12 214 616
+    $hintWork.ForeColor = [System.Drawing.Color]::DimGray
+    $hintPersonal = New-Label 'Личное ПО — только если рабочий хост в нужном состоянии.' 12 230 616
+    $hintPersonal.ForeColor = [System.Drawing.Color]::DimGray
 
-    # Радиокнопки взаимоисключаются в пределах контейнера, поэтому «страна» и «хост» —
-    # в разных Panel: иначе выбор в одной паре сбрасывает выбор в другой.
+    [void](New-Sep 244)
+
+    # ---------- проверка страны (рабочее ПО) ----------
+    $blkCountry = New-Block 250 108
+    [void](New-Label 'Проверка страны выходного IP перед запуском' 12 0 590 $blkCountry)
+    # Радиокнопки взаимоисключаются в пределах контейнера, поэтому «страна», «хост» и «тип» —
+    # в разных Panel: иначе выбор в одной группе сбрасывает выбор в другой.
     $pnlCountry = New-Object System.Windows.Forms.Panel
-    $pnlCountry.Location = New-Object System.Drawing.Point 186, 184
-    $pnlCountry.Size = New-Object System.Drawing.Size 450, 30
-    $dlg.Controls.Add($pnlCountry)
+    $pnlCountry.Location = New-Object System.Drawing.Point 12, 22
+    $pnlCountry.Size = New-Object System.Drawing.Size 616, 30
+    $blkCountry.Controls.Add($pnlCountry)
 
     $rbAllow = New-Object System.Windows.Forms.RadioButton
-    $rbAllow.Text = 'должна быть'
+    $rbAllow.Text = 'страна должна быть'
     $rbAllow.Checked = $true
     $rbAllow.Location = New-Object System.Drawing.Point 4, 4
-    $rbAllow.Size = New-Object System.Drawing.Size 130, 22
+    $rbAllow.Size = New-Object System.Drawing.Size 170, 22
     $pnlCountry.Controls.Add($rbAllow)
 
     $rbDeny = New-Object System.Windows.Forms.RadioButton
-    $rbDeny.Text = 'должна быть НЕ'
-    $rbDeny.Location = New-Object System.Drawing.Point 144, 4
-    $rbDeny.Size = New-Object System.Drawing.Size 160, 22
+    $rbDeny.Text = 'страна должна быть НЕ'
+    $rbDeny.Location = New-Object System.Drawing.Point 184, 4
+    $rbDeny.Size = New-Object System.Drawing.Size 200, 22
     $pnlCountry.Controls.Add($rbDeny)
 
     $cboCountry = New-Object System.Windows.Forms.ComboBox
     $cboCountry.DropDownStyle = 'DropDown'
-    $cboCountry.Location = New-Object System.Drawing.Point 12, 214
+    $cboCountry.Location = New-Object System.Drawing.Point 12, 60
     $cboCountry.Size = New-Object System.Drawing.Size 340, 24
     foreach ($ci in (Get-CountryItems)) { [void]$cboCountry.Items.Add(('{0} ({1})' -f $ci.Name, $ci.Code)) }
-    $dlg.Controls.Add($cboCountry)
+    $blkCountry.Controls.Add($cboCountry)
 
     $lblIso = New-Object System.Windows.Forms.Label
     $lblIso.Text = 'код ISO 3166-1 alpha-2'
     $lblIso.ForeColor = [System.Drawing.Color]::DimGray
-    $lblIso.Location = New-Object System.Drawing.Point 362, 218
+    $lblIso.Location = New-Object System.Drawing.Point 362, 64
     $lblIso.Size = New-Object System.Drawing.Size 260, 18
-    $dlg.Controls.Add($lblIso)
+    $blkCountry.Controls.Add($lblIso)
 
-    [void](New-Sep 245)
-
-    # ---------- проверка хоста ----------
-    [void](New-Label 'Проверка доступности хоста' 12 252)
-    $cbHost = New-Object System.Windows.Forms.CheckBox
-    $cbHost.Text = 'Проверять хост'
-    $cbHost.Location = New-Object System.Drawing.Point 12, 272
-    $cbHost.Size = New-Object System.Drawing.Size 170, 22
-    $dlg.Controls.Add($cbHost)
-
-    [void](New-Label 'Способ' 12 298 90)
-    [void](New-Label 'Хост (имя или IP)' 200 298 200)
-    [void](New-Label 'Порт' 420 298 70)
+    # ---------- проверка доступности хоста (личное ПО) ----------
+    $blkHost = New-Block 250 152
+    [void](New-Label 'Проверка доступности хоста перед запуском' 12 0 590 $blkHost)
+    [void](New-Label 'Способ' 12 26 90 $blkHost)
+    [void](New-Label 'Хост или URL' 200 26 200 $blkHost)
+    [void](New-Label 'Порт' 420 26 70 $blkHost)
     $cboMethod = New-Object System.Windows.Forms.ComboBox
     $cboMethod.DropDownStyle = 'DropDownList'
-    $cboMethod.Location = New-Object System.Drawing.Point 12, 316
+    $cboMethod.Location = New-Object System.Drawing.Point 12, 44
     $cboMethod.Size = New-Object System.Drawing.Size 170, 24
     [void]$cboMethod.Items.Add('TCP host:port')
     [void]$cboMethod.Items.Add('ping')
-    [void]$cboMethod.Items.Add('HTTP 200')
+    [void]$cboMethod.Items.Add('HTTP-ответ 2xx/3xx')
     $cboMethod.SelectedIndex = 0
-    $dlg.Controls.Add($cboMethod)
+    $blkHost.Controls.Add($cboMethod)
 
     $tHost = New-Object System.Windows.Forms.TextBox
-    $tHost.Location = New-Object System.Drawing.Point 200, 316
+    $tHost.Location = New-Object System.Drawing.Point 200, 44
     $tHost.Size = New-Object System.Drawing.Size 200, 24
-    $dlg.Controls.Add($tHost)
+    $blkHost.Controls.Add($tHost)
 
     $numPort = New-Object System.Windows.Forms.NumericUpDown
-    $numPort.Location = New-Object System.Drawing.Point 420, 316
+    $numPort.Location = New-Object System.Drawing.Point 420, 44
     $numPort.Size = New-Object System.Drawing.Size 80, 24
     $numPort.Minimum = 1
     $numPort.Maximum = 65535
     $numPort.Value = 443
-    $dlg.Controls.Add($numPort)
+    $blkHost.Controls.Add($numPort)
 
-    [void](New-Label 'URL для HTTP 200 (пусто — http://host:port/)' 12 346 600)
-    $tUrl = New-Object System.Windows.Forms.TextBox
-    $tUrl.Location = New-Object System.Drawing.Point 12, 366
-    $tUrl.Size = New-Object System.Drawing.Size 616, 24
-    $dlg.Controls.Add($tUrl)
+    $hintHost = New-Label 'Например: host22.example.com или https://host22.example.com/health' 12 72 616 $blkHost
+    $hintHost.ForeColor = [System.Drawing.Color]::DimGray
 
     $pnlHost = New-Object System.Windows.Forms.Panel
-    $pnlHost.Location = New-Object System.Drawing.Point 8, 394
-    $pnlHost.Size = New-Object System.Drawing.Size 620, 30
-    $dlg.Controls.Add($pnlHost)
-
-    $rbUp = New-Object System.Windows.Forms.RadioButton
-    $rbUp.Text = 'должен быть доступен'
-    $rbUp.Checked = $true
-    $rbUp.Location = New-Object System.Drawing.Point 4, 4
-    $rbUp.Size = New-Object System.Drawing.Size 200, 22
-    $pnlHost.Controls.Add($rbUp)
+    $pnlHost.Location = New-Object System.Drawing.Point 4, 94
+    $pnlHost.Size = New-Object System.Drawing.Size 632, 52
+    $blkHost.Controls.Add($pnlHost)
 
     $rbDown = New-Object System.Windows.Forms.RadioButton
-    $rbDown.Text = 'должен быть недоступен'
-    $rbDown.Location = New-Object System.Drawing.Point 212, 4
-    $rbDown.Size = New-Object System.Drawing.Size 340, 22
+    $rbDown.Text = 'хост должен быть недоступен (рабочий VPN выключен)'
+    $rbDown.Checked = $true
+    $rbDown.Location = New-Object System.Drawing.Point 4, 2
+    $rbDown.Size = New-Object System.Drawing.Size 620, 22
     $pnlHost.Controls.Add($rbDown)
 
-    [void](New-Sep 430)
+    $rbUp = New-Object System.Windows.Forms.RadioButton
+    $rbUp.Text = 'хост должен быть доступен (рабочий VPN нужен)'
+    $rbUp.Location = New-Object System.Drawing.Point 4, 26
+    $rbUp.Size = New-Object System.Drawing.Size 620, 22
+    $pnlHost.Controls.Add($rbUp)
 
-    [void](New-Label 'Если проверка не прошла' 12 436)
+    $sepCheck = New-Sep 364
+
+    # ---------- действия ----------
+    $blkActions = New-Block 370 80
+    [void](New-Label 'Действия' 12 0 590 $blkActions)
+    $lblSucc = New-Label 'Если проверка пройдена' 12 26 200 $blkActions
+    $cboSuccess = New-Object System.Windows.Forms.ComboBox
+    $cboSuccess.DropDownStyle = 'DropDownList'
+    $cboSuccess.Location = New-Object System.Drawing.Point 220, 24
+    $cboSuccess.Size = New-Object System.Drawing.Size 330, 24
+    [void]$cboSuccess.Items.Add('Запустить программу')
+    [void]$cboSuccess.Items.Add('Спросить, запускать ли')
+    $cboSuccess.SelectedIndex = 0
+    $blkActions.Controls.Add($cboSuccess)
+    $lblFail = New-Label 'Если проверка не пройдена' 12 58 200 $blkActions
     $cboFail = New-Object System.Windows.Forms.ComboBox
     $cboFail.DropDownStyle = 'DropDownList'
-    $cboFail.Location = New-Object System.Drawing.Point 12, 456
+    $cboFail.Location = New-Object System.Drawing.Point 220, 56
     $cboFail.Size = New-Object System.Drawing.Size 330, 24
     [void]$cboFail.Items.Add('Не запускать')
-    [void]$cboFail.Items.Add('Спросить и разрешить запуск')
-    [void]$cboFail.Items.Add('Запускать всегда')
-    $dlg.Controls.Add($cboFail)
+    [void]$cboFail.Items.Add('Спросить, запускать ли')
+    $cboFail.SelectedIndex = 0
+    $blkActions.Controls.Add($cboFail)
 
-    [void](New-Sep 486)
+    $sepActions = New-Sep 456
 
-    [void](New-Label 'Где создать ярлык' 12 492)
+    # ---------- места ----------
+    $blkWhere = New-Block 462 50
+    $lblWhere = New-Label 'Где создать ярлык' 12 0 590 $blkWhere
     $cbDesktop = New-Object System.Windows.Forms.CheckBox
     $cbDesktop.Text = 'Рабочий стол'
-    $cbDesktop.Location = New-Object System.Drawing.Point 12, 512
+    $cbDesktop.Location = New-Object System.Drawing.Point 12, 22
     $cbDesktop.Size = New-Object System.Drawing.Size 160, 24
-    $dlg.Controls.Add($cbDesktop)
+    $blkWhere.Controls.Add($cbDesktop)
     $cbMenu = New-Object System.Windows.Forms.CheckBox
     $cbMenu.Text = 'Меню Пуск'
-    $cbMenu.Location = New-Object System.Drawing.Point 180, 512
+    $cbMenu.Location = New-Object System.Drawing.Point 180, 22
     $cbMenu.Size = New-Object System.Drawing.Size 160, 24
-    $dlg.Controls.Add($cbMenu)
+    $blkWhere.Controls.Add($cbMenu)
 
     $lblMsg = New-Object System.Windows.Forms.Label
-    $lblMsg.Location = New-Object System.Drawing.Point 12, 544
+    $lblMsg.Location = New-Object System.Drawing.Point 12, 518
     $lblMsg.Size = New-Object System.Drawing.Size 616, 44
     $dlg.Controls.Add($lblMsg)
 
     $ok = New-Object System.Windows.Forms.Button
     $ok.Text = 'OK'
-    $ok.Location = New-Object System.Drawing.Point 420, 600
+    $ok.Location = New-Object System.Drawing.Point 420, 568
     $ok.Size = New-Object System.Drawing.Size 94, 30
     $dlg.Controls.Add($ok)
     $cancel = New-Object System.Windows.Forms.Button
     $cancel.Text = 'Отмена'
-    $cancel.Location = New-Object System.Drawing.Point 524, 600
+    $cancel.Location = New-Object System.Drawing.Point 524, 568
     $cancel.Size = New-Object System.Drawing.Size 98, 30
     $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
     $dlg.Controls.Add($cancel)
     $dlg.CancelButton = $cancel
     $dlg.AcceptButton = $ok
-    $dlg.ClientSize = New-Object System.Drawing.Size(640, 642)
+
+    # Тип управляет видимостью блоков проверки и разметкой карточки.
+    $syncTypeFields = {
+        $isWork = [bool]$rbTypeWork.Checked
+        $blkCountry.Visible = $isWork
+        $blkHost.Visible = (-not $isWork)
+        Update-CardLayout
+    }
+    $rbTypeWork.add_CheckedChanged({ & $syncTypeFields })
+    $rbTypePersonal.add_CheckedChanged({ & $syncTypeFields })
+
+    # Порт нужен только для tcp и http; для ping поле неактивно.
+    $syncCheckFields = {
+        $numPort.Enabled = ($cboMethod.SelectedIndex -ne 1)
+    }
+    $cboMethod.add_SelectedIndexChanged({ & $syncCheckFields })
 
     # --- заполнение из записи ---
     $setCountry = {
@@ -649,75 +833,61 @@ function Show-EntryCard($Entry) {
         if ($found) { $cboCountry.Text = $found } else { $cboCountry.Text = $code }
     }
 
-    # Поля хоста/порта/URL зависят от способа: ping — только хост, tcp — хост и порт,
-    # http — только URL (хост и порт берутся из него, чтобы не дублировать ввод).
-    $syncCheckFields = {
-        $on = [bool]$cbHost.Checked
-        $m = $cboMethod.SelectedIndex
-        $tHost.Enabled = ($on -and ($m -ne 2))
-        $numPort.Enabled = ($on -and ($m -eq 0))
-        $tUrl.Enabled = ($on -and ($m -eq 2))
-    }
-    $cbHost.add_CheckedChanged({ & $syncCheckFields })
-    $cboMethod.add_SelectedIndexChanged({ & $syncCheckFields })
-
-    # Находка 70: без галки «Проверять страну» выпадающий список страны и выбор
-    # «должна быть / должна быть НЕ» неактивны.
-    $syncCountryFields = {
-        $on = [bool]$cbCountry.Checked
-        $cboCountry.Enabled = $on
-        $lblIso.Enabled = $on
-        $rbAllow.Enabled = $on
-        $rbDeny.Enabled = $on
-    }
-    $cbCountry.add_CheckedChanged({ & $syncCountryFields })
-
     if ($Entry) {
         $tLabel.Text = $Entry.label
         $tExe.Text = $Entry.exePath
         $tArgs.Text = $Entry.args
-        $cbCountry.Checked = [bool]$Entry.country.enabled
         if ($Entry.country.mode -eq 'deny') { $rbDeny.Checked = $true } else { $rbAllow.Checked = $true }
         & $setCountry ([string]$Entry.country.code)
-        $cbHost.Checked = [bool]$Entry.host.enabled
         switch ([string]$Entry.host.method) {
             'ping' { $cboMethod.SelectedIndex = 1 }
             'http' { $cboMethod.SelectedIndex = 2 }
             default { $cboMethod.SelectedIndex = 0 }
         }
+        # одно поле: для http показываем URL, для tcp/ping — хост
         $tHost.Text = [string]$Entry.host.host
+        if ([string]$Entry.host.method -eq 'http' -and [string]$Entry.host.url) { $tHost.Text = [string]$Entry.host.url }
         if ($Entry.host.port) {
             $portVal = [int]$Entry.host.port
             if ($portVal -lt 1 -or $portVal -gt 65535) { $portVal = 443 }
             $numPort.Value = $portVal
         }
-        $tUrl.Text = [string]$Entry.host.url
-        if ($Entry.host.expect -eq 'down') { $rbDown.Checked = $true } else { $rbUp.Checked = $true }
-        # личный VPN: смысл проверки обратный — хост должен быть НЕдоступен; пользователь
-        # может переключить на «доступен» — тогда при сохранении запись станет обычной.
-        if ($Entry.guard) { $rbDown.Text = 'должен быть недоступен (личный VPN)' }
+        if ($Entry.host.expect -eq 'up') { $rbUp.Checked = $true } else { $rbDown.Checked = $true }
+        switch ([string]$Entry.onSuccess) {
+            'ask' { $cboSuccess.SelectedIndex = 1 }
+            default { $cboSuccess.SelectedIndex = 0 }
+        }
         switch ($Entry.onFail) {
             'warn'  { $cboFail.SelectedIndex = 1 }
-            'allow' { $cboFail.SelectedIndex = 2 }
+            'allow' { [void]$cboFail.Items.Add('Запустить всё равно'); $cboFail.SelectedIndex = 2 }
             default { $cboFail.SelectedIndex = 0 }
         }
         if (@($Entry.locations) -contains 'desktop') { $cbDesktop.Checked = $true }
         if (@($Entry.locations) -contains 'startmenu') { $cbMenu.Checked = $true }
         if (-not $cbDesktop.Checked -and -not $cbMenu.Checked) { $cbDesktop.Checked = $true }
+        # тип записи: хост включён → личное ПО; гибрид (страна + хост) открывается как личное
+        # с подсказкой — при сохранении проверка страны отключается (А2)
+        $entryType = Get-EntryType $Entry
+        $rbTypeWork.Checked = ($entryType -eq 'work')
+        $rbTypePersonal.Checked = ($entryType -eq 'personal')
+        $lblMsg.ForeColor = [System.Drawing.Color]::DimGray
+        $lblMsg.Text = ''
+        if ($Entry.guard) {
+            $lblMsg.Text = 'Личный VPN: запуск разрешён, только когда рабочий хост не отвечает (рабочий VPN выключен).'
+        }
+        if ($Entry.country.enabled -and $Entry.host.enabled) {
+            $lblMsg.Text = 'В записи включены обе проверки. Для личнего ПО проверка страны при сохранении отключается.'
+        }
     } else {
-        $cbCountry.Checked = $true
+        $rbTypeWork.Checked = $true
         & $setCountry 'RU'
+        $cboSuccess.SelectedIndex = 0
         $cboFail.SelectedIndex = 0
         $cbDesktop.Checked = $true
     }
 
     & $syncCheckFields
-    & $syncCountryFields
-
-    if ($Entry -and $Entry.guard) {
-        $lblMsg.ForeColor = [System.Drawing.Color]::DimGray
-        $lblMsg.Text = 'Личный VPN: хост должен быть НЕдоступен (рабочий VPN включён). Можно переключить на «доступен» — тогда ярлык станет обычным.'
-    }
+    & $syncTypeFields
 
     $btnBrowse.add_Click({
         $ofd = New-Object System.Windows.Forms.OpenFileDialog
@@ -745,13 +915,15 @@ function Show-EntryCard($Entry) {
         if ($cbMenu.Checked) { $locs += 'startmenu' }
         if (@($locs).Count -eq 0) { $lblMsg.ForeColor = [System.Drawing.Color]::Firebrick; $lblMsg.Text = 'Выберите хотя бы одно место для ярлыка.'; return }
 
+        $isWork = [bool]$rbTypeWork.Checked
+
         # страна: код берём из строки «Название (RU)» или из свободного ввода
         $code = ''
         $txt = ([string]$cboCountry.Text).Trim()
         $m = [regex]::Match($txt, '\(([A-Za-z]{2})\)\s*$')
         if ($m.Success) { $code = $m.Groups[1].Value.ToUpperInvariant() }
         elseif ($txt -match '^[A-Za-z]{2}$') { $code = $txt.ToUpperInvariant() }
-        if ($cbCountry.Checked -and -not $code) {
+        if ($isWork -and -not $code) {
             $lblMsg.ForeColor = [System.Drawing.Color]::Firebrick
             $lblMsg.Text = 'Выберите страну из списка или введите двухбуквенный код (RU, NL, US…).'
             return
@@ -763,38 +935,26 @@ function Show-EntryCard($Entry) {
         if ($cboMethod.SelectedIndex -eq 1) { $method = 'ping' }
         if ($cboMethod.SelectedIndex -eq 2) { $method = 'http' }
 
-        $hName = ([string]$tHost.Text).Trim()
-        $portNum = [int]$numPort.Value
-        if ($cbHost.Checked -and $method -eq 'http') {
-            $rawUrl = ([string]$tUrl.Text).Trim()
-            if (-not $rawUrl) {
-                $lblMsg.ForeColor = [System.Drawing.Color]::Firebrick
-                $lblMsg.Text = 'Для HTTP 200 укажите URL: хост и порт берутся из него.'
-                return
-            }
-            $parsed = $null
-            try { $parsed = [Uri]$rawUrl } catch { $parsed = $null }
-            if ($null -eq $parsed -or -not $parsed.IsAbsoluteUri -or -not $parsed.Host) {
-                $lblMsg.ForeColor = [System.Drawing.Color]::Firebrick
-                $lblMsg.Text = 'URL должен быть полным, например https://corp.local/health'
-                return
-            }
-            $hName = $parsed.Host
-            if ($parsed.Port -gt 0) { $portNum = $parsed.Port }
-            elseif ($parsed.Scheme -eq 'https') { $portNum = 443 }
-            else { $portNum = 80 }
+        # хост: одно поле «Хост или URL»; для рабочего ПО проверка хоста выключена,
+        # значения полей записи сохраняются как есть
+        $hName = ''; $portNum = 443; $hUrl = ''
+        if ($Entry) {
+            $hName = [string]$Entry.host.host; $portNum = [int]$Entry.host.port; $hUrl = [string]$Entry.host.url
         }
-        if ($cbHost.Checked -and $method -ne 'http' -and -not $hName) {
-            $lblMsg.ForeColor = [System.Drawing.Color]::Firebrick
-            $lblMsg.Text = 'Укажите хост для проверки доступности.'
-            return
+        if (-not $isWork) {
+            $res = Resolve-HostInput $method ([string]$tHost.Text) ([int]$numPort.Value)
+            if (-not $res.ok) { $lblMsg.ForeColor = [System.Drawing.Color]::Firebrick; $lblMsg.Text = $res.error; return }
+            $hName = $res.host; $portNum = $res.port; $hUrl = $res.url
         }
         $expect = 'up'
         if ($rbDown.Checked) { $expect = 'down' }
+        if ($isWork) { $expect = 'up' }
         # таймаут пробы хоста: сохраняем значение записи, новым — единый дефолт 3 с
         $timeoutSec = 3
         if ($Entry -and $Entry.host -and $Entry.host.timeoutSec) { $timeoutSec = [int]$Entry.host.timeoutSec }
 
+        $onSuccess = 'launch'
+        if ($cboSuccess.SelectedIndex -eq 1) { $onSuccess = 'ask' }
         $onFail = 'block'
         if ($cboFail.SelectedIndex -eq 1) { $onFail = 'warn' }
         if ($cboFail.SelectedIndex -eq 2) { $onFail = 'allow' }
@@ -803,12 +963,12 @@ function Show-EntryCard($Entry) {
             label     = $lb
             exePath   = $ex
             args      = ([string]$tArgs.Text).Trim()
-            country   = @{ enabled = [bool]$cbCountry.Checked; mode = $mode; code = $code }
-            host      = @{ enabled = [bool]$cbHost.Checked; method = $method; host = $hName
-                           port = $portNum; url = if ($method -eq 'http') { ([string]$tUrl.Text).Trim() } else { '' }
-                           expect = $expect; timeoutSec = $timeoutSec }
+            country   = @{ enabled = $isWork; mode = $mode; code = $code }
+            host      = @{ enabled = (-not $isWork); method = $method; host = $hName
+                           port = $portNum; url = $hUrl; expect = $expect; timeoutSec = $timeoutSec }
+            onSuccess = $onSuccess
             onFail    = $onFail
-            guard     = [bool]($Entry -and $Entry.guard -and $cbHost.Checked -and ($expect -eq 'down'))
+            guard     = [bool]($Entry -and $Entry.guard -and (-not $isWork) -and ($expect -eq 'down'))
             locations = @($locs)
         }
         $dlg.DialogResult = [System.Windows.Forms.DialogResult]::OK
@@ -819,7 +979,6 @@ function Show-EntryCard($Entry) {
     $dlg.Dispose()
     return $script:CardResult
 }
-
 try {
 $script:Apps = @(Read-Launchers $ConfigPath)
 
@@ -830,7 +989,7 @@ $form.ClientSize = New-Object System.Drawing.Size 860, 472
 $form.MinimumSize = New-Object System.Drawing.Size 720, 520
 
 $lblHint = New-Object System.Windows.Forms.Label
-$lblHint.Text = 'Ярлык проверяет страну выходного IP перед запуском программы. Нужен, когда VPN включён на роутере: локального процесса в этом случае нет.'
+$lblHint.Text = 'Рабочее ПО запускается, только если выходной IP в нужной стране. Личное ПО — только если рабочий хост в нужном состоянии.'
 $lblHint.Location = New-Object System.Drawing.Point 12, 10
 $lblHint.Size = New-Object System.Drawing.Size 830, 34
 $form.Controls.Add($lblHint)
@@ -841,10 +1000,11 @@ $list.Size = New-Object System.Drawing.Size 830, 320
 $list.View = 'Details'
 $list.FullRowSelect = $true
 $list.MultiSelect = $false
-[void]$list.Columns.Add('Название', 200)
-[void]$list.Columns.Add('Программа', 380)
+[void]$list.Columns.Add('Название', 170)
+[void]$list.Columns.Add('Программа', 280)
 [void]$list.Columns.Add('Проверка', 130)
-[void]$list.Columns.Add('Если не прошла', 115)
+[void]$list.Columns.Add('Если не пройдена', 120)
+[void]$list.Columns.Add('Где', 130)
 $form.Controls.Add($list)
 
 function Refresh-List {
@@ -872,6 +1032,7 @@ function Refresh-List {
             'allow' { [void]$it.SubItems.Add('запускать') }
             default { [void]$it.SubItems.Add('не запускать') }
         }
+        [void]$it.SubItems.Add((Get-LocationText $a.locations))
         $it.Tag = $a.id
         [void]$list.Items.Add($it)
     }
@@ -931,7 +1092,8 @@ $btnAdd.add_Click({
     $script:Apps = @($script:Apps) + $res
     Save-Launchers $ConfigPath $script:Apps
     Refresh-List
-    $lblStatus.Text = 'Добавлено: ' + $res.label
+    $statusLine = Format-StatusLine $script:Apps $ConfigPath
+    $lblStatus.Text = $statusLine + [Environment]::NewLine + 'Добавлено: ' + $res.label
 })
 
 $btnEdit.add_Click({
@@ -947,7 +1109,8 @@ $btnEdit.add_Click({
     $script:Apps = @($script:Apps | Where-Object { $_.id -ne $id }) + $res
     Save-Launchers $ConfigPath $script:Apps
     Refresh-List
-    $lblStatus.Text = 'Изменено: ' + $res.label
+    $statusLine = Format-StatusLine $script:Apps $ConfigPath
+    $lblStatus.Text = $statusLine + [Environment]::NewLine + 'Изменено: ' + $res.label
 })
 
 $btnDel.add_Click({
@@ -958,7 +1121,8 @@ $btnDel.add_Click({
     $script:Apps = @($script:Apps | Where-Object { $_.id -ne $id })
     Save-Launchers $ConfigPath $script:Apps
     Refresh-List
-    $lblStatus.Text = 'Удалено: ' + $cur.label
+    $statusLine = Format-StatusLine $script:Apps $ConfigPath
+    $lblStatus.Text = $statusLine + [Environment]::NewLine + 'Удалено: ' + $cur.label
 })
 
 $btnCreate.add_Click({
@@ -970,26 +1134,30 @@ $btnCreate.add_Click({
         return
     }
     $n = 0
-    $skipped = @()
+    $nDesktop = 0
+    $nStart = 0
+    $failed = @()
     foreach ($a in @($script:Apps)) {
         # запись без id (сохранена как есть, находка 50) ярлыка не создаёт
         if (-not $a.id) { continue }
         foreach ($loc in @($a.locations)) {
-            if (New-Shortcut $a $loc) { $n++ } else { $skipped += $loc }
+            if (New-Shortcut $a $loc) {
+                $n++
+                if ($loc -eq 'startmenu') { $nStart++ } else { $nDesktop++ }
+            } else { $failed += $loc }
         }
     }
-    Add-LauncherLog ("создано ярлыков: {0}" -f $n)
+    Add-LauncherLog ("создано ярлыков: {0} (desktop={1}, startmenu={2})" -f $n, $nDesktop, $nStart)
     $stamp = (Get-Date).ToString('HH:mm:ss')
-    $msg = "Создано ярлыков: $n — перезаписаны в $stamp." + [Environment]::NewLine + 'Windows сохраняет дату создания файла; свежесть видна по «Дате изменения».'
-    if (@($skipped).Count -gt 0) { $msg += "`r`nНе удалось: " + (@($skipped) -join ', ') }
+    $msg = Format-CreateReport $stamp $nDesktop $nStart $failed
     [System.Windows.Forms.MessageBox]::Show($msg, $AppTitle, 'OK', 'Information') | Out-Null
-    $lblStatus.Text = $msg
+    $lblStatus.Text = "Создано ярлыков: $n (рабочий стол $nDesktop, Пуск $nStart) — $stamp"
 })
 
 $btnClose.add_Click({ $form.Close() })
 
 Refresh-List
-$lblStatus.Text = "Ярлыков: $(@($script:Apps).Count). Конфиг: $ConfigPath"
+$lblStatus.Text = Format-StatusLine $script:Apps $ConfigPath
 [void]$form.ShowDialog()
 $form.Dispose()
 } catch {

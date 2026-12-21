@@ -157,10 +157,29 @@ $il34 = Get-FunctionText 'Install-Launchers'
 Ok 'находка 34: нет раннего return после «ярлыки не созданы»' (-not ($il34 -match "ярлыки не созданы\.'\s*\r?\n\s*return"))
 Ok 'находка 34: выход по местам — только при наличии программ' ($il34 -match 'if \(\$locations\.Count -eq 0\) \{\s*\r?\n\s*if \(\$ids\.Count -gt 0\) \{')
 Ok 'находка 34: Install-ShortcutBuilder подставляет desktop сам' ((Get-FunctionText 'Install-ShortcutBuilder') -match "if \(\`$locs\.Count -eq 0\) \{ \`$locs = @\('desktop'\) \}")
-Write-Host '--- находка 70: поля страны неактивны без галки ---'
+Write-Host '--- виток shortcut-card-and-gate-report: карточка начинается с типа программы ---'
 $ctorSrc70 = [System.IO.File]::ReadAllText((Join-Path $repo 'AppArbiterShortcuts.ps1'))
-Ok 'конструктор: syncCountryFields и событие галки' ($ctorSrc70.Contains('$syncCountryFields = {') -and $ctorSrc70.Contains('$cbCountry.add_CheckedChanged({ & $syncCountryFields })'))
-Ok 'конструктор: cboCountry.Enabled зависит от галки' ($ctorSrc70.Contains('$cboCountry.Enabled = $on') -and $ctorSrc70.Contains('$rbAllow.Enabled = $on') -and $ctorSrc70.Contains('$rbDeny.Enabled = $on'))
+Ok 'карточка: галок «Проверять страну/хост» больше нет' (-not $ctorSrc70.Contains('$cbCountry = New-Object') -and -not $ctorSrc70.Contains('$cbHost = New-Object'))
+Ok 'карточка: есть переключатель типа «Рабочее ПО» / «Личное ПО»' ($ctorSrc70.Contains('$rbTypeWork = New-Object System.Windows.Forms.RadioButton') -and $ctorSrc70.Contains('$rbTypeWork.Text = ''Рабочее ПО''') -and $ctorSrc70.Contains('$rbTypePersonal = New-Object System.Windows.Forms.RadioButton') -and $ctorSrc70.Contains('$rbTypePersonal.Text = ''Личное ПО'''))
+Ok 'карточка: смена типа показывает только нужный блок' ($ctorSrc70.Contains('$blkCountry.Visible = $isWork') -and $ctorSrc70.Contains('$blkHost.Visible = (-not $isWork)'))
+Ok 'карточка: тип меняет разметку (Update-CardLayout)' ($ctorSrc70.Contains('function Update-CardLayout') -and $ctorSrc70.Contains('$rbTypeWork.add_CheckedChanged({ & $syncTypeFields })') -and $ctorSrc70.Contains('$rbTypePersonal.add_CheckedChanged({ & $syncTypeFields })'))
+Ok 'карточка: при сохранении тип задаёт единственную проверку' ($ctorSrc70.Contains('$isWork = [bool]$rbTypeWork.Checked') -and $ctorSrc70.Contains('enabled = $isWork; mode = $mode; code = $code') -and $ctorSrc70.Contains('enabled = (-not $isWork); method = $method'))
+Ok 'карточка: высота формы пересчитывается, а не фиксирована (640x642)' (-not $ctorSrc70.Contains('Size(640, 642)') -and $ctorSrc70.Contains('$dlg.ClientSize = New-Object System.Drawing.Size(640, $cardHeight)'))
+Write-Host '--- карточка: один инпут «Хост или URL» ---'
+Ok 'карточка: подпись «Хост или URL» с примером host22.example.com' ($ctorSrc70.Contains("'Хост или URL'") -and $ctorSrc70.Contains('host22.example.com или https://host22.example.com/health') -and -not $ctorSrc70.Contains('URL для HTTP 200'))
+Ok 'карточка: второго поля для URL нет' (-not $ctorSrc70.Contains('$tUrl = New-Object') -and $ctorSrc70.Contains('Resolve-HostInput'))
+Ok 'карточка: подсказка про личный VPN' ($ctorSrc70.Contains('Личный VPN: запуск разрешён, только когда рабочий хост не отвечает'))
+Ok 'карточка: подсказка про запись с обеими проверками' ($ctorSrc70.Contains('В записи включены обе проверки. Для личнего ПО проверка страны при сохранении отключается.'))
+Ok 'карточка: заголовок карточки личного VPN сохранён' ($ctorSrc70.Contains('(личный VPN)'))
+Ok 'переключатель «доступен» не заблокирован' (-not $ctorSrc70.Contains('$rbUp.Enabled = $false'))
+Ok 'expect не принудительно down при сохранении' (-not $ctorSrc70.Contains('and $cbHost.Checked) { $expect = ''down'' }'))
+Ok 'guard сбрасывается, если проверка изменена' ($ctorSrc70.Contains('guard     = [bool]($Entry -and $Entry.guard -and (-not $isWork) -and ($expect -eq ''down''))'))
+Write-Host '--- карточка: блок «Действия» ---'
+Ok 'действия: «Если проверка пройдена» — список из двух пунктов' ($ctorSrc70.Contains('$cboSuccess.Items.Add(''Запустить программу'')') -and $ctorSrc70.Contains('$cboSuccess.Items.Add(''Спросить, запускать ли'')'))
+Ok 'действия: «Если проверка не пройдена» — Не запускать / Спросить, запускать ли (+ Запустить всё равно только для старой записи)' ($ctorSrc70.Contains('[void]$cboFail.Items.Add(''Не запускать'')') -and $ctorSrc70.Contains('$cboFail.Items.Add(''Спросить, запускать ли'')') -and $ctorSrc70.Contains('$cboFail.Items.Add(''Запустить всё равно'')'))
+Ok 'действия: старых формулировок нет' (-not $ctorSrc70.Contains('Спросить и разрешить запуск') -and -not $ctorSrc70.Contains('Запускать всегда'))
+Ok 'действия: onSuccess пишется из списка' ($ctorSrc70.Contains('$cboSuccess.SelectedIndex -eq 1') -and $ctorSrc70.Contains('onSuccess = ''ask'''))
+Ok 'способ: «HTTP-ответ 2xx/3xx», не «HTTP 200»' ($ctorSrc70.Contains("'HTTP-ответ 2xx/3xx'") -and -not $ctorSrc70.Contains("'HTTP 200'"))
 Remove-Item -LiteralPath $script:DataDir -Recurse -Force -ErrorAction SilentlyContinue
 
 Remove-Item -LiteralPath $script:DataDir -Recurse -Force -ErrorAction SilentlyContinue
@@ -409,24 +428,101 @@ $ctorSrc = [System.IO.File]::ReadAllText((Join-Path $repo 'AppArbiterShortcuts.p
 Write-Host '--- карточка: радиогруппы разделены, статус формы не обрезается ---'
 Ok 'радио страны в своём контейнере' ($ctorSrc.Contains('$pnlCountry.Controls.Add($rbAllow)') -and $ctorSrc.Contains('$pnlCountry.Controls.Add($rbDeny)'))
 Ok 'радио хоста в своём контейнере' ($ctorSrc.Contains('$pnlHost.Controls.Add($rbUp)') -and $ctorSrc.Contains('$pnlHost.Controls.Add($rbDown)'))
-Ok 'все четыре радио не добавляются в форму напрямую' (-not ($ctorSrc -match '\$dlg\.Controls\.Add\(\$rb(Allow|Deny|Up|Down)\)'))
+Ok 'радио типа в своём контейнере' ($ctorSrc.Contains('$pnlType.Controls.Add($rbTypeWork)') -and $ctorSrc.Contains('$pnlType.Controls.Add($rbTypePersonal)'))
+Ok 'все шесть радио не добавляются в форму напрямую' (-not ($ctorSrc -match '\$dlg\.Controls\.Add\(\$rb(Allow|Deny|Up|Down|TypeWork|TypePersonal)\)'))
+Ok 'блоки проверки — контейнеры New-Block, которые скрываются по типу' ($ctorSrc.Contains('function New-Block') -and $ctorSrc.Contains('$blkCountry = New-Block 250 108') -and $ctorSrc.Contains('$blkHost = New-Block 250 152') -and $ctorSrc.Contains('$blkCountry.Controls.Add($pnlCountry)') -and $ctorSrc.Contains('$blkHost.Controls.Add($pnlHost)'))
 Ok 'статусная строка двухстрочная (высота 42)' ($ctorSrc.Contains('$lblStatus.Size = New-Object System.Drawing.Size 830, 42'))
 Ok 'окно конструктора вмещает статус (860x472)' ($ctorSrc.Contains('$form.ClientSize = New-Object System.Drawing.Size 860, 472'))
 
 Write-Host '--- карточка: горизонтальные разделители блоков ---'
 Ok 'есть разделитель New-Sep' ($ctorSrc.Contains('function New-Sep'))
-Ok 'четыре разделителя блоков' (([regex]::Matches($ctorSrc, '\[void\]\(New-Sep \d+\)')).Count -eq 4)
-Ok 'линии между блоками (162/245/430/486)' ($ctorSrc.Contains('[void](New-Sep 162)') -and $ctorSrc.Contains('[void](New-Sep 245)') -and $ctorSrc.Contains('[void](New-Sep 430)') -and $ctorSrc.Contains('[void](New-Sep 486)'))
-Ok 'блок «Если не прошла» сдвинут под линию (456)' ($ctorSrc.Contains('$cboFail.Location = New-Object System.Drawing.Point 12, 456'))
-Ok 'блок «Где создать ярлык» сдвинут под линию (492/512)' ($ctorSrc.Contains("New-Label 'Где создать ярлык' 12 492") -and $ctorSrc.Contains('$cbDesktop.Location = New-Object System.Drawing.Point 12, 512'))
-Ok 'карточка выросла под разметку (640x642)' ($ctorSrc.Contains('$dlg.ClientSize = New-Object System.Drawing.Size(640, 642)'))
+Ok 'четыре разделителя блоков' (([regex]::Matches($ctorSrc, 'New-Sep \d+')).Count -eq 4)
+Ok 'линии между блоками (162/244/после проверки/после действий — две нижние двигает Update-CardLayout)' ($ctorSrc.Contains('[void](New-Sep 162)') -and $ctorSrc.Contains('[void](New-Sep 244)') -and $ctorSrc.Contains('$sepCheck.Location = New-Object System.Drawing.Point 12, $y') -and $ctorSrc.Contains('$sepActions.Location = New-Object System.Drawing.Point 12, $y'))
+Ok 'подписи блока «Действия»' ($ctorSrc.Contains("'Если проверка пройдена'") -and $ctorSrc.Contains("'Если проверка не пройдена'") -and -not $ctorSrc.Contains("'Если проверка не прошла'"))
+Ok 'блок «Действия»: панель с двумя подписанными списками' ($ctorSrc.Contains('$blkActions = New-Block 370 80') -and $ctorSrc.Contains('$blkActions.Controls.Add($cboSuccess)') -and $ctorSrc.Contains('$blkActions.Controls.Add($cboFail)') -and $ctorSrc.Contains('$lblSucc = New-Label ''Если проверка пройдена''') -and $ctorSrc.Contains('$lblFail = New-Label ''Если проверка не пройдена'''))
+Ok 'блок «Где создать ярлык» — панель, двигается вместе с разметкой' ($ctorSrc.Contains('$blkWhere = New-Block 462 50') -and $ctorSrc.Contains('$blkWhere.Controls.Add($cbDesktop)') -and $ctorSrc.Contains('$blkWhere.Controls.Add($cbMenu)') -and $ctorSrc.Contains('$lblWhere = New-Label ''Где создать ярлык'''))
+Ok 'карточка: высота формы пересчитывается по типу (два значения)' (([regex]::Matches($ctorSrc, '\$cardHeight = \d+')).Count -eq 2)
 
-Write-Host '--- конструктор: настройки записи личного VPN можно менять ---'
-Ok 'переключатель «доступен» не заблокирован' (-not $ctorSrc.Contains('$rbUp.Enabled = $false'))
-Ok 'expect не принудительно down при сохранении' (-not $ctorSrc.Contains('and $cbHost.Checked) { $expect = ''down'' }'))
-Ok 'guard сбрасывается, если проверка изменена' ($ctorSrc.Contains('guard     = [bool]($Entry -and $Entry.guard -and $cbHost.Checked -and ($expect -eq ''down''))'))
-Ok 'подсказка в карточке про смысл личного VPN' ($ctorSrc.Contains('Личный VPN: хост должен быть'))
-Ok 'заголовок карточки личного VPN сохранён' ($ctorSrc.Contains('(личный VPN)'))
+Write-Host '--- список: колонка «Где», «Если не пройдена», статус и уведомление по местам ---'
+Ok 'список: колонка «Если не пройдена»' ($ctorSrc.Contains("[void]`$list.Columns.Add('Если не пройдена', 120)") -and -not $ctorSrc.Contains("'Если не прошла'"))
+Ok 'список: колонка «Где»' ($ctorSrc.Contains("[void]`$list.Columns.Add('Где', 130)") -and $ctorSrc.Contains('[void]$it.SubItems.Add((Get-LocationText $a.locations))'))
+Ok 'список: ширины колонок влезают в 830' ($ctorSrc.Contains("Columns.Add('Название', 170)") -and $ctorSrc.Contains("Columns.Add('Программа', 280)") -and $ctorSrc.Contains("Columns.Add('Проверка', 130)"))
+Ok 'создание: счётчики по местам и уведомление через Format-CreateReport' ($ctorSrc.Contains('$nDesktop++') -and $ctorSrc.Contains('$nStart++') -and $ctorSrc.Contains('Format-CreateReport $stamp $nDesktop $nStart $failed'))
+Ok 'создание: лог с разбивкой по местам' ($ctorSrc.Contains('"создано ярлыков: {0} (desktop={1}, startmenu={2})"'))
+Ok 'статус: записи и файлы раздельно (Format-StatusLine)' ($ctorSrc.Contains('Format-StatusLine $script:Apps $ConfigPath') -and -not $ctorSrc.Contains('"Ярлыков: $(@($script:Apps).Count)'))
+Ok 'статус обновляется после добавления/изменения/удаления' (([regex]::Matches($ctorSrc, '\$lblStatus\.Text = \$statusLine \+ ')).Count -eq 3)
+Ok 'подсказка окна описывает оба типа' ($ctorSrc.Contains('Рабочее ПО запускается, только если выходной IP в нужной стране. Личное ПО — только если рабочий хост в нужном состоянии.'))
+foreach ($n in @('Get-EntryType', 'Get-LocationText', 'Format-CreateReport', 'Format-StatusLine', 'Resolve-HostInput')) {
+    . ([scriptblock]::Create((Get-CtorFunctionText $n)))
+}
+Write-Host '--- Resolve-HostInput: один инпут «Хост или URL» ---'
+$r1 = Resolve-HostInput 'tcp' 'host22.example.com' 443
+Ok 'tcp: голый хост' ($r1.ok -and $r1.host -eq 'host22.example.com' -and $r1.port -eq 443 -and $r1.url -eq '')
+$r1b = Resolve-HostInput 'tcp' '  host22.example.com  ' 8443
+Ok 'tcp: тримминг и порт из поля' ($r1b.ok -and $r1b.host -eq 'host22.example.com' -and $r1b.port -eq 8443)
+Ok 'tcp: https:// — ошибка с просьбой указать имя или IP' (-not (Resolve-HostInput 'tcp' 'https://host22.example.com' 443).ok -and ((Resolve-HostInput 'tcp' 'https://host22.example.com' 443).error -match 'только имя или IP'))
+Ok 'tcp: слэш — ошибка' (-not (Resolve-HostInput 'tcp' 'host/path' 443).ok)
+Ok 'tcp: пробел — ошибка' (-not (Resolve-HostInput 'tcp' 'host example' 443).ok)
+Ok 'tcp: IP-литерал допустим' ((Resolve-HostInput 'tcp' '192.0.2.10' 443).ok)
+Ok 'ping: голый хост, порт игнорируется' ((Resolve-HostInput 'ping' 'host22.example.com' 443).ok -and (Resolve-HostInput 'ping' 'host22.example.com' 443).port -eq 0)
+$r2 = Resolve-HostInput 'http' 'host22.example.com' 8443
+Ok 'http: голый хост → http://host:порт/' ($r2.ok -and $r2.url -eq 'http://host22.example.com:8443/' -and $r2.host -eq 'host22.example.com' -and $r2.port -eq 8443)
+$r3 = Resolve-HostInput 'http' 'https://host22.example.com/health' 443
+Ok 'http: полный URL — как введено, порт 443' ($r3.ok -and $r3.url -eq 'https://host22.example.com/health' -and $r3.host -eq 'host22.example.com' -and $r3.port -eq 443)
+$r3b = Resolve-HostInput 'http' 'http://host22.example.com/health' 443
+Ok 'http: http:// без порта → 80' ($r3b.ok -and $r3b.port -eq 80)
+$r4 = Resolve-HostInput 'http' 'host22.example.com:8080/health' 443
+Ok 'http: хост:порт/путь без схемы → http' ($r4.ok -and $r4.url -eq 'http://host22.example.com:8080/health' -and $r4.port -eq 8080)
+Ok 'http: пусто — ошибка «Укажите хост или URL»' (-not (Resolve-HostInput 'http' '  ' 443).ok -and ((Resolve-HostInput 'http' '  ' 443).error -match 'Укажите хост или URL'))
+Ok 'http: ftp:// — ошибка' (-not (Resolve-HostInput 'http' 'ftp://host22.example.com' 443).ok)
+Ok 'http: мусор — ошибка «Недопустимый адрес»' (-not (Resolve-HostInput 'http' 'not a host' 443).ok -and ((Resolve-HostInput 'http' 'not a host' 443).error -match 'Недопустимый адрес'))
+Write-Host '--- тип записи, колонка «Где», уведомление и статус ---'
+Ok 'тип: хост включён → личное (и для гибрида)' ((Get-EntryType ([pscustomobject]@{ country = @{ enabled = $true }; host = @{ enabled = $true } })) -eq 'personal')
+Ok 'тип: только страна → рабочее' ((Get-EntryType ([pscustomobject]@{ country = @{ enabled = $true }; host = @{ enabled = $false } })) -eq 'work')
+Ok 'тип: без проверок → рабочее' ((Get-EntryType ([pscustomobject]@{ country = @{ enabled = $false }; host = @{ enabled = $false } })) -eq 'work')
+Ok 'колонка «Где»: оба места через запятую' ((Get-LocationText @('desktop', 'startmenu')) -eq 'Рабочий стол, Меню Пуск')
+Ok 'колонка «Где»: одно место' ((Get-LocationText @('startmenu')) -eq 'Меню Пуск')
+Ok 'колонка «Где»: пусто' ((Get-LocationText @()) -eq '')
+$cr = Format-CreateReport '10:05:30' 5 4 @()
+Ok 'уведомление: заголовок, три строки счётчиков' ($cr.Contains('Ярлыки созданы — перезаписаны в 10:05:30.') -and $cr.Contains('Рабочий стол: 5') -and $cr.Contains('Меню Пуск: 4') -and $cr.Contains('Всего: 9'))
+Ok 'уведомление: строка про дату создания сохранена' ($cr.Contains('Windows сохраняет дату создания файла'))
+Ok 'уведомление: без сбоев нет строки «Не удалось»' (-not $cr.Contains('Не удалось создать'))
+$cr2 = Format-CreateReport '10:05:30' 4 4 @('startmenu', 'startmenu')
+Ok 'уведомление: сбои по местам' ($cr2.Contains('Не удалось создать: Меню Пуск (2)') -and $cr2.Contains('Всего: 8'))
+$st = Format-StatusLine @(
+    [pscustomobject]@{ locations = @('desktop', 'startmenu') }, [pscustomobject]@{ locations = @('desktop', 'startmenu') },
+    [pscustomobject]@{ locations = @('desktop', 'startmenu') }, [pscustomobject]@{ locations = @('desktop', 'startmenu') },
+    [pscustomobject]@{ locations = @('desktop') }) 'C:\ProgramData\AppArbiter\launchers.json'
+Ok 'статус: записи и файлы раздельно' ($st -eq 'Записей: 5 · ярлыков: 9 (рабочий стол 5, Пуск 4). Конфиг: C:\ProgramData\AppArbiter\launchers.json')
+Ok 'статус: пустой список' ((Format-StatusLine @() 'x.json') -eq 'Записей: 0 · ярлыков: 0 (рабочий стол 0, Пуск 0). Конфиг: x.json')
+Write-Host '--- onSuccess в чтении, сохранении и -Validate ---'
+$fOsDir = Join-Path ([System.IO.Path]::GetTempPath()) ('arb-os-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $fOsDir -Force | Out-Null
+$fOsPath = Join-Path $fOsDir 'launchers.json'
+@{ version = 3; apps = @(
+    [ordered]@{ id = 'ask'; label = 'Ask'; exePath = 'C:\a.exe'; args = ''; guard = $false; locations = @('desktop')
+        check = [ordered]@{ country = @{ enabled = $true; mode = 'allow'; code = 'RU' }; host = @{ enabled = $false }; onFail = 'block'; onSuccess = 'ask' } },
+    [ordered]@{ id = 'old'; label = 'Old'; exePath = 'C:\b.exe'; args = ''; guard = $false; locations = @('desktop')
+        check = [ordered]@{ country = @{ enabled = $true; mode = 'allow'; code = 'RU' }; host = @{ enabled = $false }; onFail = 'block' } }
+) } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $fOsPath -Encoding UTF8
+$osApps = @(Read-Launchers $fOsPath)
+$osAsk = @($osApps | Where-Object { $_.id -eq 'ask' })[0]
+$osOld = @($osApps | Where-Object { $_.id -eq 'old' })[0]
+Ok 'чтение: onSuccess = ask' ($osAsk.onSuccess -eq 'ask')
+Ok 'чтение: без поля → launch' ($osOld.onSuccess -eq 'launch')
+$fOsMaybe = Join-Path $fOsDir 'maybe.json'
+@{ version = 3; apps = @([ordered]@{ id = 'm'; label = 'M'; exePath = 'C:\m.exe'; locations = @('desktop'); check = [ordered]@{ country = @{ enabled = $true; mode = 'allow'; code = 'RU' }; host = @{ enabled = $false }; onFail = 'block'; onSuccess = 'maybe' } }) } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $fOsMaybe -Encoding UTF8
+Ok 'чтение: onSuccess = maybe → launch' ([string](Read-Launchers $fOsMaybe)[0].onSuccess -eq 'launch')
+Save-Launchers $fOsPath $osApps
+$osSaved = Get-Content -LiteralPath $fOsPath -Raw -Encoding UTF8 | ConvertFrom-Json
+Ok 'сохранение: check.onSuccess записан (launch и ask)' ((@($osSaved.apps | Where-Object { $_.id -eq 'ask' })[0].check.onSuccess -eq 'ask') -and (@($osSaved.apps | Where-Object { $_.id -eq 'old' })[0].check.onSuccess -eq 'launch'))
+$fOsBad = Join-Path $fOsDir 'bad.json'
+@{ version = 3; apps = @([ordered]@{ id = 'b'; label = 'B'; exePath = 'C:\b.exe'; locations = @('desktop'); check = [ordered]@{ country = @{ enabled = $true; mode = 'allow'; code = 'RU' }; host = @{ enabled = $false }; onFail = 'block'; onSuccess = 'maybe' } }) } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $fOsBad -Encoding UTF8
+Ok '-Validate: onSuccess maybe — ошибка' (@(Test-LaunchersIssues $fOsBad | Where-Object { $_.level -eq 'error' -and $_.text -match 'onSuccess' }).Count -ge 1)
+$fOsOk = Join-Path $fOsDir 'ok.json'
+@{ version = 3; apps = @([ordered]@{ id = 'b'; label = 'B'; exePath = 'C:\b.exe'; locations = @('desktop'); check = [ordered]@{ country = @{ enabled = $true; mode = 'allow'; code = 'RU' }; host = @{ enabled = $false }; onFail = 'block'; onSuccess = 'ask' } }) } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $fOsOk -Encoding UTF8
+Ok '-Validate: onSuccess ask — без ошибок по onSuccess' (@(Test-LaunchersIssues $fOsOk | Where-Object { $_.text -match 'onSuccess' }).Count -eq 0)
+Remove-Item -LiteralPath $fOsDir -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Host '--- находка 35: смена типа ярлыка при переустановке ---'
 . ([scriptblock]::Create((Get-FunctionText 'New-DefaultLauncherCheck')))

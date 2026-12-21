@@ -11,7 +11,7 @@
 # INCY, Pepper VPN, HitVPN. Citrix исключён. Любую другую программу можно
 # обернуть флагами --app или через диалог установщика.
 
-G_VERSION='macos-1.97'
+G_VERSION='macos-1.98'
 G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}"
 G_LOG_DIR="${APPARBITER_LOG_DIR:-$HOME/Library/Logs/AppArbiter}"
 G_CONF="${APPARBITER_CONF:-$G_DATA_DIR/launchers.conf}"
@@ -285,7 +285,7 @@ RUNNER
 # Вопросы способа/хоста/порта/URL; выставляют W_H_* и W_C_EN=0 (сторож).
 ask_guard_questions() {
     gate_check_defaults
-    printf 'Способ проверки: 1 — TCP host:port (надёжнее), 2 — ping, 3 — HTTP 200 [1] '
+    printf 'Способ проверки: 1 — TCP host:port (надёжнее), 2 — ping, 3 — HTTP-ответ 2xx/3xx [1] '
     read -r _g_m
     _g_method='tcp'
     case "$_g_m" in

@@ -488,11 +488,11 @@ Check 'фидбек: меню QUICKSTART над О программе' ($tray.In
 Check 'фидбек: статус с заголовками и группами' ($tray.Contains('function Format-StatusProcesses') -and $tray.Contains("'Рабочее ПО'") -and $tray.Contains("'Личное ПО'") -and $tray.Contains('Group = $grp'))
 Check 'фидбек: About — автор и MIT' ($tray.Contains('Автор: Emvylton') -and $tray.Contains('Лицензия: MIT'))
 $ctor70 = Read-Text 'AppArbiterShortcuts.ps1'
-Check 'фидбек: страна неактивна без галки' ($ctor70.Contains('$syncCountryFields = {') -and $ctor70.Contains('$cboCountry.Enabled = $on'))
+Check 'фидбек: карточка начинается с типа программы (блок другого типа скрыт)' ($ctor70.Contains('$blkCountry.Visible = $isWork') -and $ctor70.Contains('$blkHost.Visible = (-not $isWork)'))
 $qs70 = Read-Text 'docs/QUICKSTART.md'
 Check 'фидбек: QUICKSTART — документация в папке программы' ($qs70.Contains('## 3.1. Документация в папке программы') -and $qs70.Contains('подпапка `docs\`'))
 $ui70 = Read-Text 'USER_INSTRUCTIONS.md'
-Check 'фидбек: руководство — меню, статус, автор/MIT' ($ui70.Contains('Открыть папку программы') -and $ui70.Contains('Открыть QUICKSTART.md') -and $ui70.Contains('«Рабочее ПО»') -and $ui70.Contains('лицензия MIT') -and $ui70.Contains('Проверять страну'))
+Check 'фидбек: руководство — меню, статус, автор/MIT' ($ui70.Contains('Открыть папку программы') -and $ui70.Contains('Открыть QUICKSTART.md') -and $ui70.Contains('«Рабочее ПО»') -and $ui70.Contains('лицензия MIT') -and $ui70.Contains('«Личное ПО»'))
 Check 'фидбек: happd serviceOnly и fallback' ((Read-Text 'clients.catalog.json').Contains('"name": "happd", "serviceOnly": true') -and $tray.Contains('-and $m.serviceOnly') -and (Read-Text 'docs/ARCHITECTURE.md').Contains('happd` в каталоге помечен `serviceOnly: true'))
 Check 'фидбек: ARCH — новые пункты, статус, docs' ((Read-Text 'docs/ARCHITECTURE.md').Contains('Открыть папку программы') -and (Read-Text 'docs/ARCHITECTURE.md').Contains('Copy-Documentation') -and (Read-Text 'docs/ARCHITECTURE.md').Contains('Format-StatusProcesses'))
 Check 'фидбек: AGENT-GUIDE и каталог обновлены' ((Read-Text 'docs/AGENT-GUIDE.md').Contains('«Рабочее ПО»') -and (Read-Text 'docs/VPN_CLIENT_CATALOG.md').Contains('Happ `happd`'))
