@@ -35,7 +35,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.89'
+$AppVersion   = '1.20.90'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot

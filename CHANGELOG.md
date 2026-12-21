@@ -3,6 +3,20 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.90] — 2026-12-21
+
+### Изменено
+- **Окно при `onFail = block`: «Запуск <программа> отменён: проверка не пройдена.» вместо
+  «Запуск <программа> заблокирован.»** (Windows и macOS). Слово «заблокирован» читалось
+  как внешнее ограничение, а не как решение проверки; новая строка называет причину и
+  совпадает с логом (`action=cancel`). Кнопка OK, без автозакрытия, иконка stop/error —
+  как раньше; остальные тексты окон не менялись.
+- **OpenSpec:** архивирован виток `2026-12-21-launcher-block-wording` — формулировка в
+  пяти сценариях `geo-launcher` («All non-RU», «Definite host failure beats unknown»,
+  «Country passed, host failed», «Unknown country plus host failure», «Block on failure»).
+- **Проверки:** `gate-test` 153/153, `macos/tests/gate-test.sh` 172/0, `docs-test` 351/351,
+  `openspec validate --all --strict` 9/9; линтер и leak-check чисты.
+
 ## [1.20.89] — 2026-12-21
 
 ### Добавлено (Конструктор ярлыков)

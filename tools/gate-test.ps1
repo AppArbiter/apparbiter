@@ -285,6 +285,7 @@ Check 'onFail=allow: окно 5 с перед запуском' ([regex]::IsMatc
 Check 'onSuccess: читается из check.onSuccess' ($swAll.Contains("-contains 'onSuccess'") -and $swAll.Contains('Get-SuccessAction'))
 Check 'onSuccess=ask: отчёт с вопросом Да/Нет, без автозакрытия' ($swAll.Contains("-eq 'ask') {") -and [regex]::IsMatch($swAll, "-eq 'ask'\) \{[\s\S]{0,700}Show-Report[^\r\n]*-Question") -and $swAll.Contains('Запустить $label?'))
 Check 'текст «через 3 секунды» больше не встречается' (-not $swAll.Contains('через 3 секунды') -and -not $swAll.Contains("'AppArbiter — проверка VPN' 64)"))
+Check 'блок: хвост «Запуск X отменён: проверка не пройдена.», слова «заблокирован» в лаунчере нет' ($swAll.Contains('-Tail "Запуск $label отменён: проверка не пройдена."') -and -not $swAll.Contains('заблокирован'))
 Check 'Show-Report: зелёный/красный/серый и знаки ✔/✘' ($swAll.Contains('FromArgb(0,128,0)') -and $swAll.Contains('FromArgb(192,0,0)') -and $swAll.Contains("'✔'") -and $swAll.Contains("'✘'"))
 Check 'Show-Report: цвет строки по признаку g' ($swAll.Contains('function Show-Report') -and $swAll.Contains('if ($g -eq ''ok'')') -and $swAll.Contains('elseif ($g -eq ''fail'')'))
 Write-Host '--- Show-Popup / Show-Report: аргументы не склеиваются в массив ---'

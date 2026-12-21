@@ -1012,7 +1012,7 @@ if ($gateAction -eq 'launch') {
         $ans = Show-Report -Lines $reportLines -Tail "Всё равно запустить $label?" -Title $title -Question -Icon warning
         if ($ans -eq 'yes') { $launch = $true; $action = 'override' }
     } else {
-        [void](Show-Report -Lines $reportLines -Tail "Запуск $label заблокирован." -Title $title -Icon error)
+        [void](Show-Report -Lines $reportLines -Tail "Запуск $label отменён: проверка не пройдена." -Title $title -Icon error)
     }
 }
 if ($launch) {

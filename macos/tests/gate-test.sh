@@ -427,7 +427,7 @@ printf 'ngate|NGate||%s|1|allow|RU|1|ping|corp.local|443||up|1|block\n' "$WORK/A
 rm -f "$APPARBITER_LOG_DIR/launcher.log" "$STUB_LOG"
 gate_main 'ngate'
 assert_eq 'noanswer + хост провал + block → cancel' "$(sed -n 's/.*action=\([a-z]*\).*/\1/p' "$APPARBITER_LOG_DIR/launcher.log")" 'cancel'
-assert_true 'показан блок, а не вопрос' "$(grep -q 'заблокирован' "$STUB_LOG" && echo 1 || echo 0)"
+assert_true 'показан блок, а не вопрос («отменён: проверка не пройдена», без «заблокирован»)' "$(grep -q 'Запуск NGate отменён: проверка не пройдена' "$STUB_LOG" && ! grep -q 'заблокирован' "$STUB_LOG" && echo 1 || echo 0)"
 assert_true 'нет вопроса «Всё равно запустить»' "$([ -f "$STUB_LOG" ] && grep -q 'Всё равно запустить' "$STUB_LOG" && echo 0 || echo 1)"
 
 printf '\nОтчёт при провале: обе включённые проверки:\n'
@@ -486,7 +486,7 @@ printf 'happ2|Happ2||%s|0|allow|RU|1|http|corp.local|443|https://corp.local/heal
 rm -f "$APPARBITER_LOG_DIR/launcher.log" "$STUB_LOG"
 gate_main 'happ2'
 assert_eq 'сторож HTTP: 403 → cancel' "$(sed -n 's/.*action=\([a-z]*\).*/\1/p' "$APPARBITER_LOG_DIR/launcher.log")" 'cancel'
-assert_true 'сторож HTTP: окно блокировки' "$(grep -q 'заблокирован' "$STUB_LOG" && echo 1 || echo 0)"
+assert_true 'сторож HTTP: окно блокировки («отменён: проверка не пройдена»)' "$(grep -q 'Запуск Happ2 отменён: проверка не пройдена' "$STUB_LOG" && echo 1 || echo 0)"
 
 printf '\nЗапасной запуск по пути из конфига (находка 62):\n'
 : > "$STUB_LOG"

@@ -17,7 +17,7 @@
 #   APPARBITER_DATA_DIR, APPARBITER_LOG_DIR, APPARBITER_CONF
 #   APPARBITER_CURL, APPARBITER_OSASCRIPT, APPARBITER_OPEN
 
-G_VERSION='macos-1.98'
+G_VERSION='macos-1.99'
 G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}"
 G_LOG_DIR="${APPARBITER_LOG_DIR:-$HOME/Library/Logs/AppArbiter}"
 G_CONF="${APPARBITER_CONF:-$G_DATA_DIR/launchers.conf}"
@@ -930,7 +930,7 @@ $_m_line"
     else
         gate_dialog "$_m_fail_lines
 
-Запуск $G_LABEL заблокирован." 'OK' 'OK' 0 stop >/dev/null
+Запуск $G_LABEL отменён: проверка не пройдена." 'OK' 'OK' 0 stop >/dev/null
     fi
 
     if [ "$_m_launch" -eq 1 ]; then

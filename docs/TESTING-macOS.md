@@ -6,8 +6,8 @@
 
 Спасибо, что согласился. Ниже короткая инструкция и список проверок: 25–35 минут.
 Права администратора не нужны, в систему ничего не ставится — создаются только
-ярлыки-обёртки, которые удаляются одной командой. Версия линии: **macos-1.98**
-(архив `AppArbiter-1.20.89-macos.tar.gz`).
+ярлыки-обёртки, которые удаляются одной командой. Версия линии: **macos-1.99**
+(архив `AppArbiter-1.20.90-macos.tar.gz`).
 
 ## Что это
 
@@ -32,7 +32,7 @@
 
 ```sh
 mkdir -p ~/AppArbiterGate
-tar -xzf ~/Downloads/AppArbiter-1.20.89-macos.tar.gz -C ~/AppArbiterGate
+tar -xzf ~/Downloads/AppArbiter-1.20.90-macos.tar.gz -C ~/AppArbiterGate
 cd ~/AppArbiterGate
 sh install-AppArbiterGate.sh --app /Applications/Notes.app
 ```
@@ -113,8 +113,8 @@ sh set-AppArbiterGateCheck.sh notes --country deny --code RU --on-fail block
 ```
 
 - Запусти обёртку без VPN.
-- **Ожидается:** окно «Страна выхода: RU. Ожидалось: НЕ должна быть RU. Запуск Notes
-  заблокирован», программа не открывается, в логе `action=cancel`.
+- **Ожидается:** окно «✘ Страна выхода: RU. Ожидалось: НЕ должна быть RU. … Запуск Notes
+  отменён: проверка не пройдена.», программа не открывается, в логе `action=cancel`.
 - Включи любой VPN с зарубежным выходом и запусти снова.
 - **Ожидается:** программа запускается (`action=launch`).
 
@@ -213,7 +213,7 @@ sh set-AppArbiterGateCheck.sh notes --country allow --code RU \
 - **Ожидается:** окно «Нет ответа от сервисов проверки гео-IP» с просьбой подтвердить
   запуск вручную; без нажатия кнопки программа не открывается.
 
-### 11. Сторож: хост доступен → запуск заблокирован
+### 11. Сторож: хост доступен → запуск отменён
 
 ```sh
 sh set-AppArbiterGateCheck.sh notes --country off --on-fail block \
