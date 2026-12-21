@@ -33,7 +33,7 @@ if [ ! -x "$G_NC" ]; then G_NC=$(command -v nc 2>/dev/null); fi
 G_TIMEOUT=2
 
 # Три независимых сервиса, замеренные из RU. Остальные кандидаты (ip-api, ifconfig.co,
-# ipwho.is, freeipapi, api.country.is) из RU не отвечали — см. docs/plans/2026-12-01-geo-launcher-design.md.
+# ipwho.is, freeipapi, api.country.is) из RU не отвечали.
 
 # ---------- страна ----------
 # Таблица «полное английское имя -> ISO 3166-1 alpha-2»: api.ipapi.is отдаёт полное

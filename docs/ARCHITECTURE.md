@@ -804,7 +804,7 @@ VPN на роутере невидим для монитора: на ПК нет
 
 Опрос последовательный. Из 13 замеренных кандидатов 5 из RU не отвечали
 (`ip-api.com`, `ifconfig.co`, `ipwho.is`, `freeipapi.com`, `api.country.is`),
-ещё два отдавали 429 (`ipapi.co`, `ipwhois.app`) — см. `docs/plans/2026-12-01-geo-launcher-design.md`.
+ещё два отдавали 429 (`ipapi.co`, `ipwhois.app`).
 
 Нормализация: ровно две латинские буквы → ISO-код в верхнем регистре; полное
 английское имя страны (`Poland` → `PL`, `Russian Federation` → `RU`, `United States` → `US`)

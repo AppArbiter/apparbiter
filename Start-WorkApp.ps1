@@ -25,7 +25,7 @@ $Utf8Bom         = New-Object System.Text.UTF8Encoding($true)
 $ProbeTimeoutSec = 2
 
 # Три независимых сервиса, замеренные из RU. Остальные кандидаты (ip-api, ifconfig.co,
-# ipwho.is, freeipapi, api.country.is) из RU не отвечали — см. docs/plans/2026-12-01-geo-launcher-design.md.
+# ipwho.is, freeipapi, api.country.is) из RU не отвечали.
 $GeoServices = @(
     @{ name = 'cf';     url = 'https://cloudflare.com/cdn-cgi/trace'; kind = 'trace' },
     @{ name = 'ipapi';  url = 'https://api.ipapi.is/';                kind = 'json'  },
