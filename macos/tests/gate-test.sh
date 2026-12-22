@@ -227,6 +227,8 @@ gate_main 'ngate'
 assert_eq 'ru → launch' "$(sed -n 's/.*action=\([a-z]*\).*/\1/p' "$APPARBITER_LOG_DIR/launcher.log")" 'launch'
 assert_true 'open -b вызван' "$(grep -q -- '-b ru.cryptopro.ngate' "$STUB_LOG" && echo 1 || echo 0)"
 assert_true 'диалог с 5 с'  "$(grep -q 'giving up after 5' "$STUB_LOG" && echo 1 || echo 0)"
+assert_true 'успех: кнопка «Запустить» и она по умолчанию' "$(grep -q 'buttons {"Запустить"} default button "Запустить"' "$STUB_LOG" && echo 1 || echo 0)"
+assert_true 'успех: кнопки OK в окне успеха нет' "$(grep -q 'buttons {"OK"}' "$STUB_LOG" && echo 0 || echo 1)"
 
 FAKE_CF='loc=DE'; FAKE_IPAPI='{"country":"DE"}'; FAKE_IPINFO='DE'
 FAKE_BUTTON='Отмена'
@@ -385,6 +387,7 @@ assert_eq 'onFail=allow: override' "$(sed -n 's/.*action=\([a-z]*\).*/\1/p' "$AP
 assert_true 'onFail=allow: отчёт о провале показан' "$(grep -q 'Проверка не пройдена' "$STUB_LOG" && echo 1 || echo 0)"
 assert_true 'onFail=allow: строка провала со знаком ✘' "$(grep -q '✘ Страна выхода: DE' "$STUB_LOG" && echo 1 || echo 0)"
 assert_true 'onFail=allow: окно 5 с' "$(grep -q 'giving up after 5' "$STUB_LOG" && echo 1 || echo 0)"
+assert_true 'onFail=allow: кнопка «Запустить»' "$(grep -q 'buttons {"Запустить"} default button "Запустить"' "$STUB_LOG" && echo 1 || echo 0)"
 assert_true 'onFail=allow: нет «через 3 секунды»' "$(grep -q 'через 3 секунды' "$STUB_LOG" && echo 0 || echo 1)"
 
 # успех страны: отчёт содержит новую строку и 5 с

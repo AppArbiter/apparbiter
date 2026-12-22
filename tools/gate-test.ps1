@@ -17,7 +17,7 @@ function Get-FunctionText([string]$File, [string[]]$Names) {
 }
 
 # dot-source на уровне скрипта: внутри функции . $sb создаёт функции в её области
-foreach ($t in (Get-FunctionText 'Start-WorkApp.ps1' @('Normalize-Country','Get-Verdict','Get-CountryDecision','Get-GateAction','Get-EntryValue','Get-LaunchArguments','Invoke-GeoProbe','New-ReportLines','Get-SecondsWord','Get-SuccessAction','Test-TcpPort','Test-IcmpHost','Test-HttpHost','Test-HostCheck'))) {
+foreach ($t in (Get-FunctionText 'Start-WorkApp.ps1' @('Normalize-Country','Get-Verdict','Get-CountryDecision','Get-GateAction','Get-EntryValue','Get-LaunchArguments','Invoke-GeoProbe','New-ReportLines','Get-SecondsWord','Format-ReportCountdown','Get-SuccessAction','Test-TcpPort','Test-IcmpHost','Test-HttpHost','Test-HostCheck'))) {
     . ([ScriptBlock]::Create($t))
 }
 foreach ($t in (Get-FunctionText 'AppArbiterShortcuts.ps1' @('Get-Prop','Get-List','ConvertTo-OrderedMap','ConvertTo-RangeInt','Get-CountryItems','Read-Launchers','Save-Launchers','Add-LauncherLog'))) {
@@ -273,6 +273,9 @@ Check 'сторож: хост отвечает — fail + подсказка п�
 $lm = @(New-ReportLines @{ countryOn = $true; countryDec = 'unknown'; mixed = $true; verdict = 'mixed'; details = '  cf: RU'; hostOn = $false })
 Check 'разнобой стран: нейтральная строка' ($lm[0].g -eq 'info' -and $lm[0].t -eq 'Сервисы проверки гео-IP вернули разные страны.')
 Check 'слово «секунд»: 5 → секунд, 3 → секунды, 1 → секунду, 21 → секунду' ((Get-SecondsWord 5) -eq 'секунд' -and (Get-SecondsWord 3) -eq 'секунды' -and (Get-SecondsWord 1) -eq 'секунду' -and (Get-SecondsWord 21) -eq 'секунду' -and (Get-SecondsWord 11) -eq 'секунд')
+Check 'Format-ReportCountdown: 5 → секунд' ((Format-ReportCountdown 'Запускаю X. Окно закроется через {0} {1}.' 5) -eq 'Запускаю X. Окно закроется через 5 секунд.')
+Check 'Format-ReportCountdown: 4 → секунды' ((Format-ReportCountdown 'Запускаю X. Окно закроется через {0} {1}.' 4) -eq 'Запускаю X. Окно закроется через 4 секунды.')
+Check 'Format-ReportCountdown: 1 → секунду' ((Format-ReportCountdown 'Запускаю X. Окно закроется через {0} {1}.' 1) -eq 'Запускаю X. Окно закроется через 1 секунду.')
 Check 'onSuccess: ask → ask, остальное → launch' ((Get-SuccessAction 'ask') -eq 'ask' -and (Get-SuccessAction 'launch') -eq 'launch' -and (Get-SuccessAction '') -eq 'launch' -and (Get-SuccessAction 'maybe') -eq 'launch')
 
 $swAll = [System.IO.File]::ReadAllText((Join-Path $repo 'Start-WorkApp.ps1'))
@@ -280,8 +283,11 @@ $succ = [regex]::Match($swAll, 'if \(\$gateAction -eq ''launch''\) \{[\s\S]*?\r?
 Check 'успех: Show-Report без условия country' ($succ.Contains('Show-Report') -and -not $succ.Contains('if ($checkCountry.enabled)'))
 Check 'успех: строки через New-ReportLines' ($swAll.Contains('New-ReportLines $linesIn'))
 Check 'успех: автозакрытие 5 с ($ReportSeconds)' ($swAll.Contains('$ReportSeconds  = 5') -and [regex]::IsMatch($swAll, 'if \(\$gateAction -eq ''launch''\) \{[\s\S]{0,900}Show-Report[^\r\n]*-AutoCloseSec \$ReportSeconds'))
-Check 'успех: хвост «Окно закроется через $ReportSeconds <слово>»' ($swAll.Contains('Окно закроется через $ReportSeconds $(Get-SecondsWord $ReportSeconds).'))
+Check 'успех: хвост с шаблоном отсчёта «через {0} {1}»' ($swAll.Contains('Окно закроется через {0} {1}.'))
 Check 'onFail=allow: окно 5 с перед запуском' ([regex]::IsMatch($swAll, '\$gateAction -eq ''override''\) \{[\s\S]{0,600}Show-Report[^\r\n]*-AutoCloseSec \$ReportSeconds'))
+Check 'onFail=allow: хвост с шаблоном отсчёта' ($swAll.Contains('Запускаю $label через {0} {1}.'))
+Check 'Show-Report: кнопка «Запустить» в окне с автозакрытием' ($swAll.Contains('$runBtn.Text = ''Запустить''') -and $swAll.Contains("`$script:ReportAnswer = 'launch'"))
+Check 'Show-Report: отсчёт — таймер 1 с и Format-ReportCountdown' ([regex]::IsMatch($swAll, 'function Show-Report[\s\S]*?\$timer\.Interval = 1000[\s\S]*?Format-ReportCountdown \$script:ReportCountdownTpl \$script:ReportRemaining'))
 Check 'onSuccess: читается из check.onSuccess' ($swAll.Contains("-contains 'onSuccess'") -and $swAll.Contains('Get-SuccessAction'))
 Check 'onSuccess=ask: отчёт с вопросом Да/Нет, без автозакрытия' ($swAll.Contains("-eq 'ask') {") -and [regex]::IsMatch($swAll, "-eq 'ask'\) \{[\s\S]{0,700}Show-Report[^\r\n]*-Question") -and $swAll.Contains('Запустить $label?'))
 Check 'текст «через 3 секунды» больше не встречается' (-not $swAll.Contains('через 3 секунды') -and -not $swAll.Contains("'AppArbiter — проверка VPN' 64)"))

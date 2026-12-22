@@ -189,7 +189,8 @@ powershell -NoProfile -STA -ExecutionPolicy Bypass -File .\AppArbiterShortcuts.p
 - `country.code`: ISO 3166-1 alpha-2.
 - `host.expect`: `up` или `down`. Значение `down` включает сторож рабочего VPN.
 - `onFail`: `block` — не запускать; `warn` — спросить; `allow` — пускать и писать в лог.
-- `onSuccess`: `launch` — запустить после отчёта (по умолчанию, поля может не быть);
+- `onSuccess`: `launch` — запустить после отчёта 5 с с кнопкой «Запустить» и обратным
+  отсчётом (по умолчанию, поля может не быть);
   `ask` — спросить «Запустить …?» (Нет → `action=cancel`).
 
 Каталог `clients.catalog.json` содержит поля `id`, `label`, `category`,
@@ -222,7 +223,7 @@ $lnk.Save()
 `monitor.log` — запуск, конфликты, службы:
 
 ```text
-2026-12-11 14:37:59.433  [arb]  AppArbiter 1.20.90 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
+2026-12-11 14:37:59.433  [arb]  AppArbiter 1.20.91 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
 2026-12-11 14:41:02.115  [arb]  conflict: victim='xray' (pid=5312) [newcomer]
 ```
 

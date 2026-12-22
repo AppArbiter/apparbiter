@@ -3,6 +3,22 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.91] — 2026-12-22
+
+### Добавлено
+- **Окно отчёта Gate: кнопка «Запустить» и обратный отсчёт** (Windows и macOS).
+  В окнах с автозапуском через 5 секунд (успех и `onFail = allow`) появилась кнопка
+  «Запустить»: она закрывает окно и запускает программу сразу, не дожидаясь таймаута.
+  На Windows хвост окна обновляется раз в секунду обратным отсчётом 5 → 4 → 3 → 2 → 1
+  (чистая функция `Format-ReportCountdown`); на macOS кнопка «Запустить» стала кнопкой
+  по умолчанию, а живой отсчёт не переносится (`osascript display dialog` не обновляет
+  текст — остаётся статичное «через 5 секунд»). Автозакрытие по таймауту запуск не
+  отменяет; `onSuccess = ask` и окна блокировки/предупреждений не менялись.
+- **OpenSpec:** виток `gate-run-now-countdown` — `geo-launcher` (Success confirmation
+  window, Allow policy reports before launch), `macos-gate` (Native dialogs).
+- **Проверки:** `gate-test.ps1` 159/159, `macos/tests/gate-test.sh` 175/0, `docs-test`
+  (после архива), `openspec validate --all --strict`; линтер, `check-sh` и leak-check чисты.
+
 ## [1.20.90] — 2026-12-21
 
 ### Изменено

@@ -17,7 +17,7 @@
 #   APPARBITER_DATA_DIR, APPARBITER_LOG_DIR, APPARBITER_CONF
 #   APPARBITER_CURL, APPARBITER_OSASCRIPT, APPARBITER_OPEN
 
-G_VERSION='macos-1.99'
+G_VERSION='macos-1.100'
 G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}"
 G_LOG_DIR="${APPARBITER_LOG_DIR:-$HOME/Library/Logs/AppArbiter}"
 G_CONF="${APPARBITER_CONF:-$G_DATA_DIR/launchers.conf}"
@@ -900,7 +900,7 @@ $_m_line"
 
     _m_gact=$(gate_decide "$G_C_EN" "$_m_verdict" "$G_C_MODE" "$G_C_CODE" "$G_H_EN" "$_m_hup" "$G_H_EXPECT" "$G_ONFAIL")
     if [ "$_m_gact" = 'launch' ]; then
-        gate_dialog "$(gate_success_text "$G_LABEL" "$G_C_EN" "$_m_verdict" "$_m_details" "$G_H_EN" "$_m_hdetail" "$_m_hup" "$G_H_EXPECT")" 'OK' 'OK' "$G_REPORT_SEC" note >/dev/null
+        gate_dialog "$(gate_success_text "$G_LABEL" "$G_C_EN" "$_m_verdict" "$_m_details" "$G_H_EN" "$_m_hdetail" "$_m_hup" "$G_H_EXPECT")" 'Запустить' 'Запустить' "$G_REPORT_SEC" note >/dev/null
         _m_launch=1
         _m_action='launch'
     elif [ "$_m_gact" = 'manual' ]; then
@@ -916,7 +916,7 @@ $_m_line"
     elif [ "$_m_gact" = 'override' ]; then
         gate_dialog "$_m_fail_lines
 
-Проверка не пройдена, но для ярлыка разрешён запуск. Запускаю $G_LABEL через $G_REPORT_SEC секунд." 'OK' 'OK' "$G_REPORT_SEC" caution >/dev/null
+Проверка не пройдена, но для ярлыка разрешён запуск. Запускаю $G_LABEL через $G_REPORT_SEC секунд." 'Запустить' 'Запустить' "$G_REPORT_SEC" caution >/dev/null
         _m_launch=1
         _m_action='override'
     elif [ "$_m_gact" = 'warn' ]; then

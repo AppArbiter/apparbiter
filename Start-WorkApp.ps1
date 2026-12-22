@@ -649,6 +649,12 @@ function Get-SecondsWord([int]$n) {
     return 'секунд'
 }
 
+# Текст хвоста окна с автозапуском: {0} — оставшиеся секунды, {1} — слово «секунда».
+function Format-ReportCountdown([string]$Template, [int]$Seconds) {
+    if ($Seconds -lt 0) { $Seconds = 0 }
+    return $Template.Replace('{0}', [string]$Seconds).Replace('{1}', (Get-SecondsWord $Seconds))
+}
+
 # Действие при успехе проверок: ask — спросить, всё остальное (в т.ч. пустое/чужое) — запустить.
 function Get-SuccessAction([string]$onSuccess) {
     if (([string]$onSuccess).ToLowerInvariant() -eq 'ask') { return 'ask' }
@@ -753,8 +759,9 @@ function Show-Popup([string]$text, [int]$seconds, [string]$title, [int]$flags) {
 }
 
 # Отчёт перед запуском: строки проверок со знаком и цветом (✔ — зелёный, ✘ — красный,
-# значения сервисов — серый), хвост и либо автозакрытие (-AutoCloseSec), либо вопрос
-# Да/Нет (-Question). Возвращает timeout | yes | no | ok.
+# значения сервисов — серый), хвост и либо автозакрытие (-AutoCloseSec) с кнопкой
+# «Запустить» и обратным отсчётом, либо вопрос Да/Нет (-Question).
+# Возвращает timeout | launch | yes | no | ok.
 function Show-Report {
     param(
         [object[]]$Lines, [string]$Tail, [string]$Title,
@@ -805,10 +812,15 @@ function Show-Report {
         $maxW = [Math]::Max($maxW, $sz.Width + 48)
         $y += $sz.Height + 4
     }
+    $tl = $null
     if ($Tail) {
         $y += 6
         $tl = New-Object System.Windows.Forms.Label
-        $tl.Text = $Tail
+        if ($AutoCloseSec -gt 0 -and -not $Question -and $Tail.Contains('{0}')) {
+            $tl.Text = Format-ReportCountdown $Tail $AutoCloseSec
+        } else {
+            $tl.Text = $Tail
+        }
         $tl.AutoSize = $true
         $tl.Location = New-Object System.Drawing.Point 14, $y
         $dlg.Controls.Add($tl)
@@ -837,7 +849,17 @@ function Show-Report {
         $yes.add_Click({ $script:ReportAnswer = 'yes'; $dlg.Close() })
         $no.add_Click({ $script:ReportAnswer = 'no'; $dlg.Close() })
         $y = $by + 32
-    } elseif ($AutoCloseSec -le 0) {
+    } elseif ($AutoCloseSec -gt 0) {
+        # кнопка «Запустить» — немедленный запуск, не дожидаясь таймера
+        $runBtn = New-Object System.Windows.Forms.Button
+        $runBtn.Text = 'Запустить'
+        $runBtn.Size = New-Object System.Drawing.Size 110, 28
+        $runBtn.Location = New-Object System.Drawing.Point ($w - 124), $by
+        $dlg.Controls.Add($runBtn)
+        $dlg.AcceptButton = $runBtn
+        $runBtn.add_Click({ $script:ReportAnswer = 'launch'; $dlg.Close() })
+        $y = $by + 32
+    } else {
         $okBtn = New-Object System.Windows.Forms.Button
         $okBtn.Text = 'OK'
         $okBtn.Size = New-Object System.Drawing.Size 84, 28
@@ -848,14 +870,29 @@ function Show-Report {
         $y = $by + 32
     }
     $dlg.ClientSize = New-Object System.Drawing.Size($w, ($y + 8))
+    $timer = $null
     if ($AutoCloseSec -gt 0 -and -not $Question) {
         $script:ReportAnswer = 'timeout'
+        $script:ReportCountdownTpl = $Tail
+        $script:ReportRemaining = $AutoCloseSec
+        $script:ReportTailLabel = $tl
         $timer = New-Object System.Windows.Forms.Timer
-        $timer.Interval = [Math]::Max($AutoCloseSec, 1) * 1000
-        $timer.add_Tick({ $timer.Stop(); $dlg.Close() })
+        $timer.Interval = 1000
+        $timer.add_Tick({
+            $script:ReportRemaining = $script:ReportRemaining - 1
+            if ($script:ReportRemaining -le 0) {
+                $timer.Stop()
+                $dlg.Close()
+                return
+            }
+            if ($null -ne $script:ReportTailLabel -and ([string]$script:ReportCountdownTpl).Contains('{0}')) {
+                $script:ReportTailLabel.Text = Format-ReportCountdown $script:ReportCountdownTpl $script:ReportRemaining
+            }
+        })
         $timer.Start()
     }
     [void]$dlg.ShowDialog()
+    if ($null -ne $timer) { $timer.Stop(); $timer.Dispose() }
     $dlg.Dispose()
     return $script:ReportAnswer
 }
@@ -993,7 +1030,7 @@ if ($gateAction -eq 'launch') {
         $ans = Show-Report -Lines $reportLines -Tail "Запустить $label?" -Title $title -Question
         if ($ans -eq 'yes') { $launch = $true; $action = 'launch' }
     } else {
-        $tail = "Запускаю $label. Окно закроется через $ReportSeconds $(Get-SecondsWord $ReportSeconds)."
+        $tail = "Запускаю $label. Окно закроется через {0} {1}."
         [void](Show-Report -Lines $reportLines -Tail $tail -Title $title -AutoCloseSec $ReportSeconds)
         $launch = $true
         $action = 'launch'
@@ -1004,7 +1041,7 @@ if ($gateAction -eq 'launch') {
         $ans = Show-Report -Lines $reportLines -Tail "Проверьте вручную и решите: запустить $label?" -Title $title -Question -Icon warning
         if ($ans -eq 'yes') { $launch = $true; $action = 'manual' }
     } elseif ($gateAction -eq 'override') {
-        $tail = "Проверка не пройдена, но для ярлыка разрешён запуск. Запускаю $label через $ReportSeconds $(Get-SecondsWord $ReportSeconds)."
+        $tail = "Проверка не пройдена, но для ярлыка разрешён запуск. Запускаю $label через {0} {1}."
         [void](Show-Report -Lines $reportLines -Tail $tail -Title $title -AutoCloseSec $ReportSeconds -Icon warning)
         $launch = $true
         $action = 'override'

@@ -511,6 +511,15 @@ Check '1.20.86: PersonalRunning/WorkRunning/IsRunning игнорируют Sessi
 Check '1.20.86: ivpn-service в каталоге serviceOnly' ((Read-Text 'clients.catalog.json').Contains('"name": "ivpn-service", "serviceOnly": true'))
 Check '1.20.86: документация про Session 0 guard' ((Read-Text 'docs/ARCHITECTURE.md').Contains('Процессы служб (Session 0) не убиваются') -and (Read-Text 'docs/VPN_CLIENT_CATALOG.md').Contains('IVPN `ivpn-service`') -and (Read-Text 'USER_INSTRUCTIONS.md').Contains('service-process: пропуск'))
 
+Write-Host '--- окно отчёта: кнопка «Запустить» и обратный отсчёт ---'
+$arch90 = Read-Text 'docs/ARCHITECTURE.md'
+Check 'ARCHITECTURE: кнопка «Запустить» и Format-ReportCountdown в §12.4' ($arch90.Contains('Format-ReportCountdown') -and $arch90.Contains('кнопкой «Запустить»') -and $arch90.Contains('обратным'))
+Check 'USER_INSTRUCTIONS: кнопка «Запустить» и обратный отсчёт' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('в нём есть кнопка «Запустить»') -and (Read-Text 'USER_INSTRUCTIONS.md').Contains('обратный отсчёт'))
+Check 'macOS USER_INSTRUCTIONS: кнопка «Запустить»' ((Read-Text 'macos/USER_INSTRUCTIONS.md').Contains('есть кнопка «Запустить»'))
+Check 'TESTING-macOS: кнопка «Запустить»' ((Read-Text 'docs/TESTING-macOS.md').Contains('и кнопка «Запустить»'))
+Check 'AGENT-GUIDE: onSuccess launch с кнопкой и отсчётом' ((Read-Text 'docs/AGENT-GUIDE.md').Contains('с кнопкой «Запустить» и обратным'))
+Check 'macOS AGENT-GUIDE: кнопка «Запустить»' ((Read-Text 'macos/AGENT-GUIDE.md').Contains('имеет кнопку «Запустить»'))
+
 Write-Host '--- поставка ---'
 $dist = Read-Text 'tools/build-dist.py'
 Check 'в архив входит AGENT-GUIDE'   ($dist.Contains('docs/AGENT-GUIDE.md'))
