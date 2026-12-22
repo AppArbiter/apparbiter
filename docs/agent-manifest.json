@@ -105,6 +105,7 @@
       "-Action Status -Json: components.guard = true, task.state = Ready|Running, processes.monitor >= 1",
       "-Action Validate -Json: ok = true (отсутствие launchers.json при установке только Watch — не ошибка: launchers.present = false)",
       "monitor.log: строка 'AppArbiter <версия> started'",
+      "monitor.log: после рестарта при клиенте, работающем дольше минуты, — 'service rule: <клиент> -> <служба> (initially running, up Ns — observe only, service untouched)' и нет 'service: <служба> started'",
       "launcher.log: строка '[launcher] … action=launch' после запуска ярлыка",
       "AppArbiterShortcuts.ps1 -Validate: код 0 для валидного launchers.json, 1 при ошибках валидации, отсутствии файла или битом JSON",
       "Update на чистой машине (нет сторожа и launchers) отказывает с кодом 1 и подсказывает -Action Install"

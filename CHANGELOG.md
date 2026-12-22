@@ -3,6 +3,43 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версия приложения хранится в `$AppVersion` (`AppArbiter.ps1`, `TrayIcon.ps1`, `AppArbiterSetup.ps1`) и дублируется в `README.md`, `docs/ARCHITECTURE.md`, `USER_INSTRUCTIONS.md`.
 
+## [1.20.92] — 2026-12-22
+
+### Исправлено
+- **«Перезапустить монитор» больше не поднимает службу клиента, остановленную им самим —
+  Wi-Fi не падает.** Монитор следит за процессом клиента, а не за состоянием его службы:
+  при каждом своём старте он считал «клиент работает ⇒ служба обязана работать» и после
+  grace запускал службу (`ServiceController.Start()`), даже если клиент остановил её сам
+  (NGate глушит `ngatetunservice` при отключённом VPN). TUN-служба, поднятая под
+  отключённым клиентом, роняла сеть. Теперь при старте монитор запускает службу только
+  для «новичка» — клиента, самый ранний процесс которого стартовал менее чем за 60 с до
+  старта монитора (окно старта `_startupWindowSec`; гонка на входе в Windows); клиент,
+  работающий дольше, наблюдается, служба запускается на переходе «запустилось». Время
+  старта процесса, недоступное для чтения, трактуется как «запущен недавно» (прежнее
+  поведение). Строка `service rule: <клиент> -> <служба> (…)` получила судьбу правила:
+  `initially running, up Ns — service start pending after grace` / `initially running,
+  up Ns — observe only, service untouched` / `initially running, start time unknown —
+  service start pending after grace` / `initially stopped`. Grace, `StopDelay`,
+  `AppStartSettle`, остановка бесхозных служб (политика `manual`) и команда перезапуска
+  не менялись. Документы: совет «мигает Wi-Fi — увеличьте grace» разведён с падением
+  сети при рестарте (`USER_INSTRUCTIONS.md`, `docs/ARCHITECTURE.md` §3, §8.4, §10, §11.5).
+
+### Добавлено
+- **Трей: балуны об операциях монитора со службами и о запуске монитора.** Строки
+  `service: <служба> started|stopped` показываются как «Служба <служба> запущена /
+  остановлена» под заголовком о службах (ранее операции со службами были видны только в
+  логе); строка `AppArbiter <версия> started` — «Монитор запущен (<версия>)» (рестарт
+  занимает ~1 с, иконка не успевает мигнуть). Промежуточные `… will start/stop …`,
+  `already …`, `kept by another owner` балун не дают; при первом чтении лога после старта
+  трея — тоже.
+- **OpenSpec:** виток `service-startup-observe` — `service-sync` (Startup observation window),
+  `tray-ui` (Balloon notifications).
+- **Проверки:** `monitor-guard-test.ps1` 85/85 (статики `ServiceManager.Start` / `OldestStartUtc`),
+  `tray-test.ps1` 112/112 (юнит `Get-NewLogEvents`: виды `svc`/`monitor`), `docs-test`
+  (9 проверок «1.20.92», после архива), `openspec validate --all --strict`; C#-хелпер
+  дополнительно прогнан на настоящих процессах под Roslyn (свежий → pending, старше окна →
+  observe, граница 59/61 с, несколько экземпляров → самый ранний); линтер и leak-check чисты.
+
 ## [1.20.91] — 2026-12-22
 
 ### Добавлено

@@ -223,9 +223,17 @@ $lnk.Save()
 `monitor.log` — запуск, конфликты, службы:
 
 ```text
-2026-12-11 14:37:59.433  [arb]  AppArbiter 1.20.91 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
+2026-12-11 14:37:59.433  [arb]  service rule: ngateclient -> ngatetunservice (initially running, up 7243s — observe only, service untouched)
+2026-12-11 14:37:59.436  [arb]  service rule: Happ -> HappService (initially stopped)
+2026-12-11 14:37:59.533  [arb]  AppArbiter 1.20.92 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
 2026-12-11 14:41:02.115  [arb]  conflict: victim='xray' (pid=5312) [newcomer]
+2026-12-11 14:45:10.010  [arb]  service: HappService started
 ```
+
+- `service rule:` — в скобках судьба правила на старте монитора: `initially running, up Ns — observe only, service untouched`
+  (клиент работает дольше 60 с — службу монитор не трогает до его перезапуска), `initially running, up Ns — service start pending after grace`
+  (клиент стартовал менее 60 с назад — служба будет запущена после grace при необходимости), `initially stopped` (клиент не запущен).
+- `service: <служба> started|stopped` — итоговая операция монитора со службой (трей показывает её балуном).
 
 `launcher.log` — одно решение Gate на строку:
 

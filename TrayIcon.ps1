@@ -12,7 +12,7 @@ Add-Type -AssemblyName System.Drawing
     Write-TrayLog ("исключение UI: {0}" -f $e.Exception.Message)
 })
 
-$AppVersion      = '1.20.91'
+$AppVersion      = '1.20.92'
 $AppName         = 'AppArbiter'
 $AppTitle        = "$AppName $AppVersion"
 # Контакты и ссылки: показываются в «О программе» и совпадают с документацией.
@@ -972,6 +972,24 @@ function Get-NewLogEvents($Lines, $Seen, [bool]$FirstPass) {
         $ms = [regex]::Match($line, 'service-policy:\s+(.+)$')
         if ($ms.Success) {
             $out += [pscustomobject]@{ Kind = 'service'; Victim = ''; Pid = 0; Time = ''; Text = $ms.Groups[1].Value; Line = $line }
+            continue
+        }
+        # 1.20.92: итоговая операция монитора со службой — раньше такие строки балун не давали,
+        # и запуск TUN-службы перед падением Wi-Fi был виден только в логе. Промежуточные
+        # «will start/stop in Ns», already running/stopped и kept by another owner якорем $
+        # отсекаются; service-policy: и service rule: под «service:» не подпадают.
+        $mo = [regex]::Match($line, 'service:\s+(\S+) (started|stopped)$')
+        if ($mo.Success) {
+            $svName = $mo.Groups[1].Value
+            $svText = if ($mo.Groups[2].Value -eq 'started') { "Служба $svName запущена" } else { "Служба $svName остановлена" }
+            $out += [pscustomobject]@{ Kind = 'svc'; Victim = $svName; Pid = 0; Time = ''; Text = $svText; Line = $line }
+            continue
+        }
+        # 1.20.92: строка старта монитора — подтверждение «Запустить»/«Перезапустить монитор».
+        $mv = [regex]::Match($line, 'AppArbiter (\S+) started \(')
+        if ($mv.Success) {
+            $out += [pscustomobject]@{ Kind = 'monitor'; Victim = ''; Pid = 0; Time = ''; Text = $mv.Groups[1].Value; Line = $line }
+            continue
         }
     }
     return $out
@@ -1011,6 +1029,15 @@ function Update-State {
             if ($ev.Time) { $txt = "$txt — $($ev.Time)" }
             $notify.BalloonTipText = $txt
             $notify.ShowBalloonTip(5000)
+            continue
+        }
+        if ($ev.Kind -eq 'monitor') {
+            # 1.20.92: рестарт занимает ~1 с, опрос раз в 2 с — иконка не успевает мигнуть,
+            # и без балуна нажатие «Перезапустить монитор» выглядит как «ничего не произошло».
+            $notify.BalloonTipIcon  = [System.Windows.Forms.ToolTipIcon]::Info
+            $notify.BalloonTipTitle = $AppTitle
+            $notify.BalloonTipText  = "Монитор запущен ($($ev.Text))"
+            $notify.ShowBalloonTip(3000)
             continue
         }
         $msg = $ev.Text

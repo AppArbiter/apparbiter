@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.0
 $ErrorActionPreference = 'SilentlyContinue'
 
-$AppVersion = '1.20.91'
+$AppVersion = '1.20.92'
 
 # Один экземпляр монитора (имя совпадает с проверкой в TrayIcon.ps1)
 $mutex = New-Object System.Threading.Mutex($false, 'Global\AppArbiterMonitor_v1')
@@ -1782,6 +1782,11 @@ public static class ServiceManager
     private static DateTime _startedAt;
     private static int _stopDelaySec;
     private static int _appStartSettleSec;
+    // Окно старта (1.20.92): сколько секунд после своего старта процесс клиента считается
+    // «новичком», для которого монитор запускает службу после grace. Покрывает гонку на входе
+    // в Windows (клиент из автозагрузки стартует раньше подписки монитора) и не задевает
+    // рестарт монитора при давно работающем клиенте. Константа: настраивать нечего.
+    private const int _startupWindowSec = 60;
     private static volatile bool _running;
     private static readonly object _lock = new object();
 
@@ -1794,6 +1799,36 @@ public static class ServiceManager
         for (int i = 0; i < appNames.Length && i < serviceNames.Length; i++)
         {
             bool running = IsProcessRunning(appNames[i]);
+            // Окно старта (1.20.92): отложенный старт службы после grace планируется только
+            // «новичку» — клиенту, самый ранний процесс которого стартовал не позже чем за
+            // _startupWindowSec до старта монитора (гонка на входе в Windows: клиент успел
+            // стартовать до подписки). Клиент, работающий дольше, только наблюдается: его
+            // служба могла быть остановлена им самим (NGate глушит TUN-службу при отключении
+            // VPN), и принудительный старт при каждом рестарте монитора ронял сеть.
+            // Время старта не прочитано — поведение прежнее (старт после grace).
+            bool adopt;
+            string fate;
+            if (!running)
+            {
+                adopt = false;
+                fate = "initially stopped";
+            }
+            else
+            {
+                DateTime? oldest = OldestStartUtc(appNames[i]);
+                if (oldest == null)
+                {
+                    adopt = true;
+                    fate = "initially running, start time unknown — service start pending after grace";
+                }
+                else
+                {
+                    int upSec = (int)Math.Max(0, (DateTime.UtcNow - oldest.Value).TotalSeconds);
+                    adopt = upSec < _startupWindowSec;
+                    fate = "initially running, up " + upSec + "s — "
+                         + (adopt ? "service start pending after grace" : "observe only, service untouched");
+                }
+            }
             _rules.Add(new Rule
             {
                 AppName = appNames[i],
@@ -1801,10 +1836,9 @@ public static class ServiceManager
                 WasRunning = running,
                 LastChangeTime = DateTime.MinValue,
                 PendingStop = false,
-                PendingStart = running
+                PendingStart = adopt
             });
-            ProcessGuard.Log("service rule: " + appNames[i] + " -> " + serviceNames[i]
-                + " (initially " + (running ? "running" : "stopped") + ")");
+            ProcessGuard.Log("service rule: " + appNames[i] + " -> " + serviceNames[i] + " (" + fate + ")");
         }
         _startedAt = DateTime.UtcNow;
         _running = true;
@@ -1898,6 +1932,30 @@ public static class ServiceManager
     {
         try { return Process.GetProcessesByName(name).Length > 0; }
         catch { return false; }
+    }
+
+    // Самое раннее время старта GUI-процессов клиента (процессы служб, Session 0, не в счёт)
+    // в UTC. null — время не прочитано (клиент только что закрылся, защищённый процесс,
+    // чужой сеанс); вызывающий трактует null как «запущен недавно» — прежнее поведение.
+    private static DateTime? OldestStartUtc(string appName)
+    {
+        DateTime? oldest = null;
+        try
+        {
+            foreach (var p in Process.GetProcessesByName(appName))
+            {
+                try
+                {
+                    if (p.SessionId == 0) continue;
+                    DateTime st = p.StartTime.ToUniversalTime();
+                    if (oldest == null || st < oldest) oldest = st;
+                }
+                catch { return null; }
+                finally { p.Dispose(); }
+            }
+        }
+        catch { return null; }
+        return oldest;
     }
 
     // Служба может принадлежать нескольким программам: пока жива хоть одна другая,

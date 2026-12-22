@@ -61,22 +61,13 @@ Grace period только откладывает запуск службы на 
   работающем трее (после «Запустить»/«Перезапустить»); на входе в Windows строка
   обычно уже в логе к старту трея и подавляется FirstPass.
 
-# Решения, которые нужно подтвердить
+# Решения (согласованы с пользователем)
 
-1. Старт служб при (ре)старте монитора:
-   - **A (рекомендация)** — окно старта 60 с, как описано в What Changes;
-   - **B** — никогда не поднимать службу при старте монитора, только на переходе
-     «клиент запущен» (проще, но клиент, стартовавший до монитора, останется без
-     службы до своего перезапуска);
-   - **C** — код не менять, добавить задержку в команду перезапуска и балун
-     (проблему не решает: службу поднимает новый монитор после grace).
-2. Состав балунов:
-   - **A (рекомендация)** — операции со службами + «Монитор запущен (<версия>)»;
-   - **B** — только операции со службами;
-   - **C** — только «Монитор запущен».
-
-Дельты написаны под вариант 1A/2A; при выборе 1B дельта `service-sync` упрощается
-(окно не нужно), при 2B/2C — сокращается `tray-ui`.
+1. Старт служб при (ре)старте монитора — **A, окно старта 60 с**, как описано в
+   What Changes. Отклонены: B (никогда не поднимать при старте — клиент, стартовавший
+   до монитора, остался бы без службы) и C (задержка в команде перезапуска — службу
+   поднимает новый монитор после grace, пауза ничего не меняет).
+2. Состав балунов — **A, оба**: операции со службами + «Монитор запущен (<версия>)».
 
 # Out of Scope
 
@@ -101,53 +92,41 @@ Grace period только откладывает запуск службы на 
 
 ## Spec Verification
 
-Дата: 2026-12-22. Вердикт: FAIL — открыты развилки 1 и 2 (раздел выше), код до
-ответа пользователя не меняется. Структура и сверка с кодом замечаний не имеют.
+Дата: 2026-12-22. Вердикт: PASS — решения 1A/2A получены, замечаний по структуре и
+сверке с кодом нет.
 
 Команды:
 
 - `npx --yes @fission-ai/openspec@2.4.1 validate service-startup-observe --strict` — valid.
-- `python3 tools/openspec-check.py --self-test` — ok.
-- `python3 tools/openspec-check.py` — ошибок 0; предупреждения — только маркеры
-  «нужно подтвердить» в этом proposal (снимаются после решений).
+- `python3 tools/openspec-check.py --self-test` — ok (4 проверок).
+- `python3 tools/openspec-check.py` — ошибок 0, предупреждений 0.
 
 Сверка с кодом:
 
-- `AppArbiter.ps1:1788–1815` — `ServiceManager.Start`: `IsProcessRunning` (`:1796`),
-  `PendingStart = running` (`:1804`), строка `service rule: … (initially running|stopped)` (`:1806–1807`);
-- `:1897–1901` — `IsProcessRunning` без фильтра сеанса; `:1427–1437` —
-  `ProcessGuard.IsServiceSession` (`SessionId == 0`);
-- `:1929–1954` — `PollLoop`: `inStartupGrace`, исполнение `PendingStart` после grace;
-  `:1985–2019` — `ControlService`: строки `service: <svc> already running` (`:1995`),
-  `started` (`:2000`), `already stopped` (`:2006`), `stopped` (`:2011`);
-- `:2034` — `AppArbiter $AppVersion started (…)`; `:2036–2040` — стартовая сверка
-  после grace (`Invoke-ServicePolicySweep` → `ReconcileIdle`).
-- `TrayIcon.ps1:957–978` — `Get-NewLogEvents` (regex `conflict:`, `service-policy:`,
-  `FirstPass`); `:980–1034` — `Update-State` (балуны конфликта/служб);
-  `:715–727` — `Get-ElevatedCommand` (не меняется).
-- `tools/tray-test.ps1:214–238` — юнит `Get-NewLogEvents` (AST);
-  `tools/monitor-guard-test.ps1:17–31` — `Get-Method` (только `private static`),
-  `:41`, `:70–85` — статики `PollLoop`.
-- Документы: `docs/ARCHITECTURE.md` §3 (`:128` grace и список переходов
-  ServiceManager), §7 (`:477` `service rule:`), §8.4 (`:565–567`), §10 (`:666`),
-  §11.5 (`:699–700`); `USER_INSTRUCTIONS.md` (`:316`, `:377`, `:380`, `:720–721`,
-  `:734–735`, `:776`); `docs/AGENT-GUIDE.md` (`:226`, пример `monitor.log`);
-  `docs/agent-manifest.json` (`:107`, критерий проверки).
-- Новые имена: `_startupWindowSec`, `OldestStartUtc` (C# в `AppArbiter.ps1`), виды
-  событий `svc`/`monitor` в `Get-NewLogEvents` (`TrayIcon.ps1`) — помечены как новые.
+- `AppArbiter.ps1` `ServiceManager.Start`: `IsProcessRunning`, `PendingStart = running`
+  (до правки — `:1804`), строка `service rule: … (initially running|stopped)`;
+- `IsProcessRunning` без фильтра сеанса; `ProcessGuard.IsServiceSession` (`SessionId == 0`);
+- `PollLoop`: `inStartupGrace`, исполнение `PendingStart` после grace (не менялся);
+  `ControlService`: строки `service: <svc> already running` / `started` / `already stopped` / `stopped`;
+- `AppArbiter $AppVersion started (…)`; стартовая сверка после grace (`Invoke-ServicePolicySweep` → `ReconcileIdle`,
+  остановка бесхозной службы пишет только `service-policy:` — дублей балунов нет);
+- `TrayIcon.ps1` `Get-NewLogEvents` (regex `conflict:`, `service-policy:`, `FirstPass`) и `Update-State`
+  (балуны конфликта/служб); `Get-ElevatedCommand` не меняется.
+- `tools/tray-test.ps1` — юнит `Get-NewLogEvents` (AST); `tools/monitor-guard-test.ps1` — `Get-Method`
+  (только `private static`, поэтому `Start`/`OldestStartUtc` вырезаются отдельными регулярками).
+- Документы: `docs/ARCHITECTURE.md` §3, §4.4, §7, §8.4, §10, §11.5; `USER_INSTRUCTIONS.md`
+  (меню трея, grace period, устранение неполадок, ServiceManager); `docs/AGENT-GUIDE.md` (пример `monitor.log`);
+  `docs/agent-manifest.json` (критерий проверки); `tools/docs-test.ps1`.
+- Новые имена: `_startupWindowSec`, `OldestStartUtc` (C# в `AppArbiter.ps1`), виды событий
+  `svc`/`monitor` в `Get-NewLogEvents` (`TrayIcon.ps1`).
 
 Карта сценарий → проверка:
 
-- `Client already running at monitor start`, `Client started just before monitor`,
-  `Client start time unreadable` (service-sync) → `tools/monitor-guard-test.ps1`:
-  статика `ServiceManager.Start` (`PendingStart = adopt`, вызов `OldestStartUtc`,
-  `_startupWindowSec = 60`, обе строки судьбы правила, отсутствие
-  `PendingStart = running`) и тела `OldestStartUtc` (`StartTime`, `SessionId == 0`);
-  живая проверка на Windows — рестарт при отключённом VPN (нет
-  `service: ngatetunservice started`, Wi-Fi жив).
-- `Service operation balloon`, `Monitor started balloon` (tray-ui) →
-  `tools/tray-test.ps1`: юнит `Get-NewLogEvents` (строки `service: … started/stopped`,
-  `AppArbiter … started`, отрицательные случаи) + статика `Update-State` (тексты
-  балунов).
-- Документы → `tools/docs-test.ps1` (новые фразы в `USER_INSTRUCTIONS.md` /
-  `docs/ARCHITECTURE.md`).
+- `Client already running at monitor start`, `Client started just before monitor`, `Client start time unreadable`
+  (service-sync) → `tools/monitor-guard-test.ps1` (85/85): статика `ServiceManager.Start` и тела `OldestStartUtc`;
+  поведенческая проверка C#-хелпера на настоящих процессах под Roslyn (свежий → pending, старше окна → observe,
+  граница 59/61 с, несколько экземпляров → самый ранний) и компиляция настоящего `Start` с заглушками — строки
+  `service rule:` совпали со спекой; живая проверка на Windows — задача 6.1.
+- `Service operation balloon`, `Monitor started balloon` (tray-ui) → `tools/tray-test.ps1` (112/112): юнит
+  `Get-NewLogEvents` (положительные/отрицательные строки, FirstPass) + статика `Update-State`.
+- Документы → `tools/docs-test.ps1` (9 новых проверок «1.20.92: …»).

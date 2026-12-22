@@ -528,6 +528,21 @@ Check 'в macOS-архив входит USER_INSTRUCTIONS' ($dist.Contains('maco
 Check 'в архив входит ARCHITECTURE' ($dist.Contains('docs/ARCHITECTURE.md'))
 
 Write-Host ''
+Write-Host '--- 1.20.92: окно старта и балуны трея ---'
+$arb92 = Read-Text 'AppArbiter.ps1'
+$ui92  = Read-Text 'USER_INSTRUCTIONS.md'
+$arch92 = Read-Text 'docs/ARCHITECTURE.md'
+Check '1.20.92: AppArbiter — окно старта 60 с и OldestStartUtc' ($arb92.Contains('private const int _startupWindowSec = 60;') -and $arb92.Contains('private static DateTime? OldestStartUtc(string appName)') -and -not $arb92.Contains('PendingStart = running'))
+Check '1.20.92: TrayIcon — события svc и monitor' ($tray.Contains("Kind = 'svc'") -and $tray.Contains("Kind = 'monitor'") -and $tray.Contains('Монитор запущен ($($ev.Text))'))
+Check '1.20.92: USER_INSTRUCTIONS — окно старта в описании grace' ($ui92.Contains('стартовал менее чем за 60 секунд до старта монитора (окно старта)'))
+Check '1.20.92: USER_INSTRUCTIONS — устранение неполадок: сеть падает при рестарте' ($ui92.Contains('**При рестарте монитора сеть падает совсем') -and $ui92.Contains('**При рестарте монитора мигает Wi-Fi (2–5 секунд, потом возвращается).**'))
+Check '1.20.92: USER_INSTRUCTIONS — балуны трея после запуска/рестарта' ($ui92.Contains('балун «Монитор запущен (<версия>)», операции'))
+Check '1.20.92: ARCHITECTURE — окно старта в §3 и §10' ($arch92.Contains('- **Окно старта (1.20.92)**') -and $arch92.Contains('| **Окно старта 60 с (1.20.92)** |'))
+Check '1.20.92: ARCHITECTURE — регрессия §11.5 и балуны §4.4' ($arch92.Contains('1.20.92, рестарт при давно работающем клиенте') -and $arch92.Contains('балун «Монитор запущен (<версия>)» под заголовком приложения'))
+Check '1.20.92: AGENT-GUIDE — судьба правила в service rule' ((Read-Text 'docs/AGENT-GUIDE.md').Contains('observe only, service untouched') -and (Read-Text 'docs/AGENT-GUIDE.md').Contains('service: <служба> started|stopped'))
+Check '1.20.92: manifest — критерий проверки окна старта' ((Read-Text 'docs/agent-manifest.json').Contains('observe only, service untouched'))
+
+Write-Host ''
 Write-Host ("итог: {0}/{1}" -f $script:pass, ($script:pass + $script:fail))
 if ($script:fail -gt 0) { exit 1 }
 exit 0

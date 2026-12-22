@@ -194,5 +194,36 @@ Ok 'WorkRunning пропускает процесс службы' ($workRun86.Co
 Ok 'IsRunning не считает процесс службы запущенным GUI' ($isRun86.Contains('if (!IsServiceSession(pid)) return true;'))
 Ok 'KillNewcomer/KillAndWarn/KillFirstAmbiguous защищены' ($killNew.Contains('if (IsServiceSession(pid))') -and $killWarn.Contains('if (IsServiceSession(pid))') -and $killAmb.Contains('if (IsServiceSession(pid))'))
 
+Write-Host '--- 1.20.92: окно старта — при рестарте монитор не поднимает службу давно работающего клиента ---'
+# ServiceManager.Start — public static, OldestStartUtc возвращает DateTime?: под Get-Method
+# (только private static, тип без «?») не попадают — тело вырезаем по сигнатуре.
+function Get-CSharpBody([string]$sigPattern) {
+    $m = [regex]::Match($src, $sigPattern)
+    if (-not $m.Success) { return '' }
+    $i = $m.Index + $m.Length - 1
+    $depth = 0
+    $sb = New-Object System.Text.StringBuilder
+    for ($k = $i; $k -lt $src.Length; $k++) {
+        $ch = $src[$k]
+        [void]$sb.Append($ch)
+        if ($ch -eq '{') { $depth++ }
+        elseif ($ch -eq '}') { $depth--; if ($depth -eq 0) { break } }
+    }
+    return $sb.ToString()
+}
+$start92 = Get-CSharpBody 'public static void Start\(string\[\] appNames[^\{]*\{'
+Ok 'ServiceManager.Start: тело найдено' ($start92.Length -gt 0)
+Ok 'Start: безусловного старта службы для работающего клиента нет' (-not $src.Contains('PendingStart = running'))
+Ok 'Start: PendingStart = adopt (только новичок)' ($start92.Contains('PendingStart = adopt'))
+Ok 'Start: время старта клиента через OldestStartUtc' ($start92.Contains('OldestStartUtc(appNames[i])'))
+Ok 'Start: окно старта — константа 60 с, сравнение upSec < окно' ($src.Contains('private const int _startupWindowSec = 60;') -and $start92.Contains('upSec < _startupWindowSec'))
+Ok 'Start: судьба правила в строке service rule: (pending after grace / observe only / start time unknown / initially stopped)' ($start92.Contains('service start pending after grace') -and $start92.Contains('observe only, service untouched') -and $start92.Contains('start time unknown') -and $start92.Contains('"initially stopped"'))
+Ok 'Start: судьба пишется в service rule: вместо (initially running)' ($start92.Contains('" (" + fate + ")"') -and -not $start92.Contains('(initially " + (running'))
+$oldest92 = Get-CSharpBody 'private static DateTime\? OldestStartUtc\(string appName\)\s*\{'
+Ok 'OldestStartUtc: тело найдено' ($oldest92.Length -gt 0)
+Ok 'OldestStartUtc: StartTime в UTC, процессы служб (Session 0) пропускаются' ($oldest92.Contains('p.StartTime.ToUniversalTime()') -and $oldest92.Contains('if (p.SessionId == 0) continue;'))
+Ok 'OldestStartUtc: непрочитанное время -> null (правило ведёт себя как раньше)' ($oldest92 -match 'catch\s*\{\s*return null;' -and $oldest92.Contains('finally { p.Dispose(); }'))
+Ok 'PollLoop не менялся: PendingStart исполняется после grace' ($poll -match 'if \(!inStartupGrace && rule\.PendingStart')
+
 Write-Host "итог: $script:pass ok, $script:fail FAIL"
 if ($script:fail -gt 0) { exit 1 }

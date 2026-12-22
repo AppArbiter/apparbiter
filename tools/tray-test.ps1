@@ -237,6 +237,32 @@ Ok 'прочие строки и пустые — не события' ($ev6.Cou
 $upd54 = [regex]::Match($src, '(?s)function Update-State \{.*?\n\}').Value
 Ok 'Update-State: события через Get-NewLogEvents с firstLogPass' ($upd54.Contains('$logEvents = @(Get-NewLogEvents $logLines $script:seenLogEvents $script:firstLogPass)') -and $upd54.Contains('$script:firstLogPass = $false'))
 Ok 'Update-State: балун конфликта — жертва/PID/время, не сырая строка' ($upd54.Contains('$txt = "$($ev.Victim) (PID $($ev.Pid))"') -and -not $upd54.Contains('$notify.BalloonTipText  = $line'))
+
+Write-Host '--- 1.20.92: балуны об операциях монитора со службами и о запуске монитора ---'
+$svStart = '2026-12-22 15:43:20.731  [arb]  service: ngatetunservice started'
+$ev92a = @(Get-NewLogEvents @($svStart) $seen54 $false)
+Ok 'service: <svc> started -> событие svc «Служба <svc> запущена»' ($ev92a.Count -eq 1 -and $ev92a[0].Kind -eq 'svc' -and $ev92a[0].Text -eq 'Служба ngatetunservice запущена')
+$svStop = '2026-12-22 15:44:00.000  [arb]  service: HappService stopped'
+$ev92b = @(Get-NewLogEvents @($svStop) $seen54 $false)
+Ok 'service: <svc> stopped -> событие svc «Служба <svc> остановлена»' ($ev92b.Count -eq 1 -and $ev92b[0].Kind -eq 'svc' -and $ev92b[0].Text -eq 'Служба HappService остановлена')
+$svNoise = @(
+    '2026-12-22 15:43:10.100  [arb]  service: ngatetunservice already running',
+    '2026-12-22 15:43:10.200  [arb]  service: ngatetunservice already stopped',
+    '2026-12-22 15:43:10.300  [arb]  service: Happ started, will start HappService in 1s',
+    '2026-12-22 15:43:10.400  [arb]  service: Happ exited, will stop HappService in 2s',
+    '2026-12-22 15:43:10.500  [arb]  service: ngatetunservice kept by another owner, not stopping',
+    '2026-12-22 15:43:10.600  [arb]  service rule: Happ -> HappService (initially running, up 90s — observe only, service untouched)'
+)
+$ev92c = @(Get-NewLogEvents $svNoise $seen54 $false)
+Ok 'service: промежуточные строки и service rule: не события (балун не дают)' ($ev92c.Count -eq 0)
+$mnStart = '2026-12-22 15:45:51.495  [arb]  AppArbiter 1.20.92 started (event-driven; active: NGate, IVA Connect; services: ngatetunservice)'
+$ev92d = @(Get-NewLogEvents @($mnStart) $seen54 $false)
+Ok 'AppArbiter <версия> started -> событие monitor с версией' ($ev92d.Count -eq 1 -and $ev92d[0].Kind -eq 'monitor' -and $ev92d[0].Text -eq '1.20.92')
+$seen92 = New-Object 'System.Collections.Generic.HashSet[string]'
+$ev92e = @(Get-NewLogEvents @($svStart, $mnStart) $seen92 $true)
+Ok 'первый проход (FirstPass): новые виды тоже молчат' ($ev92e.Count -eq 0 -and $seen92.Count -eq 2)
+Ok 'Update-State: событие monitor -> балун «Монитор запущен (<версия>)»' ($upd54.Contains("if (`$ev.Kind -eq 'monitor')") -and $upd54.Contains('Монитор запущен ($($ev.Text))'))
+Ok 'Update-State: событие svc идёт под заголовком о службах (ветка service без конфликта)' ($upd54.Contains("if (`$ev.Kind -eq 'conflict')") -and $upd54.IndexOf("if (`$ev.Kind -eq 'monitor')") -lt $upd54.IndexOf('$notify.BalloonTipTitle = "${AppTitle}: службы"'))
 Ok 'старого seenConflicts/seenServicePolicy больше нет' (-not $src.Contains('seenConflicts') -and -not $src.Contains('seenServicePolicy'))
 Ok 'прунинг: Clear + перезаполнение текущим хвостом' ($upd54.Contains('$script:seenLogEvents.Clear()') -and $upd54.Contains('foreach ($l in $logLines) { [void]$script:seenLogEvents.Add($l) }'))
 Ok 'Get-LogTail: читает последние 64 КБ (Seek с конца)' ($src.Contains('$take = [Math]::Min([int64]$len, [int64]65536)') -and $src.Contains('[System.IO.SeekOrigin]::Begin'))
