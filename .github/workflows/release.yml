@@ -50,6 +50,9 @@ jobs:
             exit 1
           fi
 
+      - name: Проверить отсутствие незаархивированных витков OpenSpec
+        run: python3 tools/release-check.py --fail-on-pending
+
       - name: Собрать дистрибутивы Windows и macOS
         run: |
           # build-dist.py запрещает --out внутри репозитория (находка 06): только $RUNNER_TEMP

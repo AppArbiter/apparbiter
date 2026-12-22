@@ -59,10 +59,22 @@
 - `openspec/changes/<id>/` — одно изменение: `proposal.md`, `specs/` (дельты ADDED/MODIFIED/REMOVED/RENAMED), `design.md`, `tasks.md`.
 - Любое изменение поведения начинается с `/openspec-propose "<что и зачем>"` (или `openspec new change <id>`), затем ревью дельты, затем `/openspec-apply-change`, затем `/openspec-archive-change` (сливает дельту в `openspec/specs/`).
 - Дельта и `tasks.md` коммитятся до старта реализации, чтобы их видели все воркеры и worktree.
-- Архив — в том же коммите, что bump версии и CHANGELOG. Перед тегом `openspec list` должен быть пуст: проверяет `python3 tools/release-check.py --fail-on-pending`.
-- Структуру проверяет CI: `openspec validate --all --strict` и `python3 tools/openspec-check.py` (SHALL и сценарий у каждого требования, Purpose не TBD, `superseded_by` не в никуда).
+- Архив — в том же коммите, что bump версии и CHANGELOG. Перед тегом `openspec list` должен быть пуст: проверяет `python3 tools/release-check.py --fail-on-pending` (шаг `release.yml`).
+- Структуру проверяет CI: `openspec validate --all --strict` и `python3 tools/openspec-check.py` (SHALL и сценарий у каждого требования, Purpose не TBD, `superseded_by` не в никуда, пересечение pending-витков по одному требованию, ссылки на файлы, маркеры нерешённых решений).
+- Перед реализацией — **верификация спецификации (Spec Gate)**: до правки кода виток проходит `openspec validate <id> --strict`, `python3 tools/openspec-check.py --self-test` и `python3 tools/openspec-check.py`, затем сверку с кодом: каждое упомянутое имя файла/функции/параметра/ключа/дефолта/строки лога проверяется grep’ом или помечается как новое; каждое утверждение о текущем поведении сверяется с кодом, а не с документацией. Нерешённые развилки выписываются в `proposal.md` разделом «Решения, которые нужно подтвердить» (вариант + рекомендация); без ответа пользователя код не меняется. Итог — вердикт PASS/FAIL и раздел `## Spec Verification` в `proposal.md`; без PASS этап apply не начинается.
 - `docs/ARCHITECTURE.md` обновляется для архитектурных решений, ограничений и regression checklist (§11); нормативные сценарии поведения живут в `openspec/specs/`.
 - Структурные заголовки и SHALL/MUST — на английском; текст — на русском (см. `openspec/config.yaml`).
+
+## Актуализация документации после изменения
+
+После правки поведения обновляются ВСЕ затронутые слои; список обязательных файлов определяется поверхностью изменения, а не памятью:
+
+- нормативное поведение — дельта и `openspec/specs/` (через archive), `docs/ARCHITECTURE.md` (архитектура, решения, ограничения, бэклог, regression checklist §11);
+- пользовательские сценарии — `USER_INSTRUCTIONS.md`, `docs/QUICKSTART.md`, `README.md` (состав поставки = `LAYOUT`/`MACOS_LAYOUT`), для macOS — `macos/USER_INSTRUCTIONS.md`, `macos/QUICKSTART.md`, `docs/TESTING-macOS.md`;
+- агентский контракт — `docs/AGENT-GUIDE.md`, `docs/agent-manifest.json`, `macos/AGENT-GUIDE.md` (команды, параметры, коды выхода, форматы, файлы, критерии проверки, safety/unknown);
+- конфиги, ярлыки, логи, UI — соответствующие разделы `ARCHITECTURE`, `USER_INSTRUCTIONS`, `AGENT-GUIDE`, `docs/VPN_CLIENT_CATALOG.md`; новый runtime-файл — `$ArbRuntimeFiles` в `AppArbiter.Acl.ps1`, `LAYOUT` в `tools/build-dist.py`, `required` в `.github/workflows/release.yml`, меню трея, `README.md`;
+- каждый новый факт в доках закрепляется проверкой в `tools/docs-test.ps1`; после правок — `pwsh -NoProfile -File tools/docs-test.ps1`; старые значения и формулировки ищутся grep’ом по репозиторию (кроме `CHANGELOG.md`, `openspec/changes/archive/`, `dist*`);
+- правка доков, входящих в поставку, — тоже патч-релиз (bump + CHANGELOG + пересборка dist).
 
 ## Публичный репозиторий: без внутренних данных
 

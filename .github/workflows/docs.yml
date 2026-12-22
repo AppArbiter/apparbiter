@@ -113,7 +113,9 @@ jobs:
         run: npx --yes @fission-ai/openspec@2.4.1 validate --all --strict
 
       - name: Структура OpenSpec (локальные проверки)
-        run: python3 tools/openspec-check.py
+        run: |
+          python3 tools/openspec-check.py --self-test
+          python3 tools/openspec-check.py
 
       - name: Сверка с опубликованным релизом
         run: python3 tools/release-check.py
