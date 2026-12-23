@@ -11,7 +11,7 @@
 # INCY, Pepper VPN, HitVPN. Citrix исключён. Любую другую программу можно
 # обернуть флагами --app или через диалог установщика.
 
-G_VERSION='macos-1.102'
+G_VERSION='macos-1.103'
 G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}"
 G_LOG_DIR="${APPARBITER_LOG_DIR:-$HOME/Library/Logs/AppArbiter}"
 G_CONF="${APPARBITER_CONF:-$G_DATA_DIR/launchers.conf}"
@@ -304,7 +304,7 @@ ask_guard_questions() {
     fi
     _g_port=443
     if [ "$_g_method" != 'ping' ]; then
-        printf 'Порт [443]: '
+        printf 'Порт (Enter — 443): '
         read -r _g_p
         if [ -n "$_g_p" ]; then _g_port=$_g_p; fi
         if gate_bad_field "$_g_port"; then

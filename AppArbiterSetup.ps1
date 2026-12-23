@@ -35,7 +35,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.93'
+$AppVersion   = '1.20.94'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -1480,7 +1480,7 @@ function New-GuardCheck([string]$method, [string]$guardHost, [int]$port, [string
 }
 
 function Resolve-PersonalGuardConsole {
-    Show-Info 'Ярлык личного VPN — отдельный ярлык для Happ или INCY.'
+    Show-Info 'Ярлык личного VPN — отдельный ярлык для программы из личной группы каталога.'
     Show-Info '  создаётся один ярлык на рабочем столе; проверка — доступность рабочего хоста.'
     Show-Info 'Он не запустит личный VPN, если рабочий VPN уже включён: Gate проверяет рабочий'
     Show-Info 'хост, который виден только из-под рабочего VPN, и требует, чтобы хост был НЕдоступен.'
@@ -1529,7 +1529,7 @@ function Resolve-PersonalGuardConsole {
 
     $port = 443
     if ($method -ne 'ping') {
-        $p = Read-Host 'Порт [443]'
+        $p = Read-Host 'Порт (Enter — 443)'
         $pn = 0
         if ([int]::TryParse((([string]$p) -replace '\s', ''), [ref]$pn) -and $pn -ge 1 -and $pn -le 65535) { $port = $pn }
     }
@@ -1728,7 +1728,7 @@ function Select-LaunchersGui([string]$StepTitle) {
         $helpText = @(
             'Ярлык личного VPN',
             '',
-            'Это отдельный ярлык для программы из личного списка (Happ, INCY). Он нужен,',
+            'Это отдельный ярлык для программы из личной группы каталога. Он нужен,',
             'чтобы личный VPN не поднялся, пока работает рабочий: два туннеля конфликтуют.',
             '',
             'Как работает проверка:',

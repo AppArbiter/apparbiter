@@ -442,6 +442,8 @@ Check 'openspec-check: ссылки на файлы' ((Read-Text 'tools/openspec
 Check 'openspec-check: маркеры решений' ((Read-Text 'tools/openspec-check.py').Contains('маркер нерешённого решения'))
 Check 'конструктор: личный VPN помечается guard' ((Read-Text 'AppArbiterShortcuts.ps1').Contains('$Entry.guard'))
 Check 'пример хоста: подсказка Конструктора и руководство — mob22.example.com' ((Read-Text 'AppArbiterShortcuts.ps1').Contains('Например: mob22.example.com или https://mob22.example.com/health') -and (Read-Text 'USER_INSTRUCTIONS.md').Contains('mob22.example.com') -and -not (Read-Text 'USER_INSTRUCTIONS.md').Contains('host22.example.com'))
+Check 'руководства: личный ярлык — из личной группы каталога, без пары Happ/INCY' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('личной группы каталога') -and (Read-Text 'docs/QUICKSTART.md').Contains('личной группы каталога') -and -not (Read-Text 'USER_INSTRUCTIONS.md').Contains('Happ или INCY') -and -not (Read-Text 'docs/QUICKSTART.md').Contains('Happ или INCY'))
+Check 'руководство: таймаут сторожа — 3 с (как New-GuardCheck)' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('таймаут проверки — 3 с'))
 Check 'удаление снимает ярлык конструктора' ((Read-Text 'AppArbiterSetup.ps1').Contains('Конструктор ярлыков.lnk'))
 Check 'трей: пункт конструктора привязан к Gate' ((Read-Text 'TrayIcon.ps1').Contains('ScriptDir ''launchers'''))
 Check 'лог установщика пишется' ((Read-Text 'AppArbiterSetup.ps1').Contains('Write-InstallLog'))
