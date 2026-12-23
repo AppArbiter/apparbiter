@@ -11,7 +11,7 @@
 # INCY, Pepper VPN, HitVPN. Citrix исключён. Любую другую программу можно
 # обернуть флагами --app или через диалог установщика.
 
-G_VERSION='macos-1.101'
+G_VERSION='macos-1.102'
 G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}"
 G_LOG_DIR="${APPARBITER_LOG_DIR:-$HOME/Library/Logs/AppArbiter}"
 G_CONF="${APPARBITER_CONF:-$G_DATA_DIR/launchers.conf}"
@@ -292,7 +292,7 @@ ask_guard_questions() {
         2) _g_method='ping' ;;
         3) _g_method='http' ;;
     esac
-    printf 'Рабочий хост (имя или IP): '
+    printf 'Рабочий хост (имя или IP, например mob22.example.com): '
     read -r _g_host
     if [ -z "$_g_host" ]; then
         printf 'Хост не указан — проверка не включена.\n'

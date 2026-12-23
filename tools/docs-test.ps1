@@ -441,6 +441,7 @@ Check 'openspec-check: пересечение витков' ((Read-Text 'tools/o
 Check 'openspec-check: ссылки на файлы' ((Read-Text 'tools/openspec-check.py').Contains('не найден в репозитории'))
 Check 'openspec-check: маркеры решений' ((Read-Text 'tools/openspec-check.py').Contains('маркер нерешённого решения'))
 Check 'конструктор: личный VPN помечается guard' ((Read-Text 'AppArbiterShortcuts.ps1').Contains('$Entry.guard'))
+Check 'пример хоста: подсказка Конструктора и руководство — mob22.example.com' ((Read-Text 'AppArbiterShortcuts.ps1').Contains('Например: mob22.example.com или https://mob22.example.com/health') -and (Read-Text 'USER_INSTRUCTIONS.md').Contains('mob22.example.com') -and -not (Read-Text 'USER_INSTRUCTIONS.md').Contains('host22.example.com'))
 Check 'удаление снимает ярлык конструктора' ((Read-Text 'AppArbiterSetup.ps1').Contains('Конструктор ярлыков.lnk'))
 Check 'трей: пункт конструктора привязан к Gate' ((Read-Text 'TrayIcon.ps1').Contains('ScriptDir ''launchers'''))
 Check 'лог установщика пишется' ((Read-Text 'AppArbiterSetup.ps1').Contains('Write-InstallLog'))

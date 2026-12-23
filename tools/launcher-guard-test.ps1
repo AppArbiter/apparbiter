@@ -166,7 +166,7 @@ Ok 'карточка: тип меняет разметку (Update-CardLayout)' 
 Ok 'карточка: при сохранении тип задаёт единственную проверку' ($ctorSrc70.Contains('$isWork = [bool]$rbTypeWork.Checked') -and $ctorSrc70.Contains('enabled = $isWork; mode = $mode; code = $code') -and $ctorSrc70.Contains('enabled = (-not $isWork); method = $method'))
 Ok 'карточка: высота формы пересчитывается, а не фиксирована (640x642)' (-not $ctorSrc70.Contains('Size(640, 642)') -and $ctorSrc70.Contains('$dlg.ClientSize = New-Object System.Drawing.Size(640, $cardHeight)'))
 Write-Host '--- карточка: один инпут «Хост или URL» ---'
-Ok 'карточка: подпись «Хост или URL» с примером host22.example.com' ($ctorSrc70.Contains("'Хост или URL'") -and $ctorSrc70.Contains('host22.example.com или https://host22.example.com/health') -and -not $ctorSrc70.Contains('URL для HTTP 200'))
+Ok 'карточка: подпись «Хост или URL» с примером mob22.example.com' ($ctorSrc70.Contains("'Хост или URL'") -and $ctorSrc70.Contains('mob22.example.com или https://mob22.example.com/health') -and -not $ctorSrc70.Contains('URL для HTTP 200'))
 Ok 'карточка: второго поля для URL нет' (-not $ctorSrc70.Contains('$tUrl = New-Object') -and $ctorSrc70.Contains('Resolve-HostInput'))
 Ok 'карточка: подсказка про личный VPN' ($ctorSrc70.Contains('Личный VPN: запуск разрешён, только когда рабочий хост не отвечает'))
 Ok 'карточка: подсказка про запись с обеими проверками' ($ctorSrc70.Contains('В записи включены обе проверки. Для личнего ПО проверка страны при сохранении отключается.'))
@@ -456,25 +456,25 @@ foreach ($n in @('Get-EntryType', 'Get-LocationText', 'Format-CreateReport', 'Fo
     . ([scriptblock]::Create((Get-CtorFunctionText $n)))
 }
 Write-Host '--- Resolve-HostInput: один инпут «Хост или URL» ---'
-$r1 = Resolve-HostInput 'tcp' 'host22.example.com' 443
-Ok 'tcp: голый хост' ($r1.ok -and $r1.host -eq 'host22.example.com' -and $r1.port -eq 443 -and $r1.url -eq '')
-$r1b = Resolve-HostInput 'tcp' '  host22.example.com  ' 8443
-Ok 'tcp: тримминг и порт из поля' ($r1b.ok -and $r1b.host -eq 'host22.example.com' -and $r1b.port -eq 8443)
-Ok 'tcp: https:// — ошибка с просьбой указать имя или IP' (-not (Resolve-HostInput 'tcp' 'https://host22.example.com' 443).ok -and ((Resolve-HostInput 'tcp' 'https://host22.example.com' 443).error -match 'только имя или IP'))
+$r1 = Resolve-HostInput 'tcp' 'mob22.example.com' 443
+Ok 'tcp: голый хост' ($r1.ok -and $r1.host -eq 'mob22.example.com' -and $r1.port -eq 443 -and $r1.url -eq '')
+$r1b = Resolve-HostInput 'tcp' '  mob22.example.com  ' 8443
+Ok 'tcp: тримминг и порт из поля' ($r1b.ok -and $r1b.host -eq 'mob22.example.com' -and $r1b.port -eq 8443)
+Ok 'tcp: https:// — ошибка с просьбой указать имя или IP' (-not (Resolve-HostInput 'tcp' 'https://mob22.example.com' 443).ok -and ((Resolve-HostInput 'tcp' 'https://mob22.example.com' 443).error -match 'только имя или IP'))
 Ok 'tcp: слэш — ошибка' (-not (Resolve-HostInput 'tcp' 'host/path' 443).ok)
 Ok 'tcp: пробел — ошибка' (-not (Resolve-HostInput 'tcp' 'host example' 443).ok)
 Ok 'tcp: IP-литерал допустим' ((Resolve-HostInput 'tcp' '192.0.2.10' 443).ok)
-Ok 'ping: голый хост, порт игнорируется' ((Resolve-HostInput 'ping' 'host22.example.com' 443).ok -and (Resolve-HostInput 'ping' 'host22.example.com' 443).port -eq 0)
-$r2 = Resolve-HostInput 'http' 'host22.example.com' 8443
-Ok 'http: голый хост → http://host:порт/' ($r2.ok -and $r2.url -eq 'http://host22.example.com:8443/' -and $r2.host -eq 'host22.example.com' -and $r2.port -eq 8443)
-$r3 = Resolve-HostInput 'http' 'https://host22.example.com/health' 443
-Ok 'http: полный URL — как введено, порт 443' ($r3.ok -and $r3.url -eq 'https://host22.example.com/health' -and $r3.host -eq 'host22.example.com' -and $r3.port -eq 443)
-$r3b = Resolve-HostInput 'http' 'http://host22.example.com/health' 443
+Ok 'ping: голый хост, порт игнорируется' ((Resolve-HostInput 'ping' 'mob22.example.com' 443).ok -and (Resolve-HostInput 'ping' 'mob22.example.com' 443).port -eq 0)
+$r2 = Resolve-HostInput 'http' 'mob22.example.com' 8443
+Ok 'http: голый хост → http://host:порт/' ($r2.ok -and $r2.url -eq 'http://mob22.example.com:8443/' -and $r2.host -eq 'mob22.example.com' -and $r2.port -eq 8443)
+$r3 = Resolve-HostInput 'http' 'https://mob22.example.com/health' 443
+Ok 'http: полный URL — как введено, порт 443' ($r3.ok -and $r3.url -eq 'https://mob22.example.com/health' -and $r3.host -eq 'mob22.example.com' -and $r3.port -eq 443)
+$r3b = Resolve-HostInput 'http' 'http://mob22.example.com/health' 443
 Ok 'http: http:// без порта → 80' ($r3b.ok -and $r3b.port -eq 80)
-$r4 = Resolve-HostInput 'http' 'host22.example.com:8080/health' 443
-Ok 'http: хост:порт/путь без схемы → http' ($r4.ok -and $r4.url -eq 'http://host22.example.com:8080/health' -and $r4.port -eq 8080)
+$r4 = Resolve-HostInput 'http' 'mob22.example.com:8080/health' 443
+Ok 'http: хост:порт/путь без схемы → http' ($r4.ok -and $r4.url -eq 'http://mob22.example.com:8080/health' -and $r4.port -eq 8080)
 Ok 'http: пусто — ошибка «Укажите хост или URL»' (-not (Resolve-HostInput 'http' '  ' 443).ok -and ((Resolve-HostInput 'http' '  ' 443).error -match 'Укажите хост или URL'))
-Ok 'http: ftp:// — ошибка' (-not (Resolve-HostInput 'http' 'ftp://host22.example.com' 443).ok)
+Ok 'http: ftp:// — ошибка' (-not (Resolve-HostInput 'http' 'ftp://mob22.example.com' 443).ok)
 Ok 'http: мусор — ошибка «Недопустимый адрес»' (-not (Resolve-HostInput 'http' 'not a host' 443).ok -and ((Resolve-HostInput 'http' 'not a host' 443).error -match 'Недопустимый адрес'))
 Write-Host '--- тип записи, колонка «Где», уведомление и статус ---'
 Ok 'тип: хост включён → личное (и для гибрида)' ((Get-EntryType ([pscustomobject]@{ country = @{ enabled = $true }; host = @{ enabled = $true } })) -eq 'personal')

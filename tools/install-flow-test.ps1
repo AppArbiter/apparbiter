@@ -173,6 +173,10 @@ Ok 'диалог: выбор шага пишется в install.log' ($gui.Conta
 Ok 'обычные ярлыки отделены в подписи' ($gui.Contains('проверка страны = RU'))
 $con = Get-FunctionText 'Resolve-PersonalGuardConsole'
 Ok 'консоль: хост сторожа переспрашивается' ($con.Contains('for ($try = 0'))
+Ok 'консоль: вопрос про хост называет пример mob22.example.com' ($con.Contains("Read-Host 'Рабочий хост (имя или IP, например mob22.example.com)'"))
+Ok 'консоль: вводный текст называет пример mob22.example.com' ($con.Contains('например, mob22.example.com (внутренний адрес рабочего портала)'))
+Ok 'окно: подсказка сторожа называет пример mob22.example.com' ($gui.Contains('например, mob22.example.com'))
+Ok 'окно: «Что это?» называет пример mob22.example.com' ($gui.Contains('(например, mob22.example.com)'))
 
 Write-Host '--- списки ярлыков: CLI-ядра не предлагаются ---'
 # xray / sing-box — ядра Happ, найденные поиском exe внутри его папки:

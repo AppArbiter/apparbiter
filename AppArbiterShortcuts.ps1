@@ -27,7 +27,7 @@ trap {
 }
 
 $AppName    = 'AppArbiter'
-$AppVersion = '1.20.92'
+$AppVersion = '1.20.93'
 $AppTitle   = "$AppName $AppVersion — конструктор ярлыков"
 $DataDir    = Join-Path $env:ProgramData 'AppArbiter'
 if (-not $ConfigPath) { $ConfigPath = Join-Path $DataDir 'launchers.json' }
@@ -726,7 +726,7 @@ function Show-EntryCard($Entry) {
     $numPort.Value = 443
     $blkHost.Controls.Add($numPort)
 
-    $hintHost = New-Label 'Например: host22.example.com или https://host22.example.com/health' 12 72 616 $blkHost
+    $hintHost = New-Label 'Например: mob22.example.com или https://mob22.example.com/health' 12 72 616 $blkHost
     $hintHost.ForeColor = [System.Drawing.Color]::DimGray
 
     $pnlHost = New-Object System.Windows.Forms.Panel
