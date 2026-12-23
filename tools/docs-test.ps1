@@ -168,7 +168,7 @@ Check 'окно: кнопка «Что это?»'   ($setupGuard.Contains("'Чт
 Check 'окно: разбор способов'     ($setupGuard.Contains('TCP host:port — надёжнее'))
 Check 'консоль: объяснение'       ($setupGuard.Contains('Хост доступен  -> рабочий VPN включён'))
 Check 'итог: строка проверки'     ($setupGuard -match 'проверка: \{0\} — \{1\}')
-Check 'подсказка: откуда список'   ($setupGuard.Contains('Список программ — установленные клиенты из каталога'))
+Check 'подсказка: откуда список'   ($setupGuard.Contains('Список программ — установленные поддерживаемые личные VPN из каталога'))
 Check 'список из каталога'         ($setupGuard -match 'function Build-PersonalLauncherList')
 
 Write-Host '--- документация macOS: кратко и полно ---'
@@ -442,7 +442,8 @@ Check 'openspec-check: ссылки на файлы' ((Read-Text 'tools/openspec
 Check 'openspec-check: маркеры решений' ((Read-Text 'tools/openspec-check.py').Contains('маркер нерешённого решения'))
 Check 'конструктор: личный VPN помечается guard' ((Read-Text 'AppArbiterShortcuts.ps1').Contains('$Entry.guard'))
 Check 'пример хоста: подсказка Конструктора и руководство — mob22.example.com' ((Read-Text 'AppArbiterShortcuts.ps1').Contains('Например: mob22.example.com или https://mob22.example.com/health') -and (Read-Text 'USER_INSTRUCTIONS.md').Contains('mob22.example.com') -and -not (Read-Text 'USER_INSTRUCTIONS.md').Contains('host22.example.com'))
-Check 'руководства: личный ярлык — из личной группы каталога, без пары Happ/INCY' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('личной группы каталога') -and (Read-Text 'docs/QUICKSTART.md').Contains('личной группы каталога') -and -not (Read-Text 'USER_INSTRUCTIONS.md').Contains('Happ или INCY') -and -not (Read-Text 'docs/QUICKSTART.md').Contains('Happ или INCY'))
+Check 'руководства: личный ярлык — из списка поддерживаемых личных VPN (например, Happ)' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('списка поддерживаемых') -and (Read-Text 'USER_INSTRUCTIONS.md').Contains('например, Happ') -and (Read-Text 'docs/QUICKSTART.md').Contains('поддерживаемых личных VPN') -and -not (Read-Text 'USER_INSTRUCTIONS.md').Contains('Happ или INCY') -and -not (Read-Text 'docs/QUICKSTART.md').Contains('Happ или INCY'))
+Check 'macOS руководство: без хоста ярлык личного VPN не создаётся' ((Read-Text 'macos/USER_INSTRUCTIONS.md').Contains('а рабочий хост не указан (три пустых ввода)') -and -not (Read-Text 'macos/USER_INSTRUCTIONS.md').Contains('или не указать хост'))
 Check 'руководство: таймаут сторожа — 3 с (как New-GuardCheck)' ((Read-Text 'USER_INSTRUCTIONS.md').Contains('таймаут проверки — 3 с'))
 Check 'удаление снимает ярлык конструктора' ((Read-Text 'AppArbiterSetup.ps1').Contains('Конструктор ярлыков.lnk'))
 Check 'трей: пункт конструктора привязан к Gate' ((Read-Text 'TrayIcon.ps1').Contains('ScriptDir ''launchers'''))

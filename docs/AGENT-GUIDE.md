@@ -225,7 +225,7 @@ $lnk.Save()
 ```text
 2026-12-11 14:37:59.433  [arb]  service rule: ngateclient -> ngatetunservice (initially running, up 7243s — observe only, service untouched)
 2026-12-11 14:37:59.436  [arb]  service rule: Happ -> HappService (initially stopped)
-2026-12-11 14:37:59.533  [arb]  AppArbiter 1.20.94 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
+2026-12-11 14:37:59.533  [arb]  AppArbiter 1.20.95 started (event-driven; active: Happ, NGate; services: HappService, ngatetunservice)
 2026-12-11 14:41:02.115  [arb]  conflict: victim='xray' (pid=5312) [newcomer]
 2026-12-11 14:45:10.010  [arb]  service: HappService started
 ```

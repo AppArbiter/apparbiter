@@ -11,7 +11,7 @@
 # INCY, Pepper VPN, HitVPN. Citrix исключён. Любую другую программу можно
 # обернуть флагами --app или через диалог установщика.
 
-G_VERSION='macos-1.103'
+G_VERSION='macos-1.104'
 G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}"
 G_LOG_DIR="${APPARBITER_LOG_DIR:-$HOME/Library/Logs/AppArbiter}"
 G_CONF="${APPARBITER_CONF:-$G_DATA_DIR/launchers.conf}"
@@ -283,6 +283,7 @@ RUNNER
 
 # ---------- сторож рабочего VPN ----------
 # Вопросы способа/хоста/порта/URL; выставляют W_H_* и W_C_EN=0 (сторож).
+# Код возврата 1 — хост не указан за три попытки: ярлык создавать нельзя.
 ask_guard_questions() {
     gate_check_defaults
     printf 'Способ проверки: 1 — TCP host:port (надёжнее), 2 — ping, 3 — HTTP-ответ 2xx/3xx [1] '
@@ -292,11 +293,19 @@ ask_guard_questions() {
         2) _g_method='ping' ;;
         3) _g_method='http' ;;
     esac
-    printf 'Рабочий хост (имя или IP, например mob22.example.com): '
-    read -r _g_host
+    _g_host=''
+    _g_try=0
+    while [ -z "$_g_host" ] && [ "$_g_try" -lt 3 ]; do
+        _g_try=$((_g_try + 1))
+        printf 'Рабочий хост (имя или IP, например mob22.example.com): '
+        read -r _g_host || _g_host=''
+        if [ -z "$_g_host" ]; then
+            warn 'хост обязателен для сторожа: введите имя или IP'
+        fi
+    done
     if [ -z "$_g_host" ]; then
-        printf 'Хост не указан — проверка не включена.\n'
-        return 0
+        say 'Хост не указан — ярлык личного VPN не создаётся.'
+        return 1
     fi
     if gate_bad_field "$_g_host"; then
         warn 'недопустимое имя хоста: символ | или перевод строки'
@@ -331,6 +340,7 @@ ask_guard_questions() {
 }
 
 # Спрашивает, включать ли сторож; при согласии — ask_guard_questions.
+# Возвращает код ask_guard_questions: 1 — хост не указан, ярлык не создаётся.
 ask_guard() {
     gate_check_defaults
     printf 'Не запускать %s, если рабочий VPN включён?\n' "$1"
@@ -774,7 +784,10 @@ while IFS='|' read -r ID PAT LABEL GROUP <&3; do
             gate_check_guard "$G_GUARD_METHOD" "$G_GUARD_HOST" "$G_GUARD_PORT" "$G_GUARD_URL"
             say "  проверка: $G_GUARD_METHOD $G_GUARD_HOST:$G_GUARD_PORT — хост должен быть недоступен"
         else
-            ask_guard "$LABEL"
+            if ! ask_guard "$LABEL"; then
+                say '  пропущено: без рабочего хоста ярлык не создан'
+                continue
+            fi
         fi
         # Личный VPN без сторожа — без проверок вовсе: страна RU заблокировала бы его за
         # границей, а onFail=block нельзя переопределить (находка 65). Сторож (W_H_EN=1)
@@ -833,26 +846,32 @@ while :; do
         exit 2
     fi
 
-    gate_check_defaults
-    printf 'Проверка перед запуском для «%s»:\n' "$_AR_LABEL"
-    printf '  1) Страна выхода — RU (обычная программа, по умолчанию)\n'
-    printf '  2) Сторож рабочего VPN — не запускать, если рабочий VPN включён (личный VPN)\n'
-    printf '  3) Без проверок\n'
-    printf 'Выбор типа проверки [1]: '
-    read -r _AR_CHK || _AR_CHK=''
-    case "$_AR_CHK" in
-        2)
-            ask_guard_questions
-            if [ "$W_H_EN" != '1' ]; then
+    # Меню типа проверки в цикле: без хоста сторож не создаётся — выбор типа заново.
+    while :; do
+        gate_check_defaults
+        printf 'Проверка перед запуском для «%s»:\n' "$_AR_LABEL"
+        printf '  1) Страна выхода — RU (обычная программа, по умолчанию)\n'
+        printf '  2) Сторож рабочего VPN — не запускать, если рабочий VPN включён (личный VPN)\n'
+        printf '  3) Без проверок\n'
+        printf 'Выбор типа проверки [1]: '
+        read -r _AR_CHK || _AR_CHK=''
+        case "$_AR_CHK" in
+            2)
+                if ask_guard_questions; then
+                    break
+                fi
+                continue
+                ;;
+            3)
                 W_C_EN='0'
-            fi
-            ;;
-        3)
-            W_C_EN='0'
-            say '  Проверки выключены: обёртка только запускает программу.'
-            ;;
-        *) : ;;
-    esac
+                say '  Проверки выключены: обёртка только запускает программу.'
+                break
+                ;;
+            *)
+                break
+                ;;
+        esac
+    done
 
     ask_destination
 

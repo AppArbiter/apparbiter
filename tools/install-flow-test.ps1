@@ -177,8 +177,8 @@ Ok 'консоль: вопрос про хост называет пример m
 Ok 'консоль: вводный текст называет пример mob22.example.com' ($con.Contains('например, mob22.example.com (внутренний адрес рабочего портала)'))
 Ok 'окно: подсказка сторожа называет пример mob22.example.com' ($gui.Contains('например, mob22.example.com'))
 Ok 'окно: «Что это?» называет пример mob22.example.com' ($gui.Contains('(например, mob22.example.com)'))
-Ok 'консоль: источник списка личных программ, без пары Happ/INCY' ($con.Contains('для программы из личной группы каталога') -and -not $con.Contains('Happ или INCY'))
-Ok 'окно: «Что это?» без пары Happ/INCY' ($gui.Contains('для программы из личной группы каталога') -and -not $gui.Contains('(Happ, INCY)'))
+Ok 'консоль: список поддерживаемых личных VPN (например, Happ)' ($con.Contains('из списка поддерживаемых личных VPN (например, Happ)') -and -not $con.Contains('Happ или INCY'))
+Ok 'окно: «Что это?» — список поддерживаемых личных VPN (например, Happ)' ($gui.Contains('из списка поддерживаемых личных VPN (например, Happ)') -and -not $gui.Contains('(Happ, INCY)'))
 Ok 'консоль: порт — подсказка Enter — 443' ($con.Contains("Read-Host 'Порт (Enter — 443)'"))
 
 Write-Host '--- списки ярлыков: CLI-ядра не предлагаются ---'

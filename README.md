@@ -82,7 +82,7 @@ AppArbiter закрывает этот случай двумя компонен�
 
 Подробные границы защиты — в [USER_INSTRUCTIONS.md](USER_INSTRUCTIONS.md).
 
-**Текущая версия:** 1.20.94 (Windows), macos-1.103 (macOS, только Gate)
+**Текущая версия:** 1.20.95 (Windows), macos-1.104 (macOS, только Gate)
 **Платформа:** Windows 10/11, PowerShell 5.1 (несовместимо с PS7 из-за `System.Management`); macOS 13+ — только Gate, `/bin/sh`
 **Состав `AppArbiter-<версия>-win.zip` (18 файлов):** `AppArbiter.ps1`, `AppArbiter.Acl.ps1`, `AppArbiterSetup.ps1`, `AppArbiterConfig.ps1`, `AppArbiterShortcuts.ps1`, `Start-WorkApp.ps1`, `Install-AppArbiter.ps1`, `TrayIcon.ps1`, `Install-Tray.ps1`, `clients.catalog.json`, `INSTALL.cmd`, `QUICKSTART.md`, `LICENSE`, `docs/USER_INSTRUCTIONS.md`, `docs/ARCHITECTURE.md`, `docs/VPN_CLIENT_CATALOG.md`, `docs/AGENT-GUIDE.md`, `docs/agent-manifest.json`
 **Состав `AppArbiter-<версия>-macos.tar.gz` (10 файлов):** `AppArbiterGate.sh`, `install-AppArbiterGate.sh`, `uninstall-AppArbiterGate.sh`, `set-AppArbiterGateCheck.sh`, `QUICKSTART.md`, `USER_INSTRUCTIONS.md`, `AGENT-GUIDE.md`, `agent-manifest.json`, `TESTING.md`, `LICENSE`

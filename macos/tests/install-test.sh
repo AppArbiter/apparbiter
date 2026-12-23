@@ -204,6 +204,44 @@ assert_true 'вопрос про порт: подсказка Enter — 443' "$(
 assert_true 'личный VPN без сторожа: проверок нет (страна выкл, хост выкл)'  "$(grep -q '^incy|INCY|[^|]*|[^|]*|0|allow|RU|0|tcp||443||up|3|block$' "$CONF2" && echo 1 || echo 0)"
 assert_true 'обёртка Happ создана'       "$([ -d "$DESK2/AppArbiter Gate — Happ.app" ] && echo 1 || echo 0)"
 
+printf '\nСторож: пустой хост не создаёт обёртку (вариант А):\n'
+APPS3="$WORK/apps3"
+DESK3="$WORK/desk3"
+DATA3="$WORK/data3"
+mkdir -p "$APPS3/Happ.app/Contents" "$DESK3"
+cp "$APPS2/Happ.app/Contents/Info.plist" "$APPS3/Happ.app/Contents/Info.plist"
+OUTE=$(printf 'y\ny\n\n\n\n\n' | \
+    APPARBITER_DATA_DIR="$DATA3" APPARBITER_LOG_DIR="$WORK/logs3" APPARBITER_DESKTOP="$DESK3" \
+    APPARBITER_USERAPPS="$WORK/ua3" APPARBITER_SEARCH_DIRS="$APPS3" \
+    sh "$ROOT/macos/install-AppArbiterGate.sh" 2>&1)
+assert_true 'пустой хост: предупреждение' "$(printf '%s' "$OUTE" | grep -q 'хост обязателен для сторожа: введите имя или IP' && echo 1 || echo 0)"
+assert_true 'пустой хост: сообщение об отказе' "$(printf '%s' "$OUTE" | grep -q 'Хост не указан — ярлык личного VPN не создаётся.' && echo 1 || echo 0)"
+assert_true 'пустой хост: обёртка не создана' "$([ ! -d "$DESK3/AppArbiter Gate — Happ.app" ] && echo 1 || echo 0)"
+assert_true 'пустой хост: записи в launchers.conf нет' "$(grep -qs '^happ|' "$DATA3/launchers.conf" && echo 0 || echo 1)"
+
+DESK4="$WORK/desk4"
+DATA4="$WORK/data4"
+mkdir -p "$DESK4"
+OUTE2=$(printf 'n\ny\n1\n2\n\n\ncorp.local\n\n1\n' | \
+    APPARBITER_DATA_DIR="$DATA4" APPARBITER_LOG_DIR="$WORK/logs4" APPARBITER_DESKTOP="$DESK4" \
+    APPARBITER_USERAPPS="$WORK/ua4" APPARBITER_SEARCH_DIRS="$APPS3" \
+    sh "$ROOT/macos/install-AppArbiterGate.sh" 2>&1)
+CONF4="$DATA4/launchers.conf"
+assert_true 'пустой хост: переспрос и приём со второй попытки' "$(printf '%s' "$OUTE2" | grep -q 'хост обязателен для сторожа' && [ -d "$DESK4/AppArbiter Gate — Happ.app" ] && grep -q '^happ|Happ|[^|]*|[^|]*|0|allow|RU|1|tcp|corp.local|443||down|2|block$' "$CONF4" && echo 1 || echo 0)"
+
+DESK5="$WORK/desk5"
+DATA5="$WORK/data5"
+mkdir -p "$DESK5"
+OUTE3=$(printf 'n\ny\n1\n2\n\n\n\n\n3\n1\n' | \
+    APPARBITER_DATA_DIR="$DATA5" APPARBITER_LOG_DIR="$WORK/logs5" APPARBITER_DESKTOP="$DESK5" \
+    APPARBITER_USERAPPS="$WORK/ua5" APPARBITER_SEARCH_DIRS="$APPS3" \
+    sh "$ROOT/macos/install-AppArbiterGate.sh" 2>&1)
+CONF5="$DATA5/launchers.conf"
+NTYPES=$(printf '%s' "$OUTE3" | grep -o 'Выбор типа проверки' | wc -l | tr -d ' ')
+assert_true 'три пустых хоста: меню типа проверки заново' "$([ "$NTYPES" = '2' ] && echo 1 || echo 0)"
+assert_true 'после отказа — тип 3: обёртка без проверок' "$(grep -q '^happ|Happ|[^|]*|[^|]*|0|allow|RU|0|tcp||443||up|3|block$' "$CONF5" && echo 1 || echo 0)"
+assert_true 'после отказа — сообщение «Проверки выключены»' "$(printf '%s' "$OUTE3" | grep -q 'Проверки выключены' && echo 1 || echo 0)"
+
 printf '\n--app со сторожем и выбором способа:\n'
 OUTG2=$(sh "$ROOT/macos/install-AppArbiterGate.sh" --app "$APPS/Notes.app" --guard-host 10.1.2.3 --guard-method ping --yes 2>&1)
 assert_true '--guard-host: сообщение'    "$(printf '%s' "$OUTG2" | grep -q 'ping 10.1.2.3' && echo 1 || echo 0)"
