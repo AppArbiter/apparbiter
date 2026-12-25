@@ -11,7 +11,7 @@
 # INCY, Pepper VPN, HitVPN. Citrix исключён. Любую другую программу можно
 # обернуть флагами --app или через диалог установщика.
 
-G_VERSION='macos-1.104'
+G_VERSION='macos-1.105'
 G_DATA_DIR="${APPARBITER_DATA_DIR:-$HOME/Library/Application Support/AppArbiter}"
 G_LOG_DIR="${APPARBITER_LOG_DIR:-$HOME/Library/Logs/AppArbiter}"
 G_CONF="${APPARBITER_CONF:-$G_DATA_DIR/launchers.conf}"

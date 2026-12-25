@@ -181,6 +181,33 @@ Ok 'консоль: список поддерживаемых личных VPN (
 Ok 'окно: «Что это?» — список поддерживаемых личных VPN (например, Happ)' ($gui.Contains('из списка поддерживаемых личных VPN (например, Happ)') -and -not $gui.Contains('(Happ, INCY)'))
 Ok 'консоль: порт — подсказка Enter — 443' ($con.Contains("Read-Host 'Порт (Enter — 443)'"))
 
+Write-Host '--- шаг ярлыков: программы отмечены по умолчанию ---'
+Ok 'диалог: элементы списка отмечены по умолчанию' ($gui -match 'Items\.Add\([^\r\n]*\$true\)')
+Ok 'диалог: подпись сообщает, что выбраны все программы' ($gui.Contains('все программы выбраны по умолчанию'))
+$hasConsole = $src.Contains('function Select-LaunchersConsole')
+Ok 'консоль: Select-LaunchersConsole определена (вызов не висит)' $hasConsole
+if ($hasConsole) {
+    . ([scriptblock]::Create((Get-FunctionText 'Select-LaunchersConsole')))
+    . ([scriptblock]::Create((Get-FunctionText 'Show-LauncherStepText')))
+    $script:LauncherApps = @(
+        @{ id = 'ngate'; label = 'NGate'; exePath = 'C:\Tools\ngateclient.exe' },
+        @{ id = 'onyx';  label = 'Onyx';  exePath = 'C:\Tools\Onyx.exe' }
+    )
+    $script:ReadAnswers = New-Object System.Collections.Queue
+    function Read-Host([string]$Prompt) { if ($script:ReadAnswers.Count -gt 0) { return $script:ReadAnswers.Dequeue() } return '' }
+    function Resolve-PersonalGuardConsole { return @{ enabled = $false } }
+    $script:ReadAnswers.Enqueue(''); $script:ReadAnswers.Enqueue(''); $script:ReadAnswers.Enqueue('')
+    $consoleAll = Select-LaunchersConsole 'Шаг 3 из 3 — ярлыки'
+    Ok 'консоль: Enter выбирает все программы' ((@($consoleAll.apps) -join ',') -eq 'ngate,onyx')
+    Ok 'консоль: места по умолчанию — рабочий стол' ((@($consoleAll.locations) -join ',') -eq 'desktop')
+    $script:ReadAnswers.Enqueue('0'); $script:ReadAnswers.Enqueue('')
+    $consoleNone = Select-LaunchersConsole 'Шаг 3 из 3 — ярлыки'
+    Ok 'консоль: 0 — пропустить шаг' (@($consoleNone.apps).Count -eq 0)
+    $script:ReadAnswers.Enqueue('2'); $script:ReadAnswers.Enqueue(''); $script:ReadAnswers.Enqueue('')
+    $consoleOne = Select-LaunchersConsole 'Шаг 3 из 3 — ярлыки'
+    Ok 'консоль: номерами выбираются отдельные программы' ((@($consoleOne.apps) -join ',') -eq 'onyx')
+}
+
 Write-Host '--- списки ярлыков: CLI-ядра не предлагаются ---'
 # xray / sing-box — ядра Happ, найденные поиском exe внутри его папки:
 # в списке ярлыков и в выпадающем списке сторожа их быть не должно (находка 72).

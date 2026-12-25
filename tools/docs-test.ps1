@@ -547,6 +547,16 @@ Check '1.20.92: AGENT-GUIDE — судьба правила в service rule' ((R
 Check '1.20.92: manifest — критерий проверки окна старта' ((Read-Text 'docs/agent-manifest.json').Contains('observe only, service untouched'))
 
 Write-Host ''
+Write-Host '--- 1.20.96: антивирус и умолчание шага ярлыков ---'
+$ui96 = Read-Text 'USER_INSTRUCTIONS.md'
+$qs96 = Read-Text 'docs/QUICKSTART.md'
+Check '1.20.96: USER_INSTRUCTIONS — раздел про антивирус и ложное срабатывание' ($ui96.Contains('Антивирус может ругаться') -and $ui96.Contains('ложное срабатывание') -and $ui96.Contains('Компонент **Watch**') -and $ui96.Contains('доверия автору') -and $ui96.Contains('с помощью ИИ'))
+Check '1.20.96: QUICKSTART — врезка про антивирус и доверие' ($qs96.Contains('Антивирус и доверие') -and $qs96.Contains('ложное срабатывание') -and $qs96.Contains('доверия автору') -and $qs96.Contains('с помощью ИИ'))
+Check '1.20.96: USER_INSTRUCTIONS — шаг ярлыков по умолчанию отмечает все программы' ($ui96.Contains('по умолчанию отмечены все найденные программы') -and -not $ui96.Contains('по умолчанию ничего не выбрано'))
+$arch96 = Read-Text 'docs/ARCHITECTURE.md'
+Check '1.20.96: ARCHITECTURE §11 — умолчание шага ярлыков и консольный fallback' ($arch96.Contains('Шаг 3: все найденные программы отмечены по умолчанию') -and $arch96.Contains('консольный fallback'))
+
+Write-Host ''
 Write-Host ("итог: {0}/{1}" -f $script:pass, ($script:pass + $script:fail))
 if ($script:fail -gt 0) { exit 1 }
 exit 0

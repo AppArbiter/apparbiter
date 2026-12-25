@@ -35,7 +35,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AppVersion   = '1.20.95'
+$AppVersion   = '1.20.96'
 $AppName    = 'AppArbiter'
 $TaskName   = 'AppArbiterMonitor'
 $InstallDir = $PSScriptRoot
@@ -1559,6 +1559,52 @@ function Show-LauncherStepText([string]$StepTitle) {
     Write-Host ''
 }
 
+function Select-LaunchersConsole([string]$StepTitle) {
+    Show-LauncherStepText $StepTitle
+    Show-Info 'Программы (по умолчанию выбраны все):'
+    for ($i = 0; $i -lt $LauncherApps.Count; $i++) {
+        $a = $LauncherApps[$i]
+        $path = ''
+        if ($a.ContainsKey('exePath')) { $path = $a.exePath } else { $path = $a.dir }
+        $mark = ''
+        if (-not (Test-Path -LiteralPath $path)) { $mark = '  [не найдено]' }
+        Show-Info ("  {0}. {1}  —  {2}{3}" -f ($i + 1), $a.label, $path, $mark)
+    }
+    $ans = Read-Host 'Номера через запятую (Enter — все программы, 0 — пропустить шаг)'
+    if ($null -eq $ans) { $ans = '' }
+    $raw = ([string]$ans).Trim()
+    $apps = @()
+    if ($raw -eq '') {
+        $apps = @($LauncherApps | ForEach-Object { $_.id })
+    } elseif (@('0', 'none', 'нет') -contains $raw.ToLowerInvariant()) {
+        $apps = @()
+    } else {
+        foreach ($part in ($raw -split ',')) {
+            $n = 0
+            if ([int]::TryParse($part.Trim(), [ref]$n)) {
+                if ($n -ge 1 -and $n -le $LauncherApps.Count) { $apps += $LauncherApps[$n - 1].id }
+            }
+        }
+    }
+    $apps = @($apps | Select-Object -Unique)
+    $locations = @()
+    if ($apps.Count -gt 0) {
+        Show-Info 'Куда положить ярлыки: 1 — рабочий стол (по умолчанию), 2 — рабочий стол + меню Пуск, 3 — только меню Пуск'
+        $l = Read-Host 'Выбор [1]'
+        if ($null -eq $l) { $l = '' }
+        switch ($l.Trim()) {
+            '2' { $locations = @('desktop', 'startmenu') }
+            '3' { $locations = @('startmenu') }
+            default { $locations = @('desktop') }
+        }
+    }
+    $c = Read-Host 'Установить Конструктор ярлыков — отдельную программу? (y/N)'
+    $wantCtor = $false
+    if ($c -match '^(y|yes|д|да)$') { $wantCtor = $true }
+    $guard = Resolve-PersonalGuardConsole
+    return @{ apps = $apps; locations = $locations; ctor = $wantCtor; guard = $guard }
+}
+
 function Select-LaunchersGui([string]$StepTitle) {
     try {
         Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
@@ -1597,7 +1643,7 @@ function Select-LaunchersGui([string]$StepTitle) {
     $warn.Size = New-Object System.Drawing.Size(660, 32)
 
     $lbl = New-Object System.Windows.Forms.Label
-    $lbl.Text = 'Обычные ярлыки — проверка страны = RU (по умолчанию ничего не выбрано):'
+    $lbl.Text = 'Обычные ярлыки — проверка страны = RU (все программы выбраны по умолчанию, лишние снимите):'
     $lbl.Location = New-Object System.Drawing.Point(12, 358)
     $lbl.Size = New-Object System.Drawing.Size(660, 18)
 
@@ -1610,7 +1656,8 @@ function Select-LaunchersGui([string]$StepTitle) {
         if ($a.ContainsKey('exePath')) { $path = $a.exePath } else { $path = $a.dir }
         $mark = ''
         if (-not (Test-Path -LiteralPath $path)) { $mark = '   [не найдено]' }
-        [void]$list.Items.Add(('{0}  —  {1}{2}' -f $a.label, $path, $mark))
+        # по умолчанию отмечены все найденные программы; лишние пользователь снимает
+        [void]$list.Items.Add(('{0}  —  {1}{2}' -f $a.label, $path, $mark), $true)
     }
 
     $cbDesktop = New-Object System.Windows.Forms.CheckBox
